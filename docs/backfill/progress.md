@@ -9,8 +9,8 @@ Workflow: mattpocock/skills (cloned read-only at `fe3b143` into the session scra
 | 2 Survey | done | `docs/backfill/survey.md`: no CI, no style lint, no pre-commit; REST cache, uninstall, explorer untested |
 | 3 grill-with-docs | done | `GLOSSARY.md` (19 terms); ADRs 0001–0005 marked backfilled. No CONTEXT.md existed to fold in |
 | 4 writing-for-agents | done | `CLAUDE.md`: check commands, shipped layout, unwritten conventions, pointers to GLOSSARY/ADRs/CONTRIBUTING (48 lines) |
-| 5 improve-codebase-architecture + inventory | in progress | |
-| 6 to-spec | todo | |
+| 5 improve-codebase-architecture + inventory | done | `docs/backfill/inventory.md` (2 low security, 12 ranked items, 5 architecture candidates); HTML report in session scratchpad |
+| 6 to-spec | in progress | |
 | 7 to-tickets | todo | |
 | 8 implement (≤5 tickets) | todo | |
 | 9 Verify | todo | |
@@ -18,9 +18,12 @@ Workflow: mattpocock/skills (cloned read-only at `fe3b143` into the session scra
 
 ## Parked
 
-(none yet)
+- Inventory #3 (Story cut to 600 characters only on the Shared cache path): needs a product decision (cap everywhere vs. store full Stories); question for the user.
 
 ## Assumptions
+
+- A9 improve-codebase-architecture asks which candidate to explore: picked its top recommendation (Shared cache module). The run's rule puts feedback loops first, so the spec covers tests/guardrails and leaves the deepening refactors as later tickets instead of grilling an interface now.
+- A10 Security scan was pattern-based (current tree and full history) plus manual review of the REST permission path; no external scanner was run.
 
 - A7 Grilling answered from code (no question was hard to reverse): canonical **Pet** over cat/animal (UI says pets; plugin supports all animal types), **Story** over bio/description (UI wording), **Organization** over shelter/rescue (settings wording), **Refresher** names the page-editor role that writes the Shared cache.
 - A8 ADRs written only for decisions meeting the skill's three-part bar; the release-ZIP-via-git-archive choice was left out as easy to reverse.
