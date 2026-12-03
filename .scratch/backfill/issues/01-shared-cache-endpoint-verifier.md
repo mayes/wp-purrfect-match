@@ -4,9 +4,13 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] One command runs it and prints a single PASSED line; exits non-zero on any failure
-- [ ] Every behaviour above is asserted through the read/write/permission callbacks, with no reflection into private helpers
-- [ ] Reverting the 1.8.2 plain-text fix (HTML sanitizers) turns it red
-- [ ] Listed with the other verifiers in CLAUDE.md and tools/README.md
+- [x] One command runs it and prints a single PASSED line; exits non-zero on any failure
+- [x] Every behaviour above is asserted through the read/write/permission callbacks, with no reflection into private helpers
+- [x] Reverting the 1.8.2 plain-text fix (HTML sanitizers) turns it red
+- [x] Listed with the other verifiers in CLAUDE.md and tools/README.md
+
+## Comments
+
+- Implemented as `tools/verify-shared-cache.php`. Mutation-checked: HTML-escaping text, letting `edit_posts` write, changing the Story cap, and restoring the pre-1.8.2 endpoint each turn it red. Two-axis review applied (CONTRIBUTING list, ps1 note, nonce wording, mid-value control characters, stub fidelity). Known limit: WordPress functions are stand-ins, so URL safety is checked against an http/https-only `esc_url_raw` stub.

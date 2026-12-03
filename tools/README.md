@@ -5,7 +5,7 @@ the plugin** or runs at request time — these are local/manual aids only.
 
 ## Verifiers
 
-Run these from the repository root before a release (PHP 7.0+ and Node 18+):
+Run these from the repository root before a release (PHP 7.0+ with the mbstring and zip extensions, and Node 18+):
 
 | Command | Checks |
 | --- | --- |
@@ -13,9 +13,10 @@ Run these from the repository root before a release (PHP 7.0+ and Node 18+):
 | `php tools/verify-shortcode-sort.php` | Shortcode `sort` allow-list and config output. |
 | `php tools/verify-shortcode-sort.php --docs` | Version numbers agree across the plugin header, constant, readme, README, and previews. |
 | `php tools/verify-brand-contrast.php` | Brand-color foreground contrast across arbitrary colors. |
+| `php tools/verify-shared-cache.php` | Shared cache REST endpoint: write capability (page editors only; the REST nonce is checked by WordPress core, not here), plain-text round trip, unsafe-input removal, length caps, rejected writes. |
 
-The `*.ps1` gates (Windows PowerShell) wrap the same checks plus design-pattern
-assertions; they find `php`, `node`, and `git` via `PM_PHP` / `PM_NODE` /
+The `*.ps1` gates (Windows PowerShell) wrap the older checks plus design-pattern
+assertions (they do not run `verify-shared-cache.php`); they find `php`, `node`, and `git` via `PM_PHP` / `PM_NODE` /
 `PM_GIT`, a bundled toolchain, or `PATH`.
 
 ## `petfinder-graphql-explorer.html`

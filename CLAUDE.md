@@ -9,6 +9,7 @@ node tools/verify-newest-sort.mjs           # front-end runtime contracts (fake 
 php tools/verify-shortcode-sort.php         # shortcode attribute handling
 php tools/verify-shortcode-sort.php --docs  # version strings agree everywhere
 php tools/verify-brand-contrast.php         # On-brand color + settings-preview parity
+php tools/verify-shared-cache.php           # Shared cache REST endpoint: write capability, plain text, caps
 php -l <file.php>; node --check <file.js>
 ```
 
