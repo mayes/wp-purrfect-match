@@ -16,3 +16,7 @@
 /preview           export-ignore
 /README.md         export-ignore
 /CONTRIBUTING.md   export-ignore
+/CLAUDE.md         export-ignore
+/GLOSSARY.md       export-ignore
+/docs              export-ignore
+/.scratch          export-ignore

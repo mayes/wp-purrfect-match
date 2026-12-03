@@ -13,6 +13,10 @@
 /dist
 /README.md
 /CONTRIBUTING.md
+/CLAUDE.md
+/GLOSSARY.md
+/docs
+/.scratch
 # Local clutter that .gitignore keeps out of git archive.
 /node_modules
 /.unlazy

@@ -1,0 +1,93 @@
+# Purrfect Match
+
+A WordPress plugin that shows an **Organization**'s adoptable **Pets** from Petfinder as a filterable grid on the organization's own site.
+
+## Language
+
+### Listings
+
+**Organization**:
+The shelter or rescue whose **Pets** are listed, identified on Petfinder by a **Display ID** or a UUID.
+_Avoid_: Shelter, rescue, org (except in user-facing copy and Schema.org output)
+
+**Display ID**:
+The short public code for an **Organization** in its Petfinder URL (for example FL1629), resolved to the organization's UUID before **Pets** are requested.
+_Avoid_: Org code, shelter ID
+
+**Pet**:
+One adoptable animal listed by an **Organization**, shown as one **Card**.
+_Avoid_: Cat (the plugin lists any animal type), animal (Petfinder's API term only), listing
+
+**Story**:
+The free-text description of a **Pet**, shown on the back of its **Card**.
+_Avoid_: Bio, description (the data and API field names)
+
+**Animal type**:
+The kind of **Pet** a **Widget** lists (cat, dog, rabbit, …), one per **Widget**.
+_Avoid_: Species, category
+
+### The widget
+
+**Widget**:
+One rendered instance of the shortcode on a page: banner, **Filters**, grid of **Cards**, and footer.
+_Avoid_: Grid, embed, block
+
+**Card**:
+The tile for one **Pet** in a **Widget**, with a front (photo, name, details, calls to action) and an optional back showing the **Story**.
+_Avoid_: Tile, item
+
+**Filter**:
+A breed, size, or age choice that narrows the **Pets** shown, applied in the browser to the loaded set; each active one also appears as a removable **Chip**.
+_Avoid_: Facet, search
+
+**Chip**:
+The removable label showing one active **Filter**.
+_Avoid_: Tag, pill
+
+**Batch**:
+The number of **Cards** revealed at a time before "Load more pets" (`per_page`).
+_Avoid_: Page (Petfinder's own request paging is a separate thing)
+
+**Newest sort**:
+The opt-in ordering that asks Petfinder for the most recently published **Pets** first, used for **Teasers**; falls back to the default order if Petfinder rejects it.
+_Avoid_: Latest, recent
+
+**Teaser**:
+A compact **Widget** showing a few **Pets** (typically four, by **Newest sort**), for a homepage.
+_Avoid_: Preview, carousel
+
+**Adoption form**:
+The **Organization**'s application page that each **Card**'s "Apply to adopt" link opens, prefilled with the **Pet**'s name and ID.
+_Avoid_: Application, contact form
+
+**Fallback links**:
+The **Organization**'s Adopt-a-Pet and Petfinder pages, shown when live listings can't load or JavaScript is off.
+_Avoid_: Backup links, alternatives
+
+### Caching
+
+**Visitor cache**:
+A short-lived copy of a **Widget**'s **Pets** kept in one visitor's browser.
+_Avoid_: Local cache, browser cache
+
+**Shared cache**:
+A copy of a **Widget**'s **Pets** stored on the site, written only by a **Refresher** and read by every visitor.
+_Avoid_: Server cache, site cache, transient cache
+
+**Refresher**:
+A logged-in user who can edit pages; viewing a **Widget** makes their browser load **Pets** from Petfinder and write the **Shared cache**.
+_Avoid_: Editor, admin (as a role name)
+
+### Appearance and admin
+
+**Brand color**:
+The **Organization**'s accent color for buttons, **Chips**, and highlights.
+_Avoid_: Theme color, primary color
+
+**On-brand color**:
+The text color chosen automatically to stay readable on the **Brand color** (WCAG AA).
+_Avoid_: Contrast color, foreground
+
+**Explorer**:
+The admin tool (Tools → Petfinder Explorer) that runs live Petfinder queries from the browser to show which fields exist.
+_Avoid_: Playground, debugger
