@@ -33,6 +33,7 @@ php tools/verify-shortcode-sort.php
 php tools/verify-shortcode-sort.php --docs
 php tools/verify-brand-contrast.php
 php tools/verify-shared-cache.php
+php tools/verify-settings-sanitize.php
 ```
 
 For visual changes, check the static review pages in `preview/` (serve the repo

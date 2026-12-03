@@ -4,8 +4,13 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Expected values are literals from worked examples, not recomputed with the code's logic
-- [ ] Breaking one clamp turns it red
-- [ ] Listed with the other verifiers
+- [x] Expected values are literals from worked examples, not recomputed with the code's logic
+- [x] Breaking one clamp turns it red
+- [x] Listed with the other verifiers
+
+## Comments
+
+- `tools/verify-settings-sanitize.php` drives `Purrfect_Match_Settings::sanitize()` with worked examples. Mutation-checked: widening the cache-lifetime or columns clamp, removing the Animal type allow-list, and dropping the endpoint reset (including the photo CDN) each turn it red.
+- Review fixes: assertions that only exercised the WordPress stand-ins (tag stripping, unsafe-URL rejection) were removed; the callback's own rules are what's asserted.
