@@ -14,7 +14,7 @@ Workflow: mattpocock/skills (cloned read-only at `fe3b143` into the session scra
 | 7 to-tickets | done | `.scratch/backfill/issues/01–07`: 01→02, {01,03,04}→05, 05→07; 06 needs-info |
 | 8 implement (≤5 tickets) | done | 01 `5a32df3`, 02 `525be7d` (TDD red→green), 03 `22cc197`, 04 `0d376e8`, 05 `19a5059`. Open: 06 (needs-info), 07 |
 | 9 Verify | done | `docs/backfill/verify.md`: build, lint, 7 verifier commands pass; 3 new loops + CI vs baseline |
-| 10 retro + draft PR | in progress | |
+| 10 retro + draft PR | in progress | `docs/backfill/retro.md` (7 findings); draft PR next |
 
 ## Parked
 
