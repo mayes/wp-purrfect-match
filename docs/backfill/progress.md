@@ -12,9 +12,9 @@ Workflow: mattpocock/skills (cloned read-only at `fe3b143` into the session scra
 | 5 improve-codebase-architecture + inventory | done | `docs/backfill/inventory.md` (2 low security, 12 ranked items, 5 architecture candidates); HTML report in session scratchpad |
 | 6 to-spec | done | `.scratch/backfill/spec.md` (22 user stories; feedback loops before refactors) |
 | 7 to-tickets | done | `.scratch/backfill/issues/01–07`: 01→02, {01,03,04}→05, 05→07; 06 needs-info |
-| 8 implement (≤5 tickets) | in progress | 01 `5a32df3`, 02 `525be7d` (TDD red→green), 03 `22cc197`, 04 `0d376e8` done; 05 in review. Open: 06 (needs-info), 07 |
-| 9 Verify | todo | |
-| 10 retro + draft PR | todo | |
+| 8 implement (≤5 tickets) | done | 01 `5a32df3`, 02 `525be7d` (TDD red→green), 03 `22cc197`, 04 `0d376e8`, 05 `19a5059`. Open: 06 (needs-info), 07 |
+| 9 Verify | done | `docs/backfill/verify.md`: build, lint, 7 verifier commands pass; 3 new loops + CI vs baseline |
+| 10 retro + draft PR | in progress | |
 
 ## Parked
 
