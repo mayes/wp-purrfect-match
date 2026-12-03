@@ -1,11 +1,12 @@
 # Developer tools
 
 Utilities for working on the Purrfect Match plugin. **Nothing here ships with
-the plugin** or runs at request time — these are local/manual aids only.
+the plugin** or runs at request time. The verifiers also run in CI on every
+pull request (`.github/workflows/checks.yml`).
 
 ## Verifiers
 
-Run these from the repository root before a release (PHP 7.0+ with the mbstring and zip extensions, and Node 18+):
+Run these from the repository root before committing (PHP 7.0+ with the mbstring and zip extensions, and Node 18+):
 
 | Command | Checks |
 | --- | --- |

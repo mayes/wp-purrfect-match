@@ -14,7 +14,7 @@ php tools/verify-settings-sanitize.php      # settings save path: clamps, allow-
 php -l <file.php>; node --check <file.js>
 ```
 
-All must pass. `bash bin/build.sh` builds the release ZIP (refuses a dirty tree); then `php tools/verify-release-archive.php` checks what it shipped. The `tools/*.ps1` gates need PowerShell; they are not runnable in Linux sessions.
+All must pass. CI runs them on every pull request; `.github/workflows/checks.yml` is the authoritative list. `bash bin/build.sh` builds the release ZIP (refuses a dirty tree); then `php tools/verify-release-archive.php` checks what it shipped. The `tools/*.ps1` gates need PowerShell; they are not runnable in Linux sessions.
 
 ## Layout
 

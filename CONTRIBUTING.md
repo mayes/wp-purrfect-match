@@ -36,6 +36,8 @@ php tools/verify-shared-cache.php
 php tools/verify-settings-sanitize.php
 ```
 
+CI runs these on every pull request and push to `main`; see `.github/workflows/checks.yml` for the exact steps.
+
 For visual changes, check the static review pages in `preview/` (serve the repo
 with `php -S 127.0.0.1:8765` and open `/preview/public.php?state=ready`, or
 `loading`, `empty`, `error`, `story`), and keep their markup in step with what
