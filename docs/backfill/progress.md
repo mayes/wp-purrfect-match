@@ -6,8 +6,8 @@ Workflow: mattpocock/skills (cloned read-only at `fe3b143` into the session scra
 | --- | --- | --- |
 | 0 Baseline | done | `docs/backfill/baseline.md`: build, syntax lint, 4 verifiers pass; no CI, no style lint, pwsh absent |
 | 1 setup-matt-pocock-skills | done | `docs/agents/*`, `CLAUDE.md` Agent skills block; new dev paths export-ignored (ZIP still 20 files) |
-| 2 Survey | in progress | |
-| 3 grill-with-docs | todo | |
+| 2 Survey | done | `docs/backfill/survey.md`: no CI, no style lint, no pre-commit; REST cache, uninstall, explorer untested |
+| 3 grill-with-docs | done | `GLOSSARY.md` (19 terms); ADRs 0001–0005 marked backfilled. No CONTEXT.md existed to fold in |
 | 4 writing-for-agents | todo | |
 | 5 improve-codebase-architecture + inventory | todo | |
 | 6 to-spec | todo | |
@@ -21,6 +21,9 @@ Workflow: mattpocock/skills (cloned read-only at `fe3b143` into the session scra
 (none yet)
 
 ## Assumptions
+
+- A7 Grilling answered from code (no question was hard to reverse): canonical **Pet** over cat/animal (UI says pets; plugin supports all animal types), **Story** over bio/description (UI wording), **Organization** over shelter/rescue (settings wording), **Refresher** names the page-editor role that writes the Shared cache.
+- A8 ADRs written only for decisions meeting the skill's three-part bar; the release-ZIP-via-git-archive choice was left out as easy to reverse.
 
 - A1 Skills unavailable locally; fetched mattpocock/skills read-only and followed each SKILL.md as written (user approved "Recommend").
 - A2 Issue tracker: local markdown, using the skill's own convention `.scratch/<feature>/` (not `docs/backfill/tickets/` as first suggested), so `to-tickets`/`implement` read it unmodified.
