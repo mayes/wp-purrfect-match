@@ -8,8 +8,8 @@ Workflow: mattpocock/skills (cloned read-only at `fe3b143` into the session scra
 | 1 setup-matt-pocock-skills | done | `docs/agents/*`, `CLAUDE.md` Agent skills block; new dev paths export-ignored (ZIP still 20 files) |
 | 2 Survey | done | `docs/backfill/survey.md`: no CI, no style lint, no pre-commit; REST cache, uninstall, explorer untested |
 | 3 grill-with-docs | done | `GLOSSARY.md` (19 terms); ADRs 0001–0005 marked backfilled. No CONTEXT.md existed to fold in |
-| 4 writing-for-agents | todo | |
-| 5 improve-codebase-architecture + inventory | todo | |
+| 4 writing-for-agents | done | `CLAUDE.md`: check commands, shipped layout, unwritten conventions, pointers to GLOSSARY/ADRs/CONTRIBUTING (48 lines) |
+| 5 improve-codebase-architecture + inventory | in progress | |
 | 6 to-spec | todo | |
 | 7 to-tickets | todo | |
 | 8 implement (≤5 tickets) | todo | |

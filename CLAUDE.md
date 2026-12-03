@@ -1,5 +1,32 @@
 # Purrfect Match
 
+WordPress plugin: the `[purrfect_match]` shortcode renders a **Widget** of an **Organization**'s **Pets**, fetched from Petfinder in the visitor's browser. Use the vocabulary in `GLOSSARY.md`; read the ADRs in `docs/adr/` before changing fetching, caching, the GraphQL query, or the build.
+
+## Check before committing
+
+```bash
+node tools/verify-newest-sort.mjs           # front-end runtime contracts (fake DOM + fetch)
+php tools/verify-shortcode-sort.php         # shortcode attribute handling
+php tools/verify-shortcode-sort.php --docs  # version strings agree everywhere
+php tools/verify-brand-contrast.php         # On-brand color + settings-preview parity
+php -l <file.php>; node --check <file.js>
+```
+
+All must pass. `bash bin/build.sh` builds the release ZIP and refuses a dirty tree. The `tools/*.ps1` gates need PowerShell; they are not runnable in Linux sessions.
+
+## Layout
+
+Shipped: `purrfect-match.php`, `uninstall.php`, `includes/` (shortcode, settings, REST), `templates/widget.php`, `assets/`, `readme.txt`, `LICENSE`. Everything else is export-ignored in `.gitattributes`; add new dev-only paths there and to `.distignore`.
+
+## Conventions
+
+- Front-end JS is ES5 with no dependencies or build step (ADR 0005); the JS verifier enforces it.
+- CSS selectors live under `.pm-wrap`; host themes style bare elements, so widget states need wrapper-scoped rules.
+- Escape every value where it is rendered; **Shared cache** data is plain text (ADR 0004).
+- Petfinder blocks server-side and scripted requests: verify GraphQL changes against `tools/verify-newest-sort.mjs` fixtures, never by probing the live endpoint (ADRs 0001, 0003).
+- `preview/` pages are static copies of the widget markup; keep them in step with `templates/widget.php` and the JS-rendered card.
+- Version bumps touch several files; follow CONTRIBUTING.md → Versioning.
+
 ## Agent skills
 
 ### Issue tracker
