@@ -13,11 +13,11 @@ php tools/verify-shared-cache.php           # Shared cache REST endpoint: settin
 php -l <file.php>; node --check <file.js>
 ```
 
-All must pass. `bash bin/build.sh` builds the release ZIP and refuses a dirty tree. The `tools/*.ps1` gates need PowerShell; they are not runnable in Linux sessions.
+All must pass. `bash bin/build.sh` builds the release ZIP (refuses a dirty tree); then `php tools/verify-release-archive.php` checks what it shipped. The `tools/*.ps1` gates need PowerShell; they are not runnable in Linux sessions.
 
 ## Layout
 
-Shipped: `purrfect-match.php`, `uninstall.php`, `includes/` (shortcode, settings, REST), `templates/widget.php`, `assets/`, `readme.txt`, `LICENSE`. Everything else is export-ignored in `.gitattributes`; add new dev-only paths there and to `.distignore`.
+Shipped: `purrfect-match.php`, `uninstall.php`, `includes/` (shortcode, settings, REST), `templates/widget.php`, `assets/`, `readme.txt`, `LICENSE`. Everything else is export-ignored in `.gitattributes`; add new dev-only paths there and to `.distignore`. A new shipped path also needs a pattern in `tools/verify-release-archive.php`'s approved list.
 
 ## Conventions
 
