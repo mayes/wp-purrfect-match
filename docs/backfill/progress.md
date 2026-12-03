@@ -12,7 +12,7 @@ Workflow: mattpocock/skills (cloned read-only at `fe3b143` into the session scra
 | 5 improve-codebase-architecture + inventory | done | `docs/backfill/inventory.md` (2 low security, 12 ranked items, 5 architecture candidates); HTML report in session scratchpad |
 | 6 to-spec | done | `.scratch/backfill/spec.md` (22 user stories; feedback loops before refactors) |
 | 7 to-tickets | done | `.scratch/backfill/issues/01–07`: 01→02, {01,03,04}→05, 05→07; 06 needs-info |
-| 8 implement (≤5 tickets) | in progress | order: 01, 02, 03, 04, 05 |
+| 8 implement (≤5 tickets) | in progress | 01 `5a32df3`, 02 `525be7d` (TDD red→green), 03 `22cc197`, 04 `0d376e8` done; 05 in review. Open: 06 (needs-info), 07 |
 | 9 Verify | todo | |
 | 10 retro + draft PR | todo | |
 
@@ -21,6 +21,11 @@ Workflow: mattpocock/skills (cloned read-only at `fe3b143` into the session scra
 - Inventory #3 (Story cut to 600 characters only on the Shared cache path): needs a product decision (cap everywhere vs. store full Stories); question for the user.
 
 ## Assumptions
+
+- A13 Tickets 01, 03, 04 add tests for behaviour that already exists, so they have no red-first step; each was instead mutation-checked (reverting the guarded behaviour turns the new verifier red). Ticket 02 changed behaviour and was done red→green.
+- A14 Code review ran before each commit (user rule), not after as the implement skill orders it; findings were fixed, then committed. Fix-ups made after a review were not re-reviewed.
+- A15 Ticket 02's changelog line was deferred to the next release: CONTRIBUTING's lockstep Versioning rule outranks the ticket's "(unreleased)" heading.
+- A16 Ticket 03 keeps an approved pattern list (cross-checked with export-ignore) rather than deriving the shipped set from export-ignore alone, so a forgotten rule can't ship a dev file.
 
 - A11 to-spec asks to confirm test seams and to-tickets asks the user to approve the breakdown: both answered from the code (highest existing seams: REST callbacks, settings sanitize callback, built ZIP, CI) and recorded here instead of stopping.
 - A12 Spec out-of-scope items the spec says are tracked (style lint, Story length) were ticketed as 06 (needs-info) and 07 so they stay visible in the tracker.
