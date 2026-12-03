@@ -141,16 +141,21 @@ function pm_cache_save_settings( array $submitted ) {
 	$GLOBALS['pm_test']['options'][ Purrfect_Match_Settings::OPTION ] = $settings->sanitize( $submitted );
 }
 
+/** Turn the Shared cache setting on or off (Cache lifetime 30 minutes). */
+function pm_cache_set_shared( $on ) {
+	pm_cache_save_settings(
+		array(
+			'server_cache'  => $on ? 1 : 0,
+			'cache_minutes' => 30,
+		)
+	);
+}
+
 function pm_cache_reset( array $caps ) {
 	$GLOBALS['pm_test']['transients'] = array();
 	$GLOBALS['pm_test']['expiry']     = array();
 	$GLOBALS['pm_test']['caps']       = $caps;
-	pm_cache_save_settings(
-		array(
-			'server_cache'  => 1,
-			'cache_minutes' => 30,
-		)
-	);
+	pm_cache_set_shared( true );
 }
 
 /* ---- the seam: the registered route callbacks ------------------------ */
@@ -285,5 +290,14 @@ pm_cache_same( array( 30 * 60 ), array_values( $GLOBALS['pm_test']['expiry'] ), 
 pm_cache_put( $write, $key . '|other', array( array( 'id' => 'other' ) ) );
 pm_cache_same( 'x', pm_cache_get( $read, $key )['cats'][0]['id'], 'writing one key must not overwrite another' );
 pm_cache_same( 'other', pm_cache_get( $read, $key . '|other' )['cats'][0]['id'], 'each key must read back its own entry' );
+
+/* Turning the Shared cache setting off stops the endpoint storing and serving. */
+pm_cache_reset( array( 'edit_posts', 'edit_pages' ) );
+pm_cache_put( $write, $key, array( array( 'id' => 'before-off' ) ) );
+pm_cache_set_shared( false );
+pm_cache_assert( ! pm_cache_allowed( $write ), 'with the Shared cache off, even Refreshers must not write it' );
+pm_cache_same( array( 'cats' => null ), pm_cache_get( $read, $key ), 'with the Shared cache off, reads must return no data' );
+pm_cache_set_shared( true );
+pm_cache_assert( pm_cache_allowed( $write ), 'turning the Shared cache back on must restore Refresher writes' );
 
 echo "SHARED CACHE VERIFICATION PASSED\n";

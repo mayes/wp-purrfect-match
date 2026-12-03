@@ -9,3 +9,4 @@ Because PHP can't reach Petfinder (ADR 0001), the site can't fill its own cache 
 - The **Shared cache** only refreshes when a Refresher views a page with the **Widget**; between visits it serves the last copy until it expires (default 120 minutes).
 - Results that aren't what the cache key promises (a **Newest sort** that fell back, or an **Organization** whose lookup failed) are shown but never written.
 - Stored values are plain text and escaped only when rendered (ADR 0004).
+- While the site owner has the Shared cache setting off, the endpoint neither stores nor serves anything (since the backfill, ticket 02).

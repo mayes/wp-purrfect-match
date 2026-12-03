@@ -86,6 +86,16 @@ class Purrfect_Match_Settings {
 	}
 
 	/**
+	 * Whether the site owner has the Shared cache turned on.
+	 *
+	 * @return bool
+	 */
+	public static function shared_cache_enabled() {
+		$options = self::get_options();
+		return ! empty( $options['server_cache'] );
+	}
+
+	/**
 	 * Animal types Petfinder accepts, in display order.
 	 *
 	 * @return string[]
