@@ -28,7 +28,7 @@ The aim is that the figures a rescue's pages state come from Pawlytics, not hand
 - **Display:** a `[purrfect_match_stat]` shortcode (and later a block) named by figure, with options for a since-date or year, rounding ("500+", round down to a step), and a fallback.
   - When there's no key, the figure is stale, or the source isn't Pawlytics, it shows the fallback text the editor typed. Pages never show 0 or an error.
 - **Refresh:** recomputed by the change-feed sync and on a daily schedule. Settings show "last updated".
-- **Verify with a live key first:** the `events[].type` values for intake and adoption, and whether returned, transferred and died outcomes are distinct events (ties to Q41–Q43).
+- **Verify with a live key first:** the `events[].type` values for intake and adoption, and whether returned, transferred and died outcomes are distinct events (ties to the outcome decisions below).
 
 ## More a rescue site could draw from Pawlytics (asked 2026-12-04)
 
@@ -49,6 +49,23 @@ These come from surveying a real rescue site's pages; its details stay out of th
 | Resident or lounge Pets named in the footer | Pets with a "resident" status shown in their own strip, if the rescue uses such a status (confirm with a live key) | later |
 
 Never from Pawlytics: donations and costs, board and staff names, legal identifiers. Those stay as site content.
+
+## Decisions on Pet outcomes and pages (user, 2026-12-04)
+
+- **Died in care (Q41: yes):** the Pet page is unpublished quietly, with no public notice and no "deceased" label. A memorial is opt-in: staff can publish a short tribute in the Adopted gallery's memorial section, never automatically. Open Applications naming the Pet are flagged to staff, and the applicant is never told automatically. The Shortlist notice stays neutral ("is no longer available").
+- **Return with care (Q42: returned to the rescue):** an adopted Pet comes back and is listed again automatically.
+  - The Pet page is republished with its story, and the Pet leaves the Adopted gallery.
+  - Its Success story is kept as a draft, so staff decide what happens to it.
+  - No public "returned" label, to avoid stigma; staff see the history.
+  - Earlier Applications for the Pet stay with it, for staff to compare.
+- **Outcomes we can't map (Q43):** unpublish, as for died in care, and show them to staff in a "needs a decision" list. Never guess publicly.
+- **Pet schema (structured data):** Pet pages emit JSON-LD.
+  - Schema.org has no Pet type, so a page is a `WebPage` whose `about` is a `Thing` with the Pet's name, description and images, plus `additionalType` for the species and an `identifier`.
+  - Also emitted: a `BreadcrumbList` (Adopt → Pet), the rescue as the `Organization` publisher (from Organization details), and the share image.
+  - When a Pet is adopted or gone, its structured data goes with the page, or the page is marked no-index.
+  - Validated against Google's Rich Results / Schema Markup Validator fixtures, not live probing.
+- **Adoption pending (yes):** see `.scratch/applications/issues/10-adoption-pending-badge.md`.
+- **Question lists (recommended by us):** `.scratch/applications/question-sets.md`. The Adoption set is now the plugin's default; Foster, Rehoming and Volunteer arrive with steps 3–5. Sites change wording in settings (ticket 09).
 
 Follow-ups after step 2: siblings on Pet pages, optional fee / video / Partners.
 

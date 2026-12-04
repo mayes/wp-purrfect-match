@@ -90,7 +90,8 @@ class Purrfect_Match_Questions {
 
 	/**
 	 * Default Adoption questions: contact details, home, household and other
-	 * pets, experience, agreement.
+	 * pets, daily routine, experience, agreement. Rationale and the other
+	 * Application types' sets: .scratch/applications/question-sets.md.
 	 *
 	 * @return array
 	 */
@@ -147,8 +148,44 @@ class Purrfect_Match_Questions {
 						)
 					),
 					self::question( 'household', __( 'Who lives with you?', 'purrfect-match' ), array( 'kind' => 'textarea', 'max' => 1000, 'help' => __( 'Adults and children, with children\'s ages.', 'purrfect-match' ) ) ),
-					self::question( 'other_pets', __( 'Other pets at home', 'purrfect-match' ), array( 'kind' => 'textarea', 'max' => 1000, 'required' => false ) ),
+					self::question(
+						'household_agree',
+						__( 'Is everyone at home on board with adopting?', 'purrfect-match' ),
+						array(
+							'kind'    => 'select',
+							'options' => array(
+								'yes'     => __( 'Yes', 'purrfect-match' ),
+								'talking' => __( 'We\'re still talking it over', 'purrfect-match' ),
+							),
+						)
+					),
+					self::question( 'other_pets', __( 'Other pets at home', 'purrfect-match' ), array( 'kind' => 'textarea', 'max' => 1000, 'required' => false, 'help' => __( 'Species, ages, and whether they\'re spayed or neutered.', 'purrfect-match' ) ) ),
+					self::question(
+						'living',
+						__( 'Where will the pet live?', 'purrfect-match' ),
+						array(
+							'kind'    => 'select',
+							'options' => array(
+								'indoors'    => __( 'Indoors only', 'purrfect-match' ),
+								'supervised' => __( 'Indoors, with supervised time outside', 'purrfect-match' ),
+								'both'       => __( 'Indoors and outdoors', 'purrfect-match' ),
+							),
+						)
+					),
+					self::question(
+						'hours_alone',
+						__( 'On a typical day, how long would the pet be alone?', 'purrfect-match' ),
+						array(
+							'kind'    => 'select',
+							'options' => array(
+								'under_4' => __( 'Under 4 hours', 'purrfect-match' ),
+								'4_to_8'  => __( '4 to 8 hours', 'purrfect-match' ),
+								'over_8'  => __( 'Over 8 hours', 'purrfect-match' ),
+							),
+						)
+					),
 					self::question( 'experience', __( 'Your experience with pets', 'purrfect-match' ), array( 'kind' => 'textarea', 'max' => 1000, 'required' => false ) ),
+					self::question( 'vet', __( 'Your current or past vet clinic, if any', 'purrfect-match' ), array( 'max' => 200, 'required' => false ) ),
 					self::question( 'why', __( 'Why these pets?', 'purrfect-match' ), array( 'kind' => 'textarea', 'max' => 2000 ) ),
 				),
 			),

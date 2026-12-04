@@ -122,7 +122,7 @@ pm_apps_same( 1, substr_count( $second_html, 'class="pm-paused"' ), 'a second Wi
 $steps = Purrfect_Match_Questions::for_type( 'adoption' );
 pm_apps_same( array( 'about', 'home', 'review' ), array_keys( $steps ), 'the Adoption form must have About you, Home and Review steps (Pets is the first step, from the Shortlist)' );
 $adoption = Purrfect_Match_Questions::flat( 'adoption' );
-pm_apps_same( array( 'first_name', 'last_name', 'email', 'phone', 'city', 'home_type', 'own_rent', 'landlord_ok', 'household', 'other_pets', 'experience', 'why', 'agreement' ), array_keys( $adoption ), 'the default Adoption questions' );
+pm_apps_same( array( 'first_name', 'last_name', 'email', 'phone', 'city', 'home_type', 'own_rent', 'landlord_ok', 'household', 'household_agree', 'other_pets', 'living', 'hours_alone', 'experience', 'vet', 'why', 'agreement' ), array_keys( $adoption ), 'the default Adoption questions' );
 pm_apps_same( array(), Purrfect_Match_Questions::for_type( 'surrender' ), 'an unknown Application type has no questions' );
 
 /* ---- Submission (Built-in mode) ----------------------------------------- */
@@ -159,6 +159,10 @@ function pm_apps_answers( array $override = array() ) {
 			'own_rent'   => 'rent',
 			'landlord_ok' => 'yes',
 			'household'  => "Two adults.\nOne child, 9.",
+			'household_agree' => 'yes',
+			'living'     => 'indoors',
+			'hours_alone' => 'under_4',
+			'vet'        => '',
 			'other_pets' => '',
 			'experience' => 'Cats all my life.',
 			'why'        => 'They are a bonded pair <3',
