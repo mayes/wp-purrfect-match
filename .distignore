@@ -5,6 +5,10 @@
 /.gitattributes
 /.distignore
 /.claude
+/.agents
+/CLAUDE.md
+/skills-lock.json
+/docs
 /GATES.md
 /bin
 /tools
