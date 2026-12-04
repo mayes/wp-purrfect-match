@@ -4,13 +4,19 @@
  *
  * Use ?state=ready, loading, empty, error, or story to review key states.
  * Add ?teaser=1 for the four-card, four-column newest-first review fixture.
+ * Add ?shortlist=1 for the Shortlist strip with two Pets selected (Applications module on);
+ * ?paused=1 also turns the module on, with the Adoption form Off.
+ * Add ?apply=1 for the built-in application's About you step with an error.
  */
 
 $allowed_states = array( 'ready', 'loading', 'empty', 'error', 'story' );
 $state          = isset( $_GET['state'] ) ? preg_replace( '/[^a-z0-9_-]/', '', strtolower( (string) $_GET['state'] ) ) : 'ready';
 $same_site      = ! empty( $_GET['same_site'] );
+$paused         = ! empty( $_GET['paused'] ); // Applications module on, Adoption form Off.
 $hide_breed     = ! empty( $_GET['hide_breed'] );
 $teaser         = ! empty( $_GET['teaser'] );
+$apply          = ! empty( $_GET['apply'] ); // Built-in mode, form open at step 2.
+$shortlist      = $paused || ! empty( $_GET['shortlist'] ); // Applications module on.
 
 if ( ! in_array( $state, $allowed_states, true ) ) {
 	$state = 'ready';
@@ -80,7 +86,7 @@ function preview_state_panel( $icon, $title, $text, $actions = '' ) {
 				</div>
 			</header>
 
-			<section class="pm-controls" aria-label="Filter adoptable pets">
+			<section class="pm-controls" aria-label="Filter adoptable pets"<?php echo $apply ? ' hidden' : ''; ?>>
 				<div class="pm-controls-head">
 					<div><h3 class="pm-controls-title">Refine your search</h3><p class="pm-controls-hint">Mix and match filters to find a new friend.</p></div>
 					<div class="pm-actions"><button class="pm-btn" type="button"><?php echo preview_icon( 'shuffle' ); ?>Shuffle</button><button class="pm-btn pm-btn-quiet" type="button" hidden>Reset</button></div>
@@ -94,7 +100,20 @@ function preview_state_panel( $icon, $title, $text, $actions = '' ) {
 			</section>
 
 			<div class="pm-body">
-				<div class="pm-grid" role="list">
+				<?php if ( $paused ) : ?><p class="pm-paused" role="note">Applications are paused right now. Please check back soon.</p><?php endif; ?>
+				<?php if ( $apply ) : ?>
+					<div class="pm-apply" data-pm-apply><form class="pm-apply-form" novalidate aria-labelledby="pm-1-apply-title"><p class="pm-apply-progress">Step 2 of 4</p><h3 class="pm-apply-title" id="pm-1-apply-title" tabindex="-1" data-pm-apply-title>About you</h3>
+						<div class="pm-apply-field"><label class="pm-apply-label" for="pm-1-apply-first_name">First name</label><input class="pm-input" type="text" id="pm-1-apply-first_name" data-pm-q="first_name" required value="Sam" maxlength="100" autocomplete="given-name"></div>
+						<div class="pm-apply-field"><label class="pm-apply-label" for="pm-1-apply-last_name">Last name</label><input class="pm-input" type="text" id="pm-1-apply-last_name" data-pm-q="last_name" required value="Rivera" maxlength="100" autocomplete="family-name"></div>
+						<div class="pm-apply-field"><label class="pm-apply-label" for="pm-1-apply-email">Email</label><input class="pm-input" type="email" id="pm-1-apply-email" data-pm-q="email" required aria-invalid="true" aria-describedby="pm-1-apply-email-err" value="sam@" maxlength="200" autocomplete="email"><p class="pm-apply-error" id="pm-1-apply-email-err">Please enter an email address like name@example.com.</p></div>
+						<div class="pm-apply-field"><label class="pm-apply-label" for="pm-1-apply-phone">Phone</label><input class="pm-input" type="tel" id="pm-1-apply-phone" data-pm-q="phone" required value="" maxlength="40" autocomplete="tel"></div>
+						<div class="pm-apply-field"><label class="pm-apply-label" for="pm-1-apply-city">City</label><input class="pm-input" type="text" id="pm-1-apply-city" data-pm-q="city" required value="" maxlength="100" autocomplete="address-level2"></div>
+						<div class="pm-apply-hp" aria-hidden="true"><label>Website <input type="text" name="website" tabindex="-1" autocomplete="off" data-pm-hp></label></div>
+						<div class="pm-apply-nav"><button type="button" class="pm-btn" data-pm-action="apply-back">Back</button><button type="button" class="pm-link-btn" data-pm-action="apply-close">Cancel</button><button type="submit" class="pm-btn pm-btn-brand" data-pm-action="apply-next">Next</button></div>
+					</form></div>
+				<?php endif; ?>
+				<?php if ( $shortlist && ! $apply ) : ?><div class="pm-shortlist" data-pm-shortlist><p class="pm-shortlist-names"><strong>Selected: <?php echo htmlspecialchars( $pets[0][0] . ', ' . $pets[1][0] ); ?></strong></p><div class="pm-shortlist-actions"><?php if ( ! $paused ) : ?><a class="pm-btn pm-btn-brand" href="#" target="_blank" rel="noopener noreferrer">Apply (2)<span class="pm-sr-only"> (opens in a new tab)</span></a><?php endif; ?><button type="button" class="pm-link-btn" data-pm-action="shortlist-clear">Clear</button></div></div><?php endif; ?>
+				<div class="pm-grid" role="list"<?php echo $apply ? ' hidden' : ''; ?>>
 					<?php if ( 'loading' === $state ) : ?>
 						<?php for ( $i = 0; $i < count( $pets ); $i++ ) : ?>
 							<div class="pm-skel" role="listitem" aria-hidden="true"><div class="pm-skel-media"></div><div class="pm-skel-body"><div class="pm-skel-line lg"></div><div class="pm-skel-line md"></div><div class="pm-skel-line sm"></div><div class="pm-skel-pill"></div></div></div>
@@ -111,7 +130,8 @@ function preview_state_panel( $icon, $title, $text, $actions = '' ) {
 										<a class="pm-media-link" href="#" tabindex="-1" aria-hidden="true"><div class="pm-card-media"><img class="pm-card-img" src="<?php echo htmlspecialchars( $pet[5], ENT_QUOTES ); ?>" alt="Photo of <?php echo htmlspecialchars( $pet[0] ); ?>"><div class="pm-badge"><?php echo htmlspecialchars( $pet[2] . ' / ' . $pet[3] ); ?></div></div></a>
 										<div class="pm-card-body"><div class="pm-card-head"><div><h4 class="pm-name"><a class="pm-name-link" href="#"><?php echo htmlspecialchars( $pet[0] ); ?></a></h4><div class="pm-breed"><?php echo htmlspecialchars( $pet[1] ); ?></div><div class="pm-loc"><?php echo htmlspecialchars( $pet[4] ); ?></div></div><div class="pm-card-mark pm-paw" aria-hidden="true"><?php echo preview_icon( 'paw' ); ?></div></div>
 											<button class="pm-flip-btn" type="button"><?php echo preview_icon( 'book' ); ?><span>Read story</span></button>
-											<div class="pm-cta-row"><a class="pm-cta pm-cta-adopt" href="#"><?php echo preview_icon( 'mail' ); ?><span>Apply to adopt</span></a><a class="pm-cta-view" href="#">View profile</a></div>
+											<?php if ( $shortlist ) : ?><label class="pm-select-pet"><input type="checkbox" data-pm-select="preview-<?php echo (int) $index; ?>"<?php echo $index < 2 ? ' checked' : ''; ?>> <span>Select</span><span class="pm-sr-only"> <?php echo htmlspecialchars( $pet[0] ); ?></span></label><?php endif; ?>
+											<div class="pm-cta-row"><?php if ( ! $paused ) : ?><a class="pm-cta pm-cta-adopt" href="#"><?php echo preview_icon( 'mail' ); ?><span>Apply to adopt</span></a><?php endif; ?><a class="pm-cta-view" href="#">View profile</a></div>
 										</div>
 									</div>
 									<?php if ( 'story' === $state && 0 === $index ) : ?>

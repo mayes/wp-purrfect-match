@@ -115,6 +115,7 @@ function trailingslashit( $value ) {
 
 require dirname( __DIR__ ) . '/includes/class-settings.php';
 require dirname( __DIR__ ) . '/includes/class-rest.php';
+require dirname( __DIR__ ) . '/includes/class-questions.php'; // Settings saves read the default question set.
 
 /* ---- helpers --------------------------------------------------------- */
 

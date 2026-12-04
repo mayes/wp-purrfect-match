@@ -1,0 +1,804 @@
+<?php
+/**
+ * CLI checks for the Applications module (`.scratch/roadmap.md`, step 1), driven through the
+ * settings save path and the shortcode's rendered output.
+ *
+ * Usage: php tools/verify-applications.php
+ */
+
+if ( 'cli' !== PHP_SAPI ) {
+	exit( 2 );
+}
+
+require __DIR__ . '/wp-stubs.php';
+require dirname( __DIR__ ) . '/purrfect-match.php';
+
+function pm_apps_fail( $message ) {
+	fwrite( STDERR, 'APPLICATIONS FAILURE: ' . $message . "\n" );
+	exit( 1 );
+}
+
+function pm_apps_same( $expected, $actual, $message ) {
+	if ( $expected !== $actual ) {
+		pm_apps_fail( $message . "\n  expected: " . var_export( $expected, true ) . "\n  actual:   " . var_export( $actual, true ) );
+	}
+}
+
+function pm_apps_true( $condition, $message ) {
+	if ( ! $condition ) {
+		pm_apps_fail( $message );
+	}
+}
+
+/** Render [purrfect_match] with the saved settings; return [html, config]. */
+function pm_apps_render( array $atts = array() ) {
+	$html = Purrfect_Match::instance()->render_shortcode( $atts );
+	pm_apps_true( 1 === preg_match( '/data-pm-config="([^"]*)"/', $html, $m ), 'the Widget must carry its config' );
+	return array( $html, json_decode( html_entity_decode( $m[1], ENT_QUOTES, 'UTF-8' ), true ) );
+}
+
+$base = array(
+	'organization'      => 'XY1234',
+	'adoption_form_url' => 'https://rescue.example.org/apply/',
+);
+
+/* ---- Settings save path ------------------------------------------------ */
+
+$settings = new Purrfect_Match_Settings();
+$off      = $settings->sanitize( array() );
+pm_apps_same( 0, $off['applications'], 'the Applications module must be off unless ticked' );
+pm_apps_same( 'link', $off['adoption_form_mode'], 'the Adoption form mode must default to Link (today\'s behaviour)' );
+pm_apps_same( 3, $off['shortlist_cap'], 'the most Pets per Application must default to 3' );
+pm_apps_same( 'Applications are paused right now. Please check back soon.', $off['applications_paused_message'], 'an empty paused message must save the default' );
+pm_apps_same( '', $off['adoption_recipients'], 'no Adoption recipients are set by default' );
+pm_apps_same( 180, $off['application_retention_days'], 'closed Applications are kept 180 days by default' );
+foreach ( array( '5' => 30, '365' => 365, '99999' => 3650, 'abc' => 30 ) as $submitted => $expected ) {
+	pm_apps_same( $expected, $settings->sanitize( array( 'application_retention_days' => (string) $submitted ) )['application_retention_days'], 'retention "' . $submitted . '" must save as ' . $expected );
+}
+foreach ( array(
+	' adopt@rescue.example.org , Team@Rescue.example.org;nope, adopt@rescue.example.org ' => 'adopt@rescue.example.org, Team@Rescue.example.org',
+	"a@x.test\r\nBcc: evil@x.test"                                                      => '',
+	'not-an-email'                                                                       => '',
+	'1@x.test,2@x.test,3@x.test,4@x.test,5@x.test,6@x.test'                              => '1@x.test, 2@x.test, 3@x.test, 4@x.test, 5@x.test',
+) as $submitted => $expected ) {
+	pm_apps_same( $expected, $settings->sanitize( array( 'adoption_recipients' => $submitted ) )['adoption_recipients'], 'recipients "' . addcslashes( $submitted, "\r\n" ) . '" must save as "' . $expected . '"' );
+}
+
+$saved = $settings->sanitize(
+	array(
+		'applications'                => '1',
+		'adoption_form_mode'          => 'off',
+		'shortlist_cap'               => '2',
+		'applications_paused_message' => 'We are full until March.',
+	)
+);
+pm_apps_same( 1, $saved['applications'], 'a ticked Applications module must save as 1' );
+pm_apps_same( 'off', $saved['adoption_form_mode'], 'the Off mode must be kept' );
+pm_apps_same( 2, $saved['shortlist_cap'], 'a valid cap must be kept' );
+pm_apps_same( 'We are full until March.', $saved['applications_paused_message'], 'the paused message must be kept' );
+
+foreach ( array( 'builtin' => 'builtin', 'off' => 'off', 'link' => 'link', 'BUILTIN' => 'link', 'delete' => 'link', '' => 'link' ) as $submitted => $expected ) {
+	pm_apps_same( $expected, $settings->sanitize( array( 'adoption_form_mode' => $submitted ) )['adoption_form_mode'], 'mode "' . $submitted . '" must save as ' . $expected );
+}
+foreach ( array( '0' => 1, '1' => 1, '10' => 10, '25' => 10, 'abc' => 1 ) as $submitted => $expected ) {
+	pm_apps_same( $expected, $settings->sanitize( array( 'shortlist_cap' => (string) $submitted ) )['shortlist_cap'], 'cap "' . $submitted . '" must save as ' . $expected );
+}
+
+/* ---- Module off: the Widget is exactly as before ------------------------ */
+
+pm_wp_save_settings( $base );
+list( $html, $config ) = pm_apps_render();
+pm_apps_true( ! array_key_exists( 'applications', $config ), 'with the module off, the Widget config must not mention Applications' );
+pm_apps_same( 'https://rescue.example.org/apply/', $config['adoptionFormUrl'], 'with the module off, the Adoption form link must be unchanged' );
+pm_apps_true( false === strpos( $html, 'pm-paused' ), 'with the module off, no paused message may render' );
+
+/* ---- Module on, Link mode ------------------------------------------------ */
+
+pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => 'link', 'shortlist_cap' => '2' ) );
+list( $html, $config ) = pm_apps_render();
+pm_apps_same( array( 'adoptionFormMode' => 'link', 'shortlistCap' => 2, 'pausedMessage' => 'Applications are paused right now. Please check back soon.' ), $config['applications'], 'the Widget must receive the Adoption form mode, Shortlist cap and paused message' );
+pm_apps_same( 'https://rescue.example.org/apply/', $config['adoptionFormUrl'], 'Link mode must keep the Adoption form link' );
+pm_apps_true( false === strpos( $html, 'pm-paused' ), 'Link mode must not show the paused message' );
+
+/* ---- Link mode adds no markup: same HTML as module off, config aside ---- */
+
+$strip_config = function ( $html ) {
+	// Ignore the config and the per-instance id (pm-1, pm-2, …).
+	return preg_replace( array( '/data-pm-config="[^"]*"/', '/\bpm-\d+\b/' ), array( 'data-pm-config=""', 'pm-N' ), $html );
+};
+pm_wp_save_settings( $base );
+list( $module_off_html ) = pm_apps_render();
+pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => 'link' ) );
+list( $link_html ) = pm_apps_render();
+pm_apps_same( 1, substr_count( $link_html, '<div class="pm-shortlist" data-pm-shortlist></div>' ), 'with the module on, the Widget must carry one Shortlist strip' );
+pm_apps_true( false === strpos( $module_off_html, 'data-pm-shortlist' ), 'with the module off, there must be no Shortlist strip' );
+$without_strip = str_replace( "<div class=\"pm-shortlist\" data-pm-shortlist></div>\n\t\t\t", '', $link_html );
+pm_apps_same( $strip_config( $module_off_html ), $strip_config( $without_strip ), 'the module may add only the Shortlist strip in Link mode' );
+pm_apps_true( false !== strpos( $module_off_html, "</div>\n\t\t\t<div class=\"pm-grid\"" ) || false !== strpos( $module_off_html, "\t\t\t<div class=\"pm-grid\"" ), 'the grid must keep its original indentation' );
+pm_apps_true( false === strpos( $module_off_html, "\t\t\t\t\t\t<div class=\"pm-grid\"" ), 'the module must not leave stray whitespace before the grid' );
+
+/* ---- Module on, Off mode: paused, no Apply ------------------------------ */
+
+pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => 'off', 'applications_paused_message' => 'We are full until March.' ) );
+list( $html, $config ) = pm_apps_render( array( 'adoption_form_url' => 'https://rescue.example.org/other/' ) );
+pm_apps_same( '', $config['adoptionFormUrl'], 'Off mode must remove the Apply link, even one set on the shortcode' );
+pm_apps_same( 'off', $config['applications']['adoptionFormMode'], 'Off mode must reach the Widget config' );
+pm_apps_same( 1, substr_count( $html, 'class="pm-paused"' ), 'Off mode must show the paused message once' );
+pm_apps_true( 1 === preg_match( '#<p class="pm-paused" role="note">We are full until March\.</p>#', $html ), 'the paused message must render in the admin\'s words' );
+
+// Several Widgets on one page: each shows the message once.
+list( $second_html ) = pm_apps_render();
+pm_apps_same( 1, substr_count( $second_html, 'class="pm-paused"' ), 'a second Widget on the page must show its own paused message once' );
+
+/* ---- Question wording in settings (ticket 09) -------------------------- */
+
+$wording = $settings->sanitize(
+	array(
+		'adoption_wording' => array(
+			'why'        => array( 'label' => '  Why <b>these</b> cats?  ', 'help' => "Tell us\nabout you" ),
+			'home_type'  => array( 'label' => '', 'options' => array( 'house' => 'Single-family house', 'castle' => 'Castle', 'apartment' => '' ) ),
+			'email'      => array( 'label' => 'Email address', 'reset' => '1' ),
+			'not_a_key'  => array( 'label' => 'Injected' ),
+			'first_name' => 'not an array',
+			'phone'      => array( 'label' => str_repeat( 'x', 300 ) ),
+		),
+	)
+);
+pm_apps_same(
+	array(
+		'phone'     => array( 'label' => str_repeat( 'x', 200 ) ),
+		'home_type' => array( 'options' => array( 'house' => 'Single-family house' ) ),
+		'why'       => array( 'label' => 'Why <b>these</b> cats?', 'help' => 'Tell us about you' ),
+	),
+	$wording['adoption_wording'],
+	'saved wording keeps only overrides, in question order: known questions and choices, plain text, capped; blanks and reset questions use the default'
+);
+pm_apps_same( array(), $settings->sanitize( array( 'adoption_wording' => 'garbage' ) )['adoption_wording'], 'a non-array wording submission saves no overrides' );
+pm_apps_same( array(), $off['adoption_wording'], 'no wording overrides by default' );
+
+// The form and the server read the same, reworded set.
+pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => 'builtin', 'adoption_wording' => array( 'why' => array( 'label' => 'Why these cats?', 'help' => 'A sentence or two.' ), 'home_type' => array( 'options' => array( 'house' => 'Single-family house' ) ) ) ) );
+$reworded = Purrfect_Match_Questions::flat( 'adoption' );
+pm_apps_same( 'Why these cats?', $reworded['why']['label'], 'a saved label replaces the default' );
+pm_apps_same( 'A sentence or two.', $reworded['why']['help'], 'saved help text replaces the default' );
+pm_apps_same( 'Single-family house', $reworded['home_type']['options']['house'], 'a saved choice label replaces the default' );
+pm_apps_same( 'Apartment', $reworded['home_type']['options']['apartment'], 'unsaved choices keep their default' );
+pm_apps_same( array( 'house', 'apartment', 'condo', 'mobile', 'other' ), array_keys( $reworded['home_type']['options'] ), 'choices themselves never change' );
+pm_apps_same( 'textarea', $reworded['why']['kind'], 'nor do kinds' );
+list( , $reworded_config ) = pm_apps_render();
+( new Purrfect_Match_Applications() )->register_routes();
+pm_apps_reset_store();
+pm_apps_same( 200, pm_apps_status( pm_apps_call( Purrfect_Match_REST::NS . '/applications', 'POST', pm_apps_submission() ) ), 'the server accepts the same answers after rewording (keys and choices are unchanged)' );
+$refused = pm_apps_call( Purrfect_Match_REST::NS . '/applications', 'POST', pm_apps_submission( 30, array( 'answers' => pm_apps_answers( array( 'home_type' => 'castle' ) ) ) ) );
+pm_apps_same( array( 'home_type' ), array_keys( $refused->data['errors'] ), 'and still refuses choices outside the set' );
+$GLOBALS['pm_wp']['routes'] = array();
+pm_apps_same( 'Why these cats?', $reworded_config['applications']['questions']['home']['questions'][ array_search( 'why', array_column( $reworded_config['applications']['questions']['home']['questions'], 'key' ), true ) ]['label'], 'the Widget\'s form shows the saved wording' );
+
+// The settings field: one group per question, defaults as placeholders, escaped.
+ob_start();
+$settings->render_field( array( 'key' => 'adoption_wording', 'type' => 'wording', 'desc' => '' ) );
+$field = ob_get_clean();
+pm_apps_true( 1 === preg_match( '#<fieldset[^>]*>\s*<legend[^>]*>Why these pets\?</legend>#', $field ), 'each question gets a fieldset named by its default wording' );
+pm_apps_true( 1 === preg_match( '#<label for="(pm_wording_why_label)">[^<]*</label>\s*<input[^>]*id="\1"[^>]*name="purrfect_match_options\[adoption_wording\]\[why\]\[label\]"[^>]*value="Why these cats\?"[^>]*placeholder="Why these pets\?"#', $field ), 'the label input shows the saved wording, with the default as placeholder' );
+pm_apps_true( false !== strpos( $field, 'name="purrfect_match_options[adoption_wording][home_type][options][house]"' ) && false !== strpos( $field, 'value="Single-family house"' ), 'each choice can be relabelled' );
+pm_apps_true( false !== strpos( $field, 'name="purrfect_match_options[adoption_wording][why][reset]"' ), 'each question can be reset to its default' );
+pm_apps_true( false === strpos( $field, 'name="purrfect_match_options[adoption_wording][why][options]' ), 'questions without choices offer no choice inputs' );
+pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => 'builtin', 'adoption_wording' => array( 'why' => array( 'label' => '"><script>x</script>' ) ) ) );
+ob_start();
+$settings->render_field( array( 'key' => 'adoption_wording', 'type' => 'wording', 'desc' => '' ) );
+$field = ob_get_clean();
+pm_apps_true( false === strpos( $field, '<script>' ), 'saved wording is escaped in the settings field' );
+// Wording saved for a choice a later version removed is ignored, never added back.
+$stale_options = $GLOBALS['pm_wp']['options'][ Purrfect_Match_Settings::OPTION ];
+$stale_options['adoption_wording'] = array( 'home_type' => array( 'options' => array( 'castle' => 'Castle' ) ) );
+$GLOBALS['pm_wp']['options'][ Purrfect_Match_Settings::OPTION ] = $stale_options;
+$settings->sanitize( array() ); // Clears the settings cache, as a save does.
+pm_apps_same( array( 'house', 'apartment', 'condo', 'mobile', 'other' ), array_keys( Purrfect_Match_Questions::flat( 'adoption' )['home_type']['options'] ), 'stale saved choices are ignored' );
+pm_wp_save_settings( $base ); // Later sections use the default wording.
+
+/* ---- Question sets ------------------------------------------------------ */
+
+$steps = Purrfect_Match_Questions::for_type( 'adoption' );
+pm_apps_same( array( 'about', 'home', 'review' ), array_keys( $steps ), 'the Adoption form must have About you, Home and Review steps (Pets is the first step, from the Shortlist)' );
+$adoption = Purrfect_Match_Questions::flat( 'adoption' );
+pm_apps_same( array( 'first_name', 'last_name', 'email', 'phone', 'city', 'home_type', 'own_rent', 'landlord_ok', 'household', 'household_agree', 'other_pets', 'living', 'hours_alone', 'experience', 'vet', 'why', 'agreement' ), array_keys( $adoption ), 'the default Adoption questions' );
+pm_apps_same( array(), Purrfect_Match_Questions::for_type( 'surrender' ), 'an unknown Application type has no questions' );
+
+/* ---- Submission (Built-in mode) ----------------------------------------- */
+
+/** Call a registered route's callback (and its permission check) the way WordPress does. */
+function pm_apps_call( $route, $method, array $params = array() ) {
+	pm_apps_true( isset( $GLOBALS['pm_wp']['routes'][ $route ] ), 'route ' . $route . ' must be registered' );
+	foreach ( $GLOBALS['pm_wp']['routes'][ $route ] as $endpoint ) {
+		if ( $endpoint['methods'] === $method ) {
+			$request = new PM_WP_Request( $params );
+			$allowed = call_user_func( $endpoint['permission_callback'], $request );
+			if ( true !== $allowed ) {
+				return $allowed;
+			}
+			return call_user_func( $endpoint['callback'], $request );
+		}
+	}
+	pm_apps_fail( $method . ' ' . $route . ' must be registered' );
+}
+
+function pm_apps_status( $response ) {
+	return $response instanceof WP_Error ? (int) $response->data['status'] : (int) $response->status;
+}
+
+function pm_apps_answers( array $override = array() ) {
+	return array_merge(
+		array(
+			'first_name' => 'Sam',
+			'last_name'  => 'Rivera',
+			'email'      => 'sam@example.test',
+			'phone'      => '555-0100',
+			'city'       => 'Springfield',
+			'home_type'  => 'house',
+			'own_rent'   => 'rent',
+			'landlord_ok' => 'yes',
+			'household'  => "Two adults.\nOne child, 9.",
+			'household_agree' => 'yes',
+			'living'     => 'indoors',
+			'hours_alone' => 'under_4',
+			'vet'        => '',
+			'other_pets' => '',
+			'experience' => 'Cats all my life.',
+			'why'        => 'They are a bonded pair <3',
+			'agreement'  => true,
+		),
+		$override
+	);
+}
+
+/** A complete submission whose form was opened $age seconds ago. */
+function pm_apps_submission( $age = 30, array $override = array() ) {
+	$token = Purrfect_Match_Applications::issue_token( time() - $age );
+	return array_merge(
+		array(
+			'type'    => 'adoption',
+			'token'   => $token,
+			'website' => '',
+			'pets'    => array( array( 'id' => '101', 'name' => 'Mochi' ), array( 'id' => '102', 'name' => 'Juniper' ) ),
+			'answers' => pm_apps_answers(),
+		),
+		$override
+	);
+}
+
+function pm_apps_reset_store() {
+	$GLOBALS['pm_wp']['posts']        = array();
+	$GLOBALS['pm_wp']['transients']   = array();
+	$GLOBALS['pm_wp']['insert_fails'] = false;
+	$GLOBALS['pm_wp']['meta_fails']   = false;
+	$_SERVER['REMOTE_ADDR']           = '203.0.113.7';
+}
+
+$route = Purrfect_Match_REST::NS . '/applications';
+$token_route = Purrfect_Match_REST::NS . '/applications/token';
+
+// Module off: fully inert. No routes, no post type.
+pm_wp_save_settings( $base );
+$GLOBALS['pm_wp']['routes'] = array();
+$GLOBALS['pm_wp']['post_types'] = array();
+$applications = new Purrfect_Match_Applications();
+$applications->register_routes();
+$applications->register_post_type();
+pm_apps_same( array(), $GLOBALS['pm_wp']['routes'], 'with the module off, no Application routes may exist' );
+pm_apps_same( array(), $GLOBALS['pm_wp']['post_types'], 'with the module off, no Application post type may exist' );
+
+// Link mode: routes exist but refuse submissions.
+pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => 'link' ) );
+$applications->register_routes();
+pm_apps_reset_store();
+pm_apps_same( 403, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_submission() ) ), 'Link mode must refuse built-in submissions' );
+pm_apps_same( array(), $GLOBALS['pm_wp']['posts'], 'a refused submission stores nothing' );
+
+// Built-in mode.
+pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => 'builtin', 'shortlist_cap' => '2' ) );
+pm_apps_same( 'builtin', Purrfect_Match_Settings::adoption_form_mode(), 'Built-in mode must save' );
+$applications->register_post_type();
+$type_args = $GLOBALS['pm_wp']['post_types'][ Purrfect_Match_Applications::POST_TYPE ];
+pm_apps_true( false === $type_args['public'] && false === $type_args['publicly_queryable'] && false === $type_args['show_in_rest'] && true === $type_args['exclude_from_search'], 'Applications must be private: not public, not queryable, not in the REST API' );
+
+// The Widget gets what the form needs, and nothing about anyone.
+list( $html, $config ) = pm_apps_render();
+pm_apps_same( 'https://site.example.test/wp-json/purrfect-match/v1/applications', $config['applications']['applyUrl'], 'Built-in mode must tell the Widget where to send applications' );
+pm_apps_same( 'https://site.example.test/wp-json/purrfect-match/v1/applications/token', $config['applications']['tokenUrl'], 'Built-in mode must tell the Widget where to get a form token' );
+pm_apps_same( $steps, $config['applications']['questions'], 'the Widget must render the same question set the server validates' );
+pm_apps_true( false === strpos( json_encode( $config ), 'token":' ) && ! isset( $config['applications']['token'] ), 'the Widget config must never carry a form token (cached pages would stale it)' );
+pm_apps_same( 1, substr_count( $html, '<div class="pm-apply" data-pm-apply hidden></div>' ), 'Built-in mode must give the form a place in the Widget' );
+pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => 'link' ) );
+list( $html, $config ) = pm_apps_render();
+pm_apps_true( false === strpos( $html, 'data-pm-apply' ) && ! isset( $config['applications']['applyUrl'] ), 'Link mode must not carry the built-in form' );
+pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => 'builtin', 'shortlist_cap' => '2' ) );
+
+// Every message the Widget script shows is translatable (in the strings map).
+preg_match_all( "/message\\( '([a-zA-Z]+)'/", file_get_contents( dirname( __DIR__ ) . '/assets/js/purrfect-match.js' ), $pm_keys );
+$pm_missing = array_diff( array_unique( $pm_keys[1] ), array_keys( $config['strings'] ) );
+pm_apps_same( array(), array_values( $pm_missing ), 'every message() key in the Widget script must have a translatable string' );
+
+// The token route hands out a fresh form token (page caches can't stale it).
+pm_apps_reset_store();
+$issued = pm_apps_call( $token_route, 'GET' );
+pm_apps_same( 200, pm_apps_status( $issued ), 'the form token route must answer' );
+pm_apps_true( is_string( $issued->data['token'] ) && '' !== $issued->data['token'], 'the form token route must return a token' );
+
+// A good submission is stored as a private Application.
+$response = pm_apps_call( $route, 'POST', pm_apps_submission() );
+pm_apps_same( 200, pm_apps_status( $response ), 'a complete submission must succeed' );
+pm_apps_same( array( 'ok' => true, 'pets' => array( 'Mochi', 'Juniper' ) ), $response->data, 'success must name the Pets, and nothing about the applicant' );
+pm_apps_same( 1, count( $GLOBALS['pm_wp']['posts'] ), 'a submission must store one Application' );
+$post = reset( $GLOBALS['pm_wp']['posts'] );
+pm_apps_same( Purrfect_Match_Applications::POST_TYPE, $post['post_type'], 'stored as an Application' );
+pm_apps_same( 'private', $post['post_status'], 'Applications must be private posts' );
+pm_apps_same( 'adoption', $post['meta_input']['_pm_type'], 'the Application type must be stored' );
+pm_apps_same( 'new', $post['meta_input']['_pm_status'], 'a new Application has status New' );
+pm_apps_same( array( array( 'id' => '101', 'name' => 'Mochi' ), array( 'id' => '102', 'name' => 'Juniper' ) ), $post['meta_input']['_pm_pets'], 'the Pets must be stored as submitted' );
+$stored = $post['meta_input']['_pm_answers'];
+pm_apps_same( array_keys( $adoption ), array_keys( $stored ), 'every question must have an answer slot, in order, and nothing else' );
+pm_apps_same( "Two adults.\nOne child, 9.", $stored['household'], 'long answers keep their line breaks' );
+pm_apps_same( 'They are a bonded pair <3', $stored['why'], 'answers are plain text, stored as typed (escaped where shown)' );
+pm_apps_same( '1', $stored['agreement'], 'a ticked agreement is stored as 1' );
+pm_apps_same( '', $stored['other_pets'], 'an optional blank answer is stored empty' );
+pm_apps_same( 'Sam Rivera', $post['post_title'], 'the Application title is the applicant\'s name' );
+
+// Unknown answers are dropped; stray HTML and control characters cleaned.
+pm_apps_reset_store();
+pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'answers' => pm_apps_answers( array( 'admin' => 'yes', 'city' => "Spring\x07field  \n", 'first_name' => array( 'Sam' ) ) ) ) ) );
+pm_apps_same( 0, count( $GLOBALS['pm_wp']['posts'] ), 'a non-text answer must be refused' );
+pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'answers' => pm_apps_answers( array( 'admin' => 'yes', 'city' => "Spring\x07field  \n" ) ) ) ) );
+$post = reset( $GLOBALS['pm_wp']['posts'] );
+pm_apps_true( ! array_key_exists( 'admin', $post['meta_input']['_pm_answers'] ), 'answers outside the question set must be dropped' );
+pm_apps_same( 'Spring field', $post['meta_input']['_pm_answers']['city'], 'control characters and extra whitespace must be cleaned' );
+
+// Validation: friendly per-field errors, nothing stored.
+$invalid = array(
+	'missing email'      => array( array( 'email' => '' ), 'email' ),
+	'bad email'          => array( array( 'email' => 'not-an-email' ), 'email' ),
+	'unknown option'     => array( array( 'home_type' => 'castle' ), 'home_type' ),
+	'no agreement'       => array( array( 'agreement' => false ), 'agreement' ),
+	'too long'           => array( array( 'first_name' => str_repeat( 'a', 101 ) ), 'first_name' ),
+	'blank required'     => array( array( 'why' => "  \n " ), 'why' ),
+);
+foreach ( $invalid as $case => $spec ) {
+	pm_apps_reset_store();
+	$response = pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'answers' => pm_apps_answers( $spec[0] ) ) ) );
+	pm_apps_same( 400, pm_apps_status( $response ), $case . ' must be refused' );
+	pm_apps_same( array( $spec[1] ), array_keys( $response->data['errors'] ), $case . ' must name exactly the field to fix' );
+	pm_apps_same( array(), $GLOBALS['pm_wp']['posts'], $case . ' must store nothing' );
+	pm_apps_true( false === strpos( json_encode( $response ), 'Rivera' ), $case . ': an error must not echo the applicant\'s answers' );
+}
+
+// Pets: at least one, at most the cap, plain text.
+foreach ( array(
+	'no pets'     => array(),
+	'over cap'    => array( array( 'id' => '1', 'name' => 'A' ), array( 'id' => '2', 'name' => 'B' ), array( 'id' => '3', 'name' => 'C' ) ),
+	'not a list'  => 'Mochi',
+	'nameless'    => array( array( 'id' => '1', 'name' => '' ) ),
+) as $case => $pets ) {
+	pm_apps_reset_store();
+	$response = pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'pets' => $pets ) ) );
+	pm_apps_same( 400, pm_apps_status( $response ), $case . ' must be refused' );
+	pm_apps_same( array( 'pets' ), array_keys( $response->data['errors'] ), $case . ' must point at the Pets step' );
+	pm_apps_same( array(), $GLOBALS['pm_wp']['posts'], $case . ' must store nothing' );
+}
+pm_apps_reset_store();
+pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'pets' => array( array( 'id' => '<b>9</b>', 'name' => "Mo\x00chi <i>" ) ) ) ) );
+$post = reset( $GLOBALS['pm_wp']['posts'] );
+pm_apps_same( array( array( 'id' => '<b>9</b>', 'name' => 'Mo chi <i>' ) ), $post['meta_input']['_pm_pets'], 'Pet snapshots are plain text (escaped where shown)' );
+
+// Spam checks.
+pm_apps_reset_store();
+$response = pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'website' => 'http://spam.example' ) ) );
+pm_apps_same( 200, pm_apps_status( $response ), 'a filled honeypot looks like success to the bot' );
+pm_apps_same( array(), $GLOBALS['pm_wp']['posts'], 'a filled honeypot stores nothing' );
+
+pm_apps_reset_store();
+$response = pm_apps_call( $route, 'POST', pm_apps_submission( 2 ) );
+pm_apps_same( 400, pm_apps_status( $response ), 'a form filled in under the minimum time must be refused' );
+pm_apps_same( 'pm_too_fast', $response->code, 'too fast must say so' );
+pm_apps_same( array(), $GLOBALS['pm_wp']['posts'], 'too fast stores nothing' );
+
+foreach ( array(
+	'expired'  => Purrfect_Match_Applications::issue_token( time() - DAY_IN_SECONDS - 1 ),
+	'tampered' => preg_replace( '/^\d+/', (string) ( time() - 60 ), Purrfect_Match_Applications::issue_token( time() - 30 ) ),
+	'missing'  => '',
+	'garbage'  => 'abc',
+	'future'   => Purrfect_Match_Applications::issue_token( time() + 600 ),
+) as $case => $token ) {
+	pm_apps_reset_store();
+	$response = pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'token' => $token ) ) );
+	pm_apps_same( 403, pm_apps_status( $response ), 'a ' . $case . ' form token must be refused' );
+	pm_apps_same( 'pm_bad_token', $response->code, 'a ' . $case . ' token must ask the visitor to reload' );
+	pm_apps_same( array(), $GLOBALS['pm_wp']['posts'], 'a ' . $case . ' token stores nothing' );
+}
+
+// An unknown Application type is refused.
+pm_apps_reset_store();
+$response = pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'type' => 'surrender' ) ) );
+pm_apps_same( 400, pm_apps_status( $response ), 'an Application type this site doesn\'t take must be refused' );
+pm_apps_same( array(), $GLOBALS['pm_wp']['posts'], 'an unknown type stores nothing' );
+
+// Per-address limit: 10 attempts an hour (refused answers count too, so a
+// flood of bad submissions is limited), against a hash, never the address.
+pm_apps_reset_store();
+for ( $i = 0; $i < 3; $i++ ) {
+	pm_apps_same( 400, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'answers' => pm_apps_answers( array( 'email' => '' ) ) ) ) ) ), 'attempt ' . ( $i + 1 ) . ' is refused for its answers' );
+}
+for ( $i = 3; $i < 10; $i++ ) {
+	pm_apps_same( 200, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_submission() ) ), 'attempt ' . ( $i + 1 ) . ' of 10 must be allowed' );
+}
+$response = pm_apps_call( $route, 'POST', pm_apps_submission() );
+pm_apps_same( 429, pm_apps_status( $response ), 'an eleventh attempt in an hour from one address must be refused' );
+pm_apps_same( 7, count( $GLOBALS['pm_wp']['posts'] ), 'the refused eleventh stores nothing' );
+pm_apps_true( false === strpos( json_encode( $GLOBALS['pm_wp']['transients'] ) . implode( ',', array_keys( $GLOBALS['pm_wp']['transients'] ) ), '203.0.113.7' ), 'the visitor\'s IP address must never be stored' );
+$_SERVER['REMOTE_ADDR'] = '198.51.100.4';
+pm_apps_same( 200, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_submission() ) ), 'another address has its own limit' );
+
+// Storage failure: friendly error, nothing half-stored, nothing echoed.
+pm_apps_reset_store();
+$GLOBALS['pm_wp']['insert_fails'] = true;
+$response = pm_apps_call( $route, 'POST', pm_apps_submission() );
+pm_apps_same( 500, pm_apps_status( $response ), 'a storage failure must fail the submission' );
+pm_apps_same( 'pm_not_saved', $response->code, 'a storage failure must say the application was not saved' );
+pm_apps_true( false === strpos( json_encode( $response ), 'Rivera' ) && false === strpos( json_encode( $response ), 'db_insert_error' ), 'a storage failure must not echo answers or internals' );
+pm_apps_same( array(), $GLOBALS['pm_wp']['transients'], 'a failed submission must not count against the visitor\'s limit' );
+
+// The post saved but its answers didn't: roll back, so nothing is half-stored.
+pm_apps_reset_store();
+$GLOBALS['pm_wp']['meta_fails'] = true;
+$response = pm_apps_call( $route, 'POST', pm_apps_submission() );
+pm_apps_same( 'pm_not_saved', $response->code, 'an Application whose answers didn\'t save must fail' );
+pm_apps_same( array(), $GLOBALS['pm_wp']['posts'], 'and must leave no empty Application behind' );
+
+// Expired forms: the form fetches a new token itself, so the advice is to send again (a reload would lose the answers).
+pm_apps_reset_store();
+$response = pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'token' => 'abc' ) ) );
+pm_apps_true( false === stripos( $response->message, 'reload' ), 'the expired-form message must not tell the visitor to reload' );
+
+/* ---- Emails (ticket 06) ------------------------------------------------- */
+
+$GLOBALS['pm_wp']['options']['admin_email'] = 'admin@site.example.test';
+$mail_settings = $base + array( 'applications' => '1', 'adoption_form_mode' => 'builtin', 'shortlist_cap' => '2' );
+
+// No recipients set: staff email goes to the site admin.
+pm_wp_save_settings( $mail_settings );
+pm_apps_reset_store();
+$GLOBALS['pm_wp']['mail'] = array();
+$response = pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'answers' => pm_apps_answers( array( 'first_name' => 'Sam', 'why' => 'Private reason 123' ) ) ) ) );
+pm_apps_same( 200, pm_apps_status( $response ), 'a submission still succeeds' );
+pm_apps_same( 2, count( $GLOBALS['pm_wp']['mail'] ), 'one staff email and one confirmation' );
+list( $staff_mail, $applicant_mail ) = $GLOBALS['pm_wp']['mail'];
+$mail_id = max( array_keys( $GLOBALS['pm_wp']['posts'] ) );
+pm_apps_same( array( 'admin@site.example.test' ), (array) $staff_mail['to'], 'with no recipients set, staff email goes to the site admin' );
+pm_apps_same( 'New adoption application: Sam Rivera (Mochi, Juniper)', $staff_mail['subject'], 'the staff subject names the applicant and Pets' );
+pm_apps_true( false !== strpos( $staff_mail['message'], 'post.php?post=' . $mail_id . '&action=edit' ), 'the staff email links to the Application' );
+pm_apps_true( false === strpos( $staff_mail['message'], 'Private reason 123' ) && false === strpos( $staff_mail['message'], '555-0100' ), 'the staff email holds no answers beyond the name: they stay on the site' );
+pm_apps_true( in_array( 'Reply-To: sam@example.test', $staff_mail['headers'], true ), 'staff can reply straight to the applicant (address only: names can hold commas)' );
+pm_apps_same( 'sam@example.test', $applicant_mail['to'], 'the confirmation goes to the applicant' );
+pm_apps_same( 'We received your application', $applicant_mail['subject'], 'the confirmation subject' );
+pm_apps_true( false !== strpos( $applicant_mail['message'], 'Mochi' ) && false !== strpos( $applicant_mail['message'], 'Juniper' ) && false !== strpos( $applicant_mail['message'], 'Example Rescue' ), 'the confirmation lists the Pets and names the rescue' );
+pm_apps_true( false === strpos( $applicant_mail['message'], 'Private reason 123' ), 'the confirmation doesn\'t repeat the answers' );
+pm_apps_true( in_array( 'Reply-To: admin@site.example.test', $applicant_mail['headers'], true ), 'the applicant\'s replies reach staff' );
+pm_apps_same( array( 'staff' => true, 'applicant' => true ), get_post_meta( $mail_id, '_pm_emails', true ), 'the Application records that both emails went' );
+
+// Recipients set; a name trying header injection stays on one line.
+pm_wp_save_settings( $mail_settings + array( 'adoption_recipients' => 'adopt@rescue.example.org, team@rescue.example.org' ) );
+pm_apps_reset_store();
+$GLOBALS['pm_wp']['mail'] = array();
+pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'answers' => pm_apps_answers( array( 'first_name' => "Sam\r\nBcc: evil@x.test" ) ) ) ) );
+list( $staff_mail, $applicant_mail ) = $GLOBALS['pm_wp']['mail'];
+pm_apps_same( array( 'adopt@rescue.example.org', 'team@rescue.example.org' ), (array) $staff_mail['to'], 'staff email goes to the recipients set for Adoption' );
+pm_apps_true( false === strpbrk( $staff_mail['subject'] . implode( '', $staff_mail['headers'] ), "\r\n" ), 'no line breaks reach the subject or headers' );
+pm_apps_true( in_array( 'Reply-To: adopt@rescue.example.org', $applicant_mail['headers'], true ), 'applicant replies go to the first recipient' );
+
+// Defence in depth: send_new itself keeps headers to one line and skips a bad address.
+$GLOBALS['pm_wp']['mail'] = array();
+Purrfect_Match_Application_Emails::send_new( 999, 'adoption', array( array( 'id' => '1', 'name' => "Mo\nBcc: x@y.test" ) ), array( 'first_name' => "Sam\r\nBcc: evil@x.test", 'last_name' => 'R', 'email' => "not-an-email" ) );
+pm_apps_same( 1, count( $GLOBALS['pm_wp']['mail'] ), 'no confirmation is sent to an invalid address' );
+pm_apps_true( false === strpbrk( $GLOBALS['pm_wp']['mail'][0]['subject'] . implode( '', $GLOBALS['pm_wp']['mail'][0]['headers'] ), "\r\n" ), 'raw names never put a line break in the subject or headers' );
+pm_apps_true( 1 === count( $GLOBALS['pm_wp']['mail'][0]['headers'] ), 'no Reply-To without a valid applicant address' );
+
+// The confirmation can't carry a stranger's words: no links, no addresses, short names.
+$GLOBALS['pm_wp']['mail'] = array();
+Purrfect_Match_Application_Emails::send_new( 998, 'adoption', array( array( 'id' => '1', 'name' => 'Cheap pills at https://evil.test/buy now!!' ), array( 'id' => '2', 'name' => "Mr. O'Malley-Jones" ) ), array( 'first_name' => 'Win $$$ at evil.test', 'last_name' => 'R', 'email' => 'victim@example.test' ) );
+$confirmation = $GLOBALS['pm_wp']['mail'][1]['message'];
+pm_apps_true( false === strpos( $confirmation, 'evil.test' ) && false === strpos( $confirmation, '://' ) && false === strpos( $confirmation, '$' ), 'no link, address or symbol a visitor typed reaches the confirmation' );
+pm_apps_true( false !== strpos( $confirmation, "Mr O'Malley-Jones" ), 'ordinary pet names still read naturally' );
+$GLOBALS['pm_wp']['mail'] = array();
+Purrfect_Match_Application_Emails::send_new( 997, 'adoption', array( array( 'id' => '1', 'name' => str_repeat( 'Abcdefghij', 6 ) ) ), array( 'first_name' => 'Sam', 'last_name' => 'R', 'email' => 'victim@example.test' ) );
+pm_apps_true( false !== strpos( $GLOBALS['pm_wp']['mail'][1]['message'], 'adopt ' . str_repeat( 'Abcdefghij', 4 ) . '. ' ), 'names in the confirmation are cut to 40 characters' );
+pm_apps_same( null, get_post_meta( 999, '_pm_emails', true )['applicant'], 'no valid applicant address: the confirmation is recorded as not attempted' );
+$review = pm_apps_capture( array( new Purrfect_Match_Application_Admin(), 'render_review' ), (object) array( 'ID' => 999 ) );
+pm_apps_true( false === strpos( $review, 'Confirmation email to the applicant failed' ), 'a confirmation never attempted is not reported as failed' );
+
+// Email failures never lose the Application; staff see what failed.
+pm_wp_save_settings( $mail_settings );
+pm_apps_reset_store();
+$GLOBALS['pm_wp']['mail']       = array();
+$GLOBALS['pm_wp']['mail_fails'] = array( '*' );
+$response = pm_apps_call( $route, 'POST', pm_apps_submission() );
+$GLOBALS['pm_wp']['mail_fails'] = array();
+pm_apps_same( 200, pm_apps_status( $response ), 'a failed email must not fail the submission' );
+$mail_id = max( array_keys( $GLOBALS['pm_wp']['posts'] ) );
+pm_apps_same( array( 'staff' => false, 'applicant' => false ), get_post_meta( $mail_id, '_pm_emails', true ), 'failed emails are recorded on the Application' );
+$review = pm_apps_capture( array( new Purrfect_Match_Application_Admin(), 'render_review' ), (object) array( 'ID' => $mail_id ) );
+pm_apps_true( false !== strpos( $review, 'Staff email failed' ) && false !== strpos( $review, 'Confirmation email to the applicant failed' ), 'the review box says which email failed' );
+
+// A mailer that throws: the Application is kept and the visitor told it went through.
+pm_apps_reset_store();
+$GLOBALS['pm_wp']['mail_fails'] = array( 'throw' );
+$response = pm_apps_call( $route, 'POST', pm_apps_submission() );
+$GLOBALS['pm_wp']['mail_fails'] = array();
+pm_apps_same( 200, pm_apps_status( $response ), 'a mailer exception must not fail the submission' );
+pm_apps_same( 1, count( $GLOBALS['pm_wp']['posts'] ), 'and the Application is kept' );
+
+/* ---- Privacy (ticket 07) ------------------------------------------------ */
+
+$privacy = new Purrfect_Match_Application_Privacy();
+$day     = DAY_IN_SECONDS;
+
+// The daily job runs while the module is on, or while Applications are stored.
+$GLOBALS['pm_wp']['cron'] = array();
+pm_apps_reset_store();
+$GLOBALS['pm_wp']['meta'] = array();
+pm_wp_save_settings( $base );
+$privacy->schedule();
+pm_apps_same( array(), $GLOBALS['pm_wp']['cron'], 'with the module off and nothing stored, no retention job is scheduled' );
+pm_wp_save_settings( $mail_settings );
+$privacy->schedule();
+pm_apps_same( 'daily', $GLOBALS['pm_wp']['cron'][ Purrfect_Match_Application_Privacy::CRON_HOOK ][0][1], 'with the module on, retention runs daily' );
+$privacy->schedule();
+pm_apps_same( 1, count( $GLOBALS['pm_wp']['cron'][ Purrfect_Match_Application_Privacy::CRON_HOOK ] ), 'and is scheduled once' );
+pm_wp_save_settings( $base );
+$privacy->schedule();
+pm_apps_same( array(), $GLOBALS['pm_wp']['cron'], 'turning the module off with nothing stored stops the job' );
+pm_wp_save_settings( $mail_settings );
+pm_apps_call( $route, 'POST', pm_apps_submission() );
+$GLOBALS['pm_wp']['posts'][ max( array_keys( $GLOBALS['pm_wp']['posts'] ) ) ]['post_status'] = 'trash';
+pm_wp_save_settings( $base );
+$privacy->schedule();
+pm_apps_same( 1, count( $GLOBALS['pm_wp']['cron'][ Purrfect_Match_Application_Privacy::CRON_HOOK ] ), 'with Applications stored (even trashed), retention keeps running after the module is turned off' );
+$exporters = $privacy->register_exporter( array() );
+pm_apps_true( isset( $exporters['purrfect-match-applications'] ), 'and export and erase stay available' );
+pm_wp_save_settings( $mail_settings );
+
+/** Store an Application from $email, then set its status and when it got there. */
+function pm_apps_seed( $email, $status, $closed_days_ago, $submitted_days_ago = 0, $log = true ) {
+	global $route;
+	pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'answers' => pm_apps_answers( array( 'email' => $email ) ) ) ) );
+	$GLOBALS['pm_wp']['transients'] = array();
+	$id = max( array_keys( $GLOBALS['pm_wp']['posts'] ) );
+	$GLOBALS['pm_wp']['posts'][ $id ]['post_date_gmt'] = gmdate( 'Y-m-d H:i:s', time() - $submitted_days_ago * DAY_IN_SECONDS );
+	update_post_meta( $id, '_pm_status', $status );
+	update_post_meta( $id, '_pm_status_log', $log ? array( array( 'status' => 'new', 'user' => 0, 'time' => time() - 400 * DAY_IN_SECONDS ), array( 'status' => $status, 'user' => 7, 'time' => time() - $closed_days_ago * DAY_IN_SECONDS ) ) : array() );
+	return $id;
+}
+
+pm_apps_reset_store();
+$GLOBALS['pm_wp']['meta'] = array();
+$old_approved  = pm_apps_seed( 'a@example.test', 'approved', 200 );
+$new_declined  = pm_apps_seed( 'b@example.test', 'declined', 10 );
+$old_open      = pm_apps_seed( 'c@example.test', 'new', 400, 400 );
+$old_review    = pm_apps_seed( 'd@example.test', 'in_review', 300, 300 );
+$old_withdrawn = pm_apps_seed( 'e@example.test', 'withdrawn', 181 );
+$legacy        = pm_apps_seed( 'f@example.test', 'declined', 0, 200, false );
+$trashed       = pm_apps_seed( 'g@example.test', 'declined', 200 );
+$GLOBALS['pm_wp']['posts'][ $trashed ]['post_status'] = 'trash';
+$pm_emails_seen = get_post_meta( $old_approved, '_pm_email', true );
+pm_apps_same( 'a@example.test', $pm_emails_seen, 'each Application keeps its applicant\'s address for privacy requests' );
+$privacy->run_retention();
+pm_apps_same( array( $new_declined, $old_open, $old_review ), array_keys( $GLOBALS['pm_wp']['posts'] ), 'closed Applications older than 180 days go (counted from closing; submission date when there is no log); open ones stay' );
+pm_apps_same( array(), get_post_meta( $old_approved, '_pm_answers' ), 'a deleted Application leaves no answers behind' );
+pm_apps_true( ! isset( $GLOBALS['pm_wp']['posts'][ $trashed ] ), 'a trashed closed Application is deleted on time too' );
+
+// A delete WordPress refuses never loops forever, and is reported.
+$stuck = pm_apps_seed( 'h@example.test', 'approved', 300 );
+$GLOBALS['pm_wp']['delete_fails'] = true;
+pm_apps_same( 0, $privacy->run_retention(), 'refused deletes count as kept, and the job ends' );
+$GLOBALS['pm_wp']['delete_fails'] = false;
+
+// Personal-data export and erase, by applicant email.
+pm_apps_reset_store();
+$GLOBALS['pm_wp']['meta'] = array();
+$mine  = pm_apps_seed( 'Sam@Example.test', 'in_review', 1 );
+$mine2 = pm_apps_seed( 'sam@example.test', 'approved', 1 );
+$other = pm_apps_seed( 'other@example.test', 'new', 1 );
+$GLOBALS['pm_wp']['posts'][ $mine2 ]['post_status'] = 'trash';
+update_post_meta( $mine, '_pm_answers', array_merge( get_post_meta( $mine, '_pm_answers', true ), array( 'why' => 'Because <3' ) ) );
+update_post_meta( $mine, '_pm_notes', array( array( 'text' => 'Called <Sam>', 'author' => 7, 'time' => time() ) ) );
+
+$exporters = $privacy->register_exporter( array() );
+$exporter  = reset( $exporters );
+pm_apps_true( is_callable( $exporter['callback'] ) && '' !== $exporter['exporter_friendly_name'], 'Applications register a personal-data exporter' );
+$export = call_user_func( $exporter['callback'], 'SAM@example.test', 1 );
+pm_apps_true( true === $export['done'], 'the export finishes' );
+pm_apps_same( array( 'pm-application-' . $mine, 'pm-application-' . $mine2 ), array_column( $export['data'], 'item_id' ), 'the export holds exactly this applicant\'s Applications (trash included), whatever the case of the address' );
+$fields = array_column( $export['data'][0]['data'], 'value', 'name' );
+pm_apps_same( 'Because &lt;3', $fields['Why these pets?'], 'answers are exported, escaped' );
+pm_apps_same( 'Mochi, Juniper', $fields['Pets'], 'the Pets are exported' );
+pm_apps_same( 'In review', $fields['Status'], 'the status is exported' );
+pm_apps_same( 'Called &lt;Sam&gt;', $fields['Staff notes'], 'staff notes about the applicant are exported' );
+
+$erasers = $privacy->register_eraser( array() );
+$eraser  = reset( $erasers );
+$GLOBALS['pm_wp']['delete_fails'] = true;
+$erased = call_user_func( $eraser['callback'], 'sam@example.test', 1 );
+pm_apps_true( false === $erased['items_removed'] && true === $erased['items_retained'] && true === $erased['done'] && $erased['messages'], 'a refused erase is reported, and stops rather than repeating forever' );
+$GLOBALS['pm_wp']['delete_fails'] = false;
+$erased  = call_user_func( $eraser['callback'], 'sam@EXAMPLE.test', 1 );
+pm_apps_true( true === $erased['items_removed'] && false === $erased['items_retained'] && true === $erased['done'], 'the eraser reports what it removed' );
+pm_apps_same( array( $other ), array_keys( $GLOBALS['pm_wp']['posts'] ), 'erasing removes only this applicant\'s Applications' );
+for ( $i = 0; $i < Purrfect_Match_Application_Privacy::BATCH; $i++ ) {
+	pm_apps_seed( 'many@example.test', 'new', 1 );
+}
+$GLOBALS['pm_wp']['delete_fails'] = true;
+$erased = call_user_func( $eraser['callback'], 'many@example.test', 1 );
+$GLOBALS['pm_wp']['delete_fails'] = false;
+pm_apps_true( true === $erased['done'], 'a full batch WordPress refuses to delete still ends the erase' );
+$erased = call_user_func( $eraser['callback'], 'many@example.test', 1 );
+pm_apps_true( false === $erased['done'] && true === $erased['items_removed'], 'a full batch deleted asks core for the next one' );
+$erased = call_user_func( $eraser['callback'], 'nobody@example.test', 1 );
+pm_apps_true( false === $erased['items_removed'], 'nothing to erase reports nothing removed' );
+
+// Suggested privacy-policy text.
+$GLOBALS['pm_wp']['policy'] = array();
+$privacy->add_policy_text();
+$policy = reset( $GLOBALS['pm_wp']['policy'] );
+pm_apps_true( false !== strpos( $policy, '180 days' ) && false !== strpos( $policy, 'email' ) && false !== stripos( $policy, 'Petfinder' ), 'the suggested policy text names what is kept, for how long, and who receives it' );
+
+/* ---- Staff review (ticket 05) -------------------------------------------- */
+
+$admin = new Purrfect_Match_Application_Admin();
+$cap   = Purrfect_Match_Application_Admin::CAP;
+
+// The capability: given to administrators once, as a role capability a
+// site can remove again; editors and others only if a site grants it.
+$GLOBALS['pm_wp']['roles'] = array( 'administrator' => array(), 'editor' => array() );
+$admin->grant_capability();
+pm_apps_same( array( 'administrator' => array( $cap ), 'editor' => array() ), $GLOBALS['pm_wp']['roles'], 'administrators (only) must be given the review capability' );
+$GLOBALS['pm_wp']['roles']['administrator'] = array(); // A site removes it…
+$admin->grant_capability();
+pm_apps_same( array(), $GLOBALS['pm_wp']['roles']['administrator'], '…and the plugin must not add it back' );
+
+// The post type's screens and actions all need the capability; nobody creates one by hand.
+$GLOBALS['pm_wp']['post_types'] = array();
+$applications->register_post_type();
+$type_args = $GLOBALS['pm_wp']['post_types'][ Purrfect_Match_Applications::POST_TYPE ];
+pm_apps_true( true === $type_args['show_ui'], 'Applications must have staff screens' );
+pm_apps_true( false === $type_args['show_in_rest'] && false === $type_args['public'], 'Applications stay out of the REST API and the front end' );
+pm_apps_same( false, $type_args['map_meta_cap'], 'capabilities are mapped by hand, not by core' );
+foreach ( array( 'edit_post', 'read_post', 'delete_post', 'edit_posts', 'edit_others_posts', 'publish_posts', 'read_private_posts', 'delete_posts', 'delete_private_posts', 'delete_others_posts', 'edit_private_posts' ) as $c ) {
+	pm_apps_same( $cap, $type_args['capabilities'][ $c ], $c . ' must need the review capability' );
+}
+pm_apps_same( 'do_not_allow', $type_args['capabilities']['create_posts'], 'nobody may create an Application by hand' );
+pm_apps_same( false, $type_args['supports'], 'the applicant\'s Application is not editable as a post' );
+
+// A stored submission, as the form sends it.
+pm_apps_reset_store();
+$GLOBALS['pm_wp']['meta'] = array();
+pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'answers' => pm_apps_answers( array( 'why' => "They're a <b>bonded</b> pair\nand sweet" ) ), 'pets' => array( array( 'id' => '101', 'name' => 'Mochi <3' ), array( 'id' => '102', 'name' => 'Juniper' ) ) ) ) );
+$app_id = max( array_keys( $GLOBALS['pm_wp']['posts'] ) );
+pm_apps_same( array( '101', '102' ), get_post_meta( $app_id, '_pm_pet_id' ), 'each Pet id is stored on its own, so staff can list Applications per Pet' );
+pm_apps_same( 'Sam Rivera', $GLOBALS['pm_wp']['posts'][ $app_id ]['post_title'], 'the Applicant column (title) holds just the applicant\'s name' );
+$app_post = (object) array( 'ID' => $app_id, 'post_title' => 'Sam Rivera', 'post_type' => Purrfect_Match_Applications::POST_TYPE, 'post_date_gmt' => '2026-12-04 12:00:00' );
+
+function pm_apps_capture( $callback ) {
+	ob_start();
+	call_user_func_array( $callback, array_slice( func_get_args(), 1 ) );
+	return ob_get_clean();
+}
+
+// List columns.
+$columns = $admin->columns( array( 'cb' => '<input type="checkbox">', 'title' => 'Title', 'date' => 'Date' ) );
+pm_apps_same( array( 'cb', 'title', 'pm_type', 'pm_pets', 'pm_status', 'date' ), array_keys( $columns ), 'the list shows type, Pets, applicant (title), status and date' );
+$pets_cell = pm_apps_capture( array( $admin, 'column' ), 'pm_pets', $app_id );
+pm_apps_true( false !== strpos( $pets_cell, 'Mochi &lt;3' ) && false === strpos( $pets_cell, 'Mochi <3' ), 'Pet names are escaped in the list' );
+pm_apps_true( false !== strpos( $pets_cell, 'pm_pet=101' ), 'each Pet links to every Application for that Pet' );
+pm_apps_same( 'New', trim( strip_tags( pm_apps_capture( array( $admin, 'column' ), 'pm_status', $app_id ) ) ), 'the status column shows the status label' );
+pm_apps_same( 'Adoption', trim( strip_tags( pm_apps_capture( array( $admin, 'column' ), 'pm_type', $app_id ) ) ), 'the type column shows the Application type' );
+
+// Filters: status and Pet, on this list only, and only known statuses.
+function pm_apps_query( $post_type, array $vars ) {
+	return new class( $post_type, $vars ) {
+		public $vars;
+		public function __construct( $post_type, $vars ) {
+			$this->vars = array_merge( array( 'post_type' => $post_type ), $vars );
+		}
+		public function is_main_query() {
+			return true;
+		}
+		public function get( $key ) {
+			return isset( $this->vars[ $key ] ) ? $this->vars[ $key ] : '';
+		}
+		public function set( $key, $value ) {
+			$this->vars[ $key ] = $value;
+		}
+	};
+}
+$query = pm_apps_query( Purrfect_Match_Applications::POST_TYPE, array() );
+$_GET  = array( 'pm_status' => 'approved', 'pm_pet' => '101' );
+$admin->filter_list( $query, true );
+pm_apps_same( array( array( 'key' => '_pm_status', 'value' => 'approved' ), array( 'key' => '_pm_pet_id', 'value' => '101' ) ), $query->get( 'meta_query' ), 'the list filters by status and by Pet' );
+$query = pm_apps_query( Purrfect_Match_Applications::POST_TYPE, array( 'meta_query' => array( array( 'key' => 'other' ) ) ) );
+$_GET  = array( 'pm_status' => 'new' );
+$admin->filter_list( $query, true );
+pm_apps_same( array( array( 'key' => 'other' ), array( 'key' => '_pm_status', 'value' => 'new' ) ), $query->get( 'meta_query' ), 'filters add to an existing meta query' );
+$query = pm_apps_query( Purrfect_Match_Applications::POST_TYPE, array() );
+$_GET  = array( 'pm_status' => 'deleted', 'pm_pet' => '' );
+$admin->filter_list( $query, true );
+pm_apps_same( '', $query->get( 'meta_query' ), 'an unknown status is ignored' );
+$query = pm_apps_query( 'post', array() );
+$_GET  = array( 'pm_status' => 'new' );
+$admin->filter_list( $query, true );
+pm_apps_same( '', $query->get( 'meta_query' ), 'other lists are untouched' );
+$_GET = array();
+
+// The single view: answers, Pets, status and notes, escaped.
+$view = pm_apps_capture( array( $admin, 'render_answers' ), $app_post );
+pm_apps_true( 1 === preg_match( '#<th scope="row">Why these pets\?</th><td>They&\#039;re a &lt;b&gt;bonded&lt;/b&gt; pair<br />\s*and sweet</td>#', $view ), 'every answer shows under its question, escaped, line breaks kept' );
+pm_apps_true( false !== strpos( $view, 'pm_pet=102' ) && false !== strpos( $view, 'Mochi &lt;3' ), 'the single view lists the Pets with links' );
+pm_apps_true( false !== strpos( $view, 'href="https://www.petfinder.com/petdetail/101"' ), 'each Pet links to its listing, where Cards link today' );
+$GLOBALS['pm_wp']['meta_boxes'] = array();
+$admin->add_meta_boxes();
+pm_apps_same( array( 'removed:submitdiv', 'pm_application_answers', 'pm_application_review' ), array_keys( $GLOBALS['pm_wp']['meta_boxes'] ), 'the single view has the answers and review boxes, and no Publish box' );
+pm_apps_true( false !== strpos( $view, 'Is everyone at home on board with adopting?' ) && false !== strpos( $view, '<td>Yes</td>' ), 'choices show their labels' );
+$view = pm_apps_capture( array( $admin, 'render_review' ), $app_post );
+pm_apps_true( 1 === preg_match( '/<select[^>]*name="pm_status"[^>]*>.*<option value="new" selected=\'selected\'>New<\/option>.*<option value="in_review"[^>]*>In review<\/option>.*<option value="approved"[^>]*>Approved<\/option>.*<option value="declined"[^>]*>Declined<\/option>.*<option value="withdrawn"[^>]*>Withdrawn<\/option>/s', $view ), 'the status control offers the five statuses, current one selected' );
+pm_apps_true( false !== strpos( $view, 'name="pm_review_nonce" value="nonce:pm_review_' . $app_id . '"' ) && false !== strpos( $view, 'name="pm_note"' ), 'the review box carries a nonce for this Application and a note field' );
+$nonce = 'nonce:pm_review_' . $app_id;
+
+// Saving status and notes: only with the capability and a valid nonce.
+$GLOBALS['pm_wp']['user'] = array( 'id' => 7, 'name' => 'Riley <Staff>' );
+$save = function ( array $post, array $caps ) use ( $admin, $app_id ) {
+	$GLOBALS['pm_wp']['caps'] = $caps;
+	$_POST = $post;
+	$admin->save_review( $app_id );
+	$_POST = array();
+};
+$save( array( 'pm_review_nonce' => $nonce, 'pm_status' => 'approved', 'pm_note' => 'Hi' ), array() );
+pm_apps_same( 'new', get_post_meta( $app_id, '_pm_status', true ), 'without the capability nothing changes' );
+$save( array( 'pm_review_nonce' => 'stale', 'pm_status' => 'approved', 'pm_note' => 'Hi' ), array( $cap ) );
+pm_apps_same( 'new', get_post_meta( $app_id, '_pm_status', true ), 'without a valid nonce nothing changes' );
+$save( array( 'pm_review_nonce' => 'nonce:pm_review_' . ( $app_id + 1 ), 'pm_status' => 'approved', 'pm_note' => 'Hi' ), array( $cap ) );
+pm_apps_same( 'new', get_post_meta( $app_id, '_pm_status', true ), 'another Application\'s nonce must not work here' );
+pm_apps_same( '', get_post_meta( $app_id, '_pm_notes', true ), 'nor are notes added' );
+$save( array( 'pm_review_nonce' => $nonce, 'pm_status' => 'adopted' ), array( $cap ) );
+pm_apps_same( 'new', get_post_meta( $app_id, '_pm_status', true ), 'an unknown status is refused' );
+
+$GLOBALS['pm_wp']['actions'] = array();
+$before = time();
+$save( array( 'pm_review_nonce' => $nonce, 'pm_status' => 'in_review', 'pm_note' => "Called Sam <3 & said <b>yes</b>.\nVisit Friday." ), array( $cap ) );
+pm_apps_same( 'in_review', get_post_meta( $app_id, '_pm_status', true ), 'staff move an Application to In review' );
+$notes = get_post_meta( $app_id, '_pm_notes', true );
+pm_apps_same( 1, count( $notes ), 'a note is added' );
+pm_apps_same( "Called Sam <3 & said <b>yes</b>.\nVisit Friday.", $notes[0]['text'], 'notes are plain text, stored as typed, line breaks kept' );
+pm_apps_same( 7, $notes[0]['author'], 'a note records who wrote it' );
+pm_apps_true( $notes[0]['time'] >= $before, 'and when' );
+$log = get_post_meta( $app_id, '_pm_status_log', true );
+pm_apps_same( array( 'new', 'in_review' ), array_column( $log, 'status' ), 'status changes are logged from New' );
+pm_apps_same( 7, $log[1]['user'], 'the log records who changed the status' );
+pm_apps_same( array( array( 'purrfect_match_application_status', array( $app_id, 'in_review', 'new' ) ) ), $GLOBALS['pm_wp']['actions'], 'a status change announces itself once (for emails and the pending badge)' );
+
+$save( array( 'pm_review_nonce' => $nonce, 'pm_status' => 'in_review', 'pm_note' => '   ' ), array( $cap ) );
+pm_apps_same( 1, count( get_post_meta( $app_id, '_pm_notes', true ) ), 'a blank note is not added' );
+pm_apps_same( 2, count( get_post_meta( $app_id, '_pm_status_log', true ) ), 'an unchanged status is not logged again' );
+pm_apps_same( 1, count( $GLOBALS['pm_wp']['actions'] ), 'nor announced again' );
+
+$view = pm_apps_capture( array( $admin, 'render_review' ), $app_post );
+pm_apps_true( false !== strpos( $view, 'Riley &lt;Staff&gt;' ) && false !== strpos( $view, 'Called Sam &lt;3 &amp; said &lt;b&gt;yes&lt;/b&gt;.<br' ), 'notes show escaped, with their author' );
+
+// An Application stays private, whatever the edit form posts.
+$type_name = Purrfect_Match_Applications::POST_TYPE;
+pm_apps_same( 'private', $admin->keep_private( array( 'post_type' => $type_name, 'post_status' => 'publish' ), array() )['post_status'], 'an Application can never be published' );
+pm_apps_same( 'trash', $admin->keep_private( array( 'post_type' => $type_name, 'post_status' => 'trash' ), array() )['post_status'], 'staff can still trash one' );
+pm_apps_same( 'private', $admin->keep_private( array( 'post_type' => $type_name, 'post_status' => 'draft' ), array() )['post_status'], 'one restored from the trash (as a draft) becomes private again' );
+pm_apps_same( 'publish', $admin->keep_private( array( 'post_type' => 'page', 'post_status' => 'publish' ), array() )['post_status'], 'other posts are untouched' );
+
+// Applications are read-only in the list: no Quick Edit, no bulk Edit.
+$actions = $admin->row_actions( array( 'edit' => 'Edit', 'inline hide-if-no-js' => 'Quick Edit', 'trash' => 'Trash' ), $app_post );
+pm_apps_same( array( 'edit', 'trash' ), array_keys( $actions ), 'Quick Edit must be removed from Applications' );
+pm_apps_same( array( 'trash' ), array_keys( $admin->bulk_actions( array( 'edit' => 'Edit', 'trash' => 'Move to Trash' ) ) ), 'bulk Edit must be removed from Applications' );
+
+echo "APPLICATIONS VERIFICATION PASSED\n";

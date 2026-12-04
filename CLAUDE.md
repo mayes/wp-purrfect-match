@@ -11,6 +11,7 @@ php tools/verify-shortcode-sort.php --docs  # version strings agree everywhere
 php tools/verify-brand-contrast.php         # On-brand color + settings-preview parity
 php tools/verify-shared-cache.php           # Shared cache REST endpoint: setting, write capability, plain text, caps
 php tools/verify-settings-sanitize.php      # settings save path: clamps, allow-lists, defaults
+php tools/verify-applications.php           # Applications module: settings, form modes, Widget output, submission, emails, staff review, privacy
 php -l <file.php>; node --check <file.js>
 ```
 

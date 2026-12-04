@@ -78,6 +78,15 @@ class Purrfect_Match_Settings {
 			'server_cache'        => 1,
 			'cache_minutes'       => 120,
 
+			// Applications module (off by default; see ADR 0007).
+			'applications'                => 0,
+			'adoption_form_mode'          => self::FORM_MODE_LINK,
+			'shortlist_cap'               => 3,
+			'applications_paused_message' => __( 'Applications are paused right now. Please check back soon.', 'purrfect-match' ),
+			'adoption_recipients'         => '',
+			'application_retention_days'  => 180,
+			'adoption_wording'            => array(),
+
 			// Endpoints (advanced — rarely changed).
 			'api_base'      => 'https://psl.petfinder.com/graphql',
 			's3_url'        => 'https://dbw3zep4prcju.cloudfront.net/',
@@ -93,6 +102,153 @@ class Purrfect_Match_Settings {
 	public static function shared_cache_enabled() {
 		$options = self::get_options();
 		return ! empty( $options['server_cache'] );
+	}
+
+	/** Adoption form mode: applications paused, the paused message shows. */
+	const FORM_MODE_OFF = 'off';
+	/** Adoption form mode: Apply links to the Organization's hosted form. */
+	const FORM_MODE_LINK = 'link';
+	/** Adoption form mode: Apply opens the built-in form on this site. */
+	const FORM_MODE_BUILTIN = 'builtin';
+	/** The most Pets one Application may include. */
+	const SHORTLIST_CAP_MAX = 10;
+	/** Days a closed Application may be kept: bounds. */
+	const RETENTION_MIN = 30;
+	const RETENTION_MAX = 3650;
+
+	/**
+	 * Adoption form modes, in settings-screen order.
+	 *
+	 * @return string[]
+	 */
+	public static function form_modes() {
+		return array( self::FORM_MODE_OFF, self::FORM_MODE_LINK, self::FORM_MODE_BUILTIN );
+	}
+
+	/**
+	 * The Adoption form mode in effect, or null while the Applications module
+	 * is off (the Widget then behaves exactly as before the module existed).
+	 *
+	 * @return string|null
+	 */
+	public static function adoption_form_mode() {
+		$options = self::get_options();
+		if ( empty( $options['applications'] ) ) {
+			return null;
+		}
+		return in_array( $options['adoption_form_mode'], self::form_modes(), true ) ? $options['adoption_form_mode'] : self::defaults()['adoption_form_mode'];
+	}
+
+	/**
+	 * Valid, distinct email addresses from a comma- or semicolon-separated
+	 * list, at most 5. A malformed entry is dropped whole.
+	 *
+	 * @param mixed $value Submitted list.
+	 * @return string[]
+	 */
+	public static function parse_recipients( $value ) {
+		$out  = array();
+		$seen = array();
+		foreach ( preg_split( '/[,;]/', is_scalar( $value ) ? (string) $value : '' ) as $entry ) {
+			$entry = trim( $entry );
+			if ( '' === $entry || preg_match( '/\s/', $entry ) || sanitize_email( $entry ) !== $entry || ! is_email( $entry ) ) {
+				continue;
+			}
+			$key = strtolower( $entry );
+			if ( ! isset( $seen[ $key ] ) && count( $out ) < 5 ) {
+				$seen[ $key ] = true;
+				$out[]        = $entry;
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * Saved question wording: overrides only, for known questions and
+	 * choices, as plain text (escaped where shown, ADR 0004). Blank boxes and
+	 * questions marked "reset" keep the default.
+	 *
+	 * @param string $type  Application type.
+	 * @param mixed  $input Submitted wording.
+	 * @return array
+	 */
+	public static function sanitize_wording( $type, $input ) {
+		$input = is_array( $input ) ? $input : array();
+		$out   = array();
+		foreach ( Purrfect_Match_Questions::defaults( $type ) as $step ) {
+			foreach ( $step['questions'] as $question ) {
+				$key   = $question['key'];
+				$given = isset( $input[ $key ] ) && is_array( $input[ $key ] ) ? $input[ $key ] : array();
+				if ( ! empty( $given['reset'] ) ) {
+					continue;
+				}
+				$saved = array();
+				foreach ( array( 'label' => 200, 'help' => 300 ) as $field => $max ) {
+					$text = isset( $given[ $field ] ) && is_scalar( $given[ $field ] ) ? Purrfect_Match_REST::clean_text( $given[ $field ], $max ) : '';
+					if ( '' !== $text ) {
+						$saved[ $field ] = $text;
+					}
+				}
+				$choices = isset( $given['options'] ) && is_array( $given['options'] ) ? $given['options'] : array();
+				foreach ( $question['options'] as $value => $default ) {
+					$text = isset( $choices[ $value ] ) && is_scalar( $choices[ $value ] ) ? Purrfect_Match_REST::clean_text( $choices[ $value ], 100 ) : '';
+					if ( '' !== $text ) {
+						$saved['options'][ $value ] = $text;
+					}
+				}
+				if ( $saved ) {
+					$out[ $key ] = $saved;
+				}
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * The question-wording field: a fieldset per question with its label,
+	 * help text, choice labels, and a reset box. Defaults show as placeholders.
+	 *
+	 * @param string $type    Application type.
+	 * @param array  $saved   Saved overrides.
+	 * @param string $desc_id Id of the field's description, or ''.
+	 * @return void
+	 */
+	private function render_wording( $type, array $saved, $desc_id = '' ) {
+		$base = self::OPTION . '[' . $type . '_wording]';
+		foreach ( Purrfect_Match_Questions::defaults( $type ) as $step ) {
+			echo '<h4 class="pm-wording-step">' . esc_html( $step['title'] ) . '</h4>';
+			foreach ( $step['questions'] as $question ) {
+				$key  = $question['key'];
+				$mine = isset( $saved[ $key ] ) ? $saved[ $key ] : array();
+				$name = $base . '[' . $key . ']';
+				$id   = 'pm_wording_' . $key;
+				echo '<fieldset class="pm-wording"' . ( '' !== $desc_id ? ' aria-describedby="' . esc_attr( $desc_id ) . '"' : '' ) . '>';
+				echo '<legend class="pm-wording-legend">' . esc_html( $question['label'] ) . '</legend>';
+				$this->wording_input( $id . '_label', $name . '[label]', __( 'Question', 'purrfect-match' ), isset( $mine['label'] ) ? $mine['label'] : '', $question['label'] );
+				$this->wording_input( $id . '_help', $name . '[help]', __( 'Help text', 'purrfect-match' ), isset( $mine['help'] ) ? $mine['help'] : '', $question['help'] );
+				foreach ( $question['options'] as $value => $default ) {
+					/* translators: %s: the choice's default wording. */
+					$this->wording_input( $id . '_opt_' . $value, $name . '[options][' . $value . ']', sprintf( __( 'Choice: %s', 'purrfect-match' ), $default ), isset( $mine['options'][ $value ] ) ? $mine['options'][ $value ] : '', $default );
+				}
+				echo '<label class="pm-wording-reset"><input type="checkbox" name="' . esc_attr( $name . '[reset]' ) . '" value="1"> ' . esc_html__( 'Reset this question to its default wording', 'purrfect-match' ) . '</label>';
+				echo '</fieldset>';
+			}
+		}
+	}
+
+	/**
+	 * One wording text box.
+	 *
+	 * @param string $id          Input id.
+	 * @param string $name        Input name.
+	 * @param string $label       Visible label.
+	 * @param string $value       Saved override ('' for the default).
+	 * @param string $placeholder Default wording.
+	 * @return void
+	 */
+	private function wording_input( $id, $name, $label, $value, $placeholder ) {
+		echo '<p class="pm-wording-row"><label for="' . esc_attr( $id ) . '">' . esc_html( $label ) . '</label> ';
+		echo '<input type="text" class="regular-text" id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '" value="' . esc_attr( $value ) . '" placeholder="' . esc_attr( $placeholder ) . '"></p>';
 	}
 
 	/**
@@ -470,6 +626,25 @@ class Purrfect_Match_Settings {
 		$this->add_fields( 'pm_section_performance', $performance_fields );
 
 		add_settings_section(
+			'pm_section_applications',
+			__( 'Applications', 'purrfect-match' ),
+			array( $this, 'section_applications_intro' ),
+			self::PAGE
+		);
+
+		$applications_fields = array(
+			'applications'                => array( __( 'Applications', 'purrfect-match' ), 'checkbox', __( 'Control how visitors apply for pets. Off by default; with it off, the widget works exactly as before.', 'purrfect-match' ) ),
+			'adoption_form_mode'          => array( __( 'Adoption form', 'purrfect-match' ), 'form_mode', __( 'Off pauses applications and shows your message. Link sends visitors to your Adoption form URL. Built-in opens a step-by-step application in the Widget and keeps each one as a private Application on this site.', 'purrfect-match' ) ),
+			'shortlist_cap'               => array( __( 'Pets per application', 'purrfect-match' ), 'number', __( 'The most pets one application can include.', 'purrfect-match' ) ),
+			'applications_paused_message' => array( __( 'Paused message', 'purrfect-match' ), 'text', __( 'Shown instead of Apply while the Adoption form is Off.', 'purrfect-match' ) ),
+			'adoption_wording'            => array( __( 'Adoption questions', 'purrfect-match' ), 'wording', __( 'Change how each question in the built-in Adoption form is worded. Leave a box empty to keep the default (shown in grey). Questions and choices themselves can\'t be added or removed.', 'purrfect-match' ) ),
+			'application_retention_days'  => array( __( 'Keep closed applications for (days)', 'purrfect-match' ), 'number', __( 'Approved, declined and withdrawn applications are deleted automatically this many days after they were closed (30 to 3650).', 'purrfect-match' ) ),
+			'adoption_recipients'         => array( __( 'Email new Adoption applications to', 'purrfect-match' ), 'text', __( 'Up to 5 addresses, separated by commas. Empty: the site admin email. Emails name the applicant and pets and link here; the answers stay on this site.', 'purrfect-match' ) ),
+		);
+
+		$this->add_fields( 'pm_section_applications', $applications_fields );
+
+		add_settings_section(
 			'pm_section_advanced',
 			__( 'Advanced', 'purrfect-match' ),
 			array( $this, 'section_advanced_intro' ),
@@ -494,20 +669,17 @@ class Purrfect_Match_Settings {
 	 */
 	private function add_fields( $section, array $fields ) {
 		foreach ( $fields as $key => $cfg ) {
-			add_settings_field(
-				'pm_' . $key,
-				$cfg[0],
-				array( $this, 'render_field' ),
-				self::PAGE,
-				$section,
-				array(
-					'key'       => $key,
-					'type'      => $cfg[1],
-					'desc'      => $cfg[2],
-					'label_for' => 'pm_' . $key,
-					'class'     => 'pm-field-row pm-field-row--' . sanitize_html_class( $cfg[1] ),
-				)
+			$args = array(
+				'key'       => $key,
+				'type'      => $cfg[1],
+				'desc'      => $cfg[2],
+				'label_for' => 'pm_' . $key,
+				'class'     => 'pm-field-row pm-field-row--' . sanitize_html_class( $cfg[1] ),
 			);
+			if ( 'wording' === $cfg[1] ) {
+				unset( $args['label_for'] ); // A group of fieldsets: no single control to label.
+			}
+			add_settings_field( 'pm_' . $key, $cfg[0], array( $this, 'render_field' ), self::PAGE, $section, $args );
 		}
 	}
 
@@ -538,6 +710,15 @@ class Purrfect_Match_Settings {
 	 */
 	public function section_performance_intro() {
 		echo '<p>' . esc_html__( 'Petfinder can’t be queried from the server, so listings load in the browser. The shared cache lets the first logged-in editor’s visit save a copy here that all visitors then read — fewer calls to Petfinder, faster loads.', 'purrfect-match' ) . '</p>';
+	}
+
+	/**
+	 * Applications section intro copy.
+	 *
+	 * @return void
+	 */
+	public function section_applications_intro() {
+		echo '<p>' . esc_html__( 'Choose how visitors apply for pets, and pause applications when you need to.', 'purrfect-match' ) . '</p>';
 	}
 
 	/**
@@ -578,8 +759,15 @@ class Purrfect_Match_Settings {
 				break;
 
 			case 'number':
-				$min = in_array( $key, array( 'per_page', 'limit' ), true ) ? 0 : 1;
-				$max = ( 'limit' === $key ) ? 1000 : ( ( 'cache_minutes' === $key ) ? 1440 : 100 );
+				// key => array( min, max ); anything unlisted is 1–100.
+				$bounds     = array(
+					'limit'                      => array( 0, 1000 ),
+					'per_page'                   => array( 0, 100 ),
+					'cache_minutes'              => array( 1, 1440 ),
+					'shortlist_cap'              => array( 1, self::SHORTLIST_CAP_MAX ),
+					'application_retention_days' => array( self::RETENTION_MIN, self::RETENTION_MAX ),
+				);
+				list( $min, $max ) = isset( $bounds[ $key ] ) ? $bounds[ $key ] : array( 1, 100 );
 				printf(
 					'<input type="number" min="' . (int) $min . '" max="' . (int) $max . '" step="1" id="%1$s" name="%2$s" value="%3$s" class="small-text"%4$s />',
 					esc_attr( $id ),
@@ -630,6 +818,22 @@ class Purrfect_Match_Settings {
 					'adoptable' => __( 'Adoptable', 'purrfect-match' ),
 					'adopted'   => __( 'Adopted', 'purrfect-match' ),
 					'found'     => __( 'Found', 'purrfect-match' ),
+				);
+				$this->render_select( $id, $name, $choices, $value, $describedby );
+				break;
+
+			case 'wording':
+				$this->render_wording( Purrfect_Match_Questions::TYPE_ADOPTION, is_array( $value ) ? $value : array(), ! empty( $args['desc'] ) ? $desc_id : '' );
+				if ( ! empty( $args['desc'] ) ) {
+					echo '<p class="description" id="' . esc_attr( $desc_id ) . '">' . esc_html( $args['desc'] ) . '</p>';
+				}
+				return;
+
+			case 'form_mode':
+				$choices = array(
+					self::FORM_MODE_OFF     => __( 'Off (paused)', 'purrfect-match' ),
+					self::FORM_MODE_LINK    => __( 'Link to a hosted form', 'purrfect-match' ),
+					self::FORM_MODE_BUILTIN => __( 'Built-in form on this site', 'purrfect-match' ),
 				);
 				$this->render_select( $id, $name, $choices, $value, $describedby );
 				break;
@@ -723,6 +927,17 @@ class Purrfect_Match_Settings {
 		$out['show_credit']   = empty( $input['show_credit'] ) ? 0 : 1;
 		$out['seo']          = empty( $input['seo'] ) ? 0 : 1;
 		$out['server_cache'] = empty( $input['server_cache'] ) ? 0 : 1;
+
+		// Applications module.
+		$out['applications']                = empty( $input['applications'] ) ? 0 : 1;
+		$mode                               = isset( $input['adoption_form_mode'] ) ? (string) $input['adoption_form_mode'] : '';
+		$out['adoption_form_mode']          = in_array( $mode, self::form_modes(), true ) ? $mode : $defaults['adoption_form_mode'];
+		$out['shortlist_cap']               = isset( $input['shortlist_cap'] ) ? max( 1, min( self::SHORTLIST_CAP_MAX, absint( $input['shortlist_cap'] ) ) ) : $defaults['shortlist_cap'];
+		$paused                             = isset( $input['applications_paused_message'] ) ? sanitize_text_field( $input['applications_paused_message'] ) : '';
+		$out['applications_paused_message'] = '' !== $paused ? $paused : $defaults['applications_paused_message'];
+		$out['application_retention_days']  = isset( $input['application_retention_days'] ) ? max( self::RETENTION_MIN, min( self::RETENTION_MAX, absint( $input['application_retention_days'] ) ) ) : $defaults['application_retention_days'];
+		$out['adoption_wording']            = self::sanitize_wording( Purrfect_Match_Questions::TYPE_ADOPTION, isset( $input['adoption_wording'] ) ? $input['adoption_wording'] : array() );
+		$out['adoption_recipients']         = implode( ', ', self::parse_recipients( isset( $input['adoption_recipients'] ) ? $input['adoption_recipients'] : '' ) );
 
 		// Cache lifetime (minutes).
 		$cache_minutes        = isset( $input['cache_minutes'] ) ? absint( $input['cache_minutes'] ) : $defaults['cache_minutes'];
@@ -900,6 +1115,7 @@ class Purrfect_Match_Settings {
 				<a href="#pm_section_appearance"><?php esc_html_e( 'Appearance', 'purrfect-match' ); ?></a>
 				<a href="#pm_section_fallback"><?php esc_html_e( 'Fallbacks', 'purrfect-match' ); ?></a>
 				<a href="#pm_section_performance"><?php esc_html_e( 'Performance', 'purrfect-match' ); ?></a>
+				<a href="#pm_section_applications"><?php esc_html_e( 'Applications', 'purrfect-match' ); ?></a>
 				<a href="#pm_section_advanced"><?php esc_html_e( 'Advanced', 'purrfect-match' ); ?></a>
 			</nav>
 

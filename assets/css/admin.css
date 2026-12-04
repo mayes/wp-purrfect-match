@@ -658,3 +658,22 @@
 	.pm-shortcode { flex-direction: column; }
 	.pm-copy { min-height: 36px; }
 }
+
+/* Application question wording ------------------------------------ */
+
+.pm-admin .pm-wording-step { margin: 1.25rem 0 .5rem; font-size: 1rem; }
+.pm-admin .pm-wording-step:first-child { margin-top: 0; }
+.pm-admin .pm-wording {
+	margin: 0 0 .75rem;
+	padding: .75rem 1rem;
+	border: 1px solid var(--pm-admin-line);
+	border-radius: .6rem;
+	background: var(--pm-admin-surface);
+}
+.pm-admin .pm-wording-legend { padding: 0 .35rem; font-weight: 700; }
+.pm-admin .pm-wording-row { display: grid; grid-template-columns: minmax(8rem, 12rem) 1fr; align-items: center; gap: .25rem .75rem; margin: .35rem 0; }
+.pm-admin .pm-wording-row input { width: 100%; max-width: 32rem; }
+.pm-admin .pm-wording-reset { display: inline-block; margin-top: .35rem; color: var(--pm-admin-muted); }
+@media (max-width: 600px) {
+	.pm-admin .pm-wording-row { grid-template-columns: 1fr; }
+}
