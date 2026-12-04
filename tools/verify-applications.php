@@ -130,6 +130,72 @@ pm_apps_true( 1 === preg_match( '#<p class="pm-paused" role="note">We are full u
 list( $second_html ) = pm_apps_render();
 pm_apps_same( 1, substr_count( $second_html, 'class="pm-paused"' ), 'a second Widget on the page must show its own paused message once' );
 
+/* ---- Question wording in settings (ticket 09) -------------------------- */
+
+$wording = $settings->sanitize(
+	array(
+		'adoption_wording' => array(
+			'why'        => array( 'label' => '  Why <b>these</b> cats?  ', 'help' => "Tell us\nabout you" ),
+			'home_type'  => array( 'label' => '', 'options' => array( 'house' => 'Single-family house', 'castle' => 'Castle', 'apartment' => '' ) ),
+			'email'      => array( 'label' => 'Email address', 'reset' => '1' ),
+			'not_a_key'  => array( 'label' => 'Injected' ),
+			'first_name' => 'not an array',
+			'phone'      => array( 'label' => str_repeat( 'x', 300 ) ),
+		),
+	)
+);
+pm_apps_same(
+	array(
+		'phone'     => array( 'label' => str_repeat( 'x', 200 ) ),
+		'home_type' => array( 'options' => array( 'house' => 'Single-family house' ) ),
+		'why'       => array( 'label' => 'Why <b>these</b> cats?', 'help' => 'Tell us about you' ),
+	),
+	$wording['adoption_wording'],
+	'saved wording keeps only overrides, in question order: known questions and choices, plain text, capped; blanks and reset questions use the default'
+);
+pm_apps_same( array(), $settings->sanitize( array( 'adoption_wording' => 'garbage' ) )['adoption_wording'], 'a non-array wording submission saves no overrides' );
+pm_apps_same( array(), $off['adoption_wording'], 'no wording overrides by default' );
+
+// The form and the server read the same, reworded set.
+pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => 'builtin', 'adoption_wording' => array( 'why' => array( 'label' => 'Why these cats?', 'help' => 'A sentence or two.' ), 'home_type' => array( 'options' => array( 'house' => 'Single-family house' ) ) ) ) );
+$reworded = Purrfect_Match_Questions::flat( 'adoption' );
+pm_apps_same( 'Why these cats?', $reworded['why']['label'], 'a saved label replaces the default' );
+pm_apps_same( 'A sentence or two.', $reworded['why']['help'], 'saved help text replaces the default' );
+pm_apps_same( 'Single-family house', $reworded['home_type']['options']['house'], 'a saved choice label replaces the default' );
+pm_apps_same( 'Apartment', $reworded['home_type']['options']['apartment'], 'unsaved choices keep their default' );
+pm_apps_same( array( 'house', 'apartment', 'condo', 'mobile', 'other' ), array_keys( $reworded['home_type']['options'] ), 'choices themselves never change' );
+pm_apps_same( 'textarea', $reworded['why']['kind'], 'nor do kinds' );
+list( , $reworded_config ) = pm_apps_render();
+( new Purrfect_Match_Applications() )->register_routes();
+pm_apps_reset_store();
+pm_apps_same( 200, pm_apps_status( pm_apps_call( Purrfect_Match_REST::NS . '/applications', 'POST', pm_apps_submission() ) ), 'the server accepts the same answers after rewording (keys and choices are unchanged)' );
+$refused = pm_apps_call( Purrfect_Match_REST::NS . '/applications', 'POST', pm_apps_submission( 30, array( 'answers' => pm_apps_answers( array( 'home_type' => 'castle' ) ) ) ) );
+pm_apps_same( array( 'home_type' ), array_keys( $refused->data['errors'] ), 'and still refuses choices outside the set' );
+$GLOBALS['pm_wp']['routes'] = array();
+pm_apps_same( 'Why these cats?', $reworded_config['applications']['questions']['home']['questions'][ array_search( 'why', array_column( $reworded_config['applications']['questions']['home']['questions'], 'key' ), true ) ]['label'], 'the Widget\'s form shows the saved wording' );
+
+// The settings field: one group per question, defaults as placeholders, escaped.
+ob_start();
+$settings->render_field( array( 'key' => 'adoption_wording', 'type' => 'wording', 'desc' => '' ) );
+$field = ob_get_clean();
+pm_apps_true( 1 === preg_match( '#<fieldset[^>]*>\s*<legend[^>]*>Why these pets\?</legend>#', $field ), 'each question gets a fieldset named by its default wording' );
+pm_apps_true( 1 === preg_match( '#<label for="(pm_wording_why_label)">[^<]*</label>\s*<input[^>]*id="\1"[^>]*name="purrfect_match_options\[adoption_wording\]\[why\]\[label\]"[^>]*value="Why these cats\?"[^>]*placeholder="Why these pets\?"#', $field ), 'the label input shows the saved wording, with the default as placeholder' );
+pm_apps_true( false !== strpos( $field, 'name="purrfect_match_options[adoption_wording][home_type][options][house]"' ) && false !== strpos( $field, 'value="Single-family house"' ), 'each choice can be relabelled' );
+pm_apps_true( false !== strpos( $field, 'name="purrfect_match_options[adoption_wording][why][reset]"' ), 'each question can be reset to its default' );
+pm_apps_true( false === strpos( $field, 'name="purrfect_match_options[adoption_wording][why][options]' ), 'questions without choices offer no choice inputs' );
+pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => 'builtin', 'adoption_wording' => array( 'why' => array( 'label' => '"><script>x</script>' ) ) ) );
+ob_start();
+$settings->render_field( array( 'key' => 'adoption_wording', 'type' => 'wording', 'desc' => '' ) );
+$field = ob_get_clean();
+pm_apps_true( false === strpos( $field, '<script>' ), 'saved wording is escaped in the settings field' );
+// Wording saved for a choice a later version removed is ignored, never added back.
+$stale_options = $GLOBALS['pm_wp']['options'][ Purrfect_Match_Settings::OPTION ];
+$stale_options['adoption_wording'] = array( 'home_type' => array( 'options' => array( 'castle' => 'Castle' ) ) );
+$GLOBALS['pm_wp']['options'][ Purrfect_Match_Settings::OPTION ] = $stale_options;
+$settings->sanitize( array() ); // Clears the settings cache, as a save does.
+pm_apps_same( array( 'house', 'apartment', 'condo', 'mobile', 'other' ), array_keys( Purrfect_Match_Questions::flat( 'adoption' )['home_type']['options'] ), 'stale saved choices are ignored' );
+pm_wp_save_settings( $base ); // Later sections use the default wording.
+
 /* ---- Question sets ------------------------------------------------------ */
 
 $steps = Purrfect_Match_Questions::for_type( 'adoption' );

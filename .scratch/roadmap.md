@@ -4,7 +4,7 @@ Decided in grilling rounds 1–6 (2026-12-04). Each step gets its own spec in `.
 
 | # | Step | Spec folder | Status |
 | --- | --- | --- | --- |
-| 1 | Applications engine: Adoption Application type, Shortlist, form modes (Off / Link to a hosted form / Built-in), staff review, privacy tools | `.scratch/applications/` | 01, 02, 04–07 done on `feature/applications` (PR #24): shippable after a staging smoke test; next 03, 08, 09, 10 |
+| 1 | Applications engine: Adoption Application type, Shortlist, form modes (Off / Link to a hosted form / Built-in), staff review, privacy tools | `.scratch/applications/` | 01, 02, 04–07, 09 done on `feature/applications` (PR #24): shippable after a staging smoke test; next 10, 03, 08 |
 | 2 | Pawlytics Listing source: Pet posts and Pet pages, pet SEO, Good-with and Sex filters, real ages, photo galleries, organization details, change-feed refresh, and the Adopted gallery (adopted Pets linking to their Success stories; "Recently adopted" strip on Pet pages) | `.scratch/pawlytics-source/` | planned |
 | — | Design and accessibility audit (WCAG 2.2 AA) on the real staging site, after steps 1–2, before go-live | — | planned |
 | 3 | Foster: needs-foster listing + Foster Application type | | planned |
