@@ -40,6 +40,14 @@ _Avoid_: Species, category
 One rendered instance of the shortcode on a page: banner, **Filters**, grid of **Cards**, and footer.
 _Avoid_: Grid, embed, block
 
+**Pet page**:
+A page on the **Organization**'s own site for one **Pet**: photos, **Story**, details and Apply. Exists when the **Listing source** is Pawlytics or Managed in WordPress, and stays as a **Success story** after adoption.
+_Avoid_: Profile (Petfinder's page), detail page
+
+**Success story**:
+A **Pet page** after the Pet is adopted: the Story and photos with the adoption month, never who adopted.
+_Avoid_: Happy tail, alumni
+
 **Card**:
 The tile for one **Pet** in a **Widget**, with a front (photo, name, details, calls to action) and an optional back showing the **Story**.
 _Avoid_: Tile, item
@@ -75,8 +83,16 @@ _Avoid_: Basket, cart, favorites
 ### Applications
 
 **Application**:
-One adopter's request to adopt one or more **Pets**, submitted through the built-in **Adoption form** and stored privately on the site for staff.
+One person's request to the **Organization**, submitted through a built-in form and stored privately on the site for staff. Every Application has an **Application type**.
 _Avoid_: Submission, lead, inquiry
+
+**Application type**:
+What an **Application** asks for: Adoption (one or more **Pets** from the **Shortlist**), Foster, **Rehoming**, or Volunteer. Each type has its own questions and shares the **Application status** flow.
+_Avoid_: Form type, journey
+
+**Rehoming**:
+An owner asking the **Organization** to take in their own pet, described in the **Application** with up to three photos. No **Pet** is created until staff decide to.
+_Avoid_: Surrender (in anything visitors read), intake
 
 **Application status**:
 Where an **Application** stands in staff review: New, In review, Approved, Declined, or Withdrawn.

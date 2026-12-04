@@ -2,7 +2,7 @@
 
 _Status: accepted 2026-12-04._
 
-Adopters apply through a form built into the plugin (an optional module, off by default), and each **Application** is stored privately in WordPress for staff to review, with an **Application status**, its **Pets**, and internal notes. Petfinder and Pawlytics can't receive applications (both APIs are read-only), and the goal is a better staff workflow than a hosted form gives, so WordPress itself is the API. This makes the plugin hold applicants' personal data for the first time.
+People apply through forms built into the plugin (an optional module, off by default; one form per **Application type**: Adoption, Foster, **Rehoming**, Volunteer), and each **Application** is stored privately in WordPress for staff to review, with an **Application status**, its **Pets**, and internal notes. Petfinder and Pawlytics can't receive applications (both APIs are read-only), and the goal is a better staff workflow than a hosted form gives, so WordPress itself is the API. This makes the plugin hold applicants' personal data for the first time.
 
 ## Considered Options
 
