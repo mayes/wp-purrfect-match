@@ -4,7 +4,7 @@
 
 **Blocked by:** 05
 
-**Status:** ready-for-agent
+**Status:** wontfix (moved to `.scratch/backfill-2/issues/02-wordpress-coding-standards-lint.md`)
 
 - [ ] Dev-only tooling, export-ignored, no runtime dependency (ADR 0005)
 - [ ] CI step added; existing violations baselined, not mass-reformatted

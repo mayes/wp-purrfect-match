@@ -16,6 +16,15 @@ Workflow: mattpocock/skills (cloned read-only at `fe3b143` into the session scra
 | 9 Verify | done | `docs/backfill/verify.md`: build, lint, 7 verifier commands pass; 3 new loops + CI vs baseline |
 | 10 retro + draft PR | done | `docs/backfill/retro.md` (7 findings); draft PR #22 (not merged) |
 
+## Round 2 (AI Hero skills vendored; retro improvements)
+
+| Step | Status | Notes |
+| --- | --- | --- |
+| Vendor skills | done | `.claude/skills/` (27 skills, mattpocock/skills 1.3.2 @ fe3b143), commit `a4b69a0` |
+| to-spec | done | `.scratch/backfill-2/spec.md` (retro items 2, 3, 4, 6, 7) |
+| to-tickets | done | `.scratch/backfill-2/issues/01–05`; 04 blocked by 01; round-1 07 moved to 02 |
+| implement | in progress | order: 01, 04, 02, 03, 05 |
+
 ## Parked
 
 - Inventory #3 (Story cut to 600 characters only on the Shared cache path): needs a product decision (cap everywhere vs. store full Stories); question for the user.
