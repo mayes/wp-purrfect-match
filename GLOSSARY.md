@@ -48,6 +48,10 @@ _Avoid_: Profile (Petfinder's page), detail page
 A **Pet page** after the Pet is adopted: the Story and photos with the adoption month, never who adopted.
 _Avoid_: Happy tail, alumni
 
+**Adopted gallery**:
+A **Widget** layout showing adopted **Pets** as a photo wall, newest first, each linking to its **Success story**; never shows who adopted.
+_Avoid_: Alumni wall, happy tails page
+
 **Card**:
 The tile for one **Pet** in a **Widget**, with a front (photo, name, details, calls to action) and an optional back showing the **Story**.
 _Avoid_: Tile, item
