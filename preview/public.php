@@ -9,6 +9,7 @@
 $allowed_states = array( 'ready', 'loading', 'empty', 'error', 'story' );
 $state          = isset( $_GET['state'] ) ? preg_replace( '/[^a-z0-9_-]/', '', strtolower( (string) $_GET['state'] ) ) : 'ready';
 $same_site      = ! empty( $_GET['same_site'] );
+$paused         = ! empty( $_GET['paused'] ); // Applications module on, Adoption form Off.
 $hide_breed     = ! empty( $_GET['hide_breed'] );
 $teaser         = ! empty( $_GET['teaser'] );
 
@@ -94,6 +95,7 @@ function preview_state_panel( $icon, $title, $text, $actions = '' ) {
 			</section>
 
 			<div class="pm-body">
+				<?php if ( $paused ) : ?><p class="pm-paused" role="note">Applications are paused right now. Please check back soon.</p><?php endif; ?>
 				<div class="pm-grid" role="list">
 					<?php if ( 'loading' === $state ) : ?>
 						<?php for ( $i = 0; $i < count( $pets ); $i++ ) : ?>
@@ -111,7 +113,7 @@ function preview_state_panel( $icon, $title, $text, $actions = '' ) {
 										<a class="pm-media-link" href="#" tabindex="-1" aria-hidden="true"><div class="pm-card-media"><img class="pm-card-img" src="<?php echo htmlspecialchars( $pet[5], ENT_QUOTES ); ?>" alt="Photo of <?php echo htmlspecialchars( $pet[0] ); ?>"><div class="pm-badge"><?php echo htmlspecialchars( $pet[2] . ' / ' . $pet[3] ); ?></div></div></a>
 										<div class="pm-card-body"><div class="pm-card-head"><div><h4 class="pm-name"><a class="pm-name-link" href="#"><?php echo htmlspecialchars( $pet[0] ); ?></a></h4><div class="pm-breed"><?php echo htmlspecialchars( $pet[1] ); ?></div><div class="pm-loc"><?php echo htmlspecialchars( $pet[4] ); ?></div></div><div class="pm-card-mark pm-paw" aria-hidden="true"><?php echo preview_icon( 'paw' ); ?></div></div>
 											<button class="pm-flip-btn" type="button"><?php echo preview_icon( 'book' ); ?><span>Read story</span></button>
-											<div class="pm-cta-row"><a class="pm-cta pm-cta-adopt" href="#"><?php echo preview_icon( 'mail' ); ?><span>Apply to adopt</span></a><a class="pm-cta-view" href="#">View profile</a></div>
+											<div class="pm-cta-row"><?php if ( ! $paused ) : ?><a class="pm-cta pm-cta-adopt" href="#"><?php echo preview_icon( 'mail' ); ?><span>Apply to adopt</span></a><?php endif; ?><a class="pm-cta-view" href="#">View profile</a></div>
 										</div>
 									</div>
 									<?php if ( 'story' === $state && 0 === $index ) : ?>

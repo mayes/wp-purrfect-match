@@ -78,6 +78,12 @@ class Purrfect_Match_Settings {
 			'server_cache'        => 1,
 			'cache_minutes'       => 120,
 
+			// Applications module (off by default; see ADR 0007).
+			'applications'                => 0,
+			'adoption_form_mode'          => self::FORM_MODE_LINK,
+			'shortlist_cap'               => 3,
+			'applications_paused_message' => __( 'Applications are paused right now. Please check back soon.', 'purrfect-match' ),
+
 			// Endpoints (advanced — rarely changed).
 			'api_base'      => 'https://psl.petfinder.com/graphql',
 			's3_url'        => 'https://dbw3zep4prcju.cloudfront.net/',
@@ -93,6 +99,39 @@ class Purrfect_Match_Settings {
 	public static function shared_cache_enabled() {
 		$options = self::get_options();
 		return ! empty( $options['server_cache'] );
+	}
+
+	/** Adoption form mode: applications paused, the paused message shows. */
+	const FORM_MODE_OFF = 'off';
+	/** Adoption form mode: Apply links to the Organization's hosted form. */
+	const FORM_MODE_LINK = 'link';
+	/** Adoption form mode: Apply opens the built-in form on this site. */
+	const FORM_MODE_BUILTIN = 'builtin';
+	/** The most Pets one Application may include. */
+	const SHORTLIST_CAP_MAX = 10;
+
+	/**
+	 * Adoption form modes, in settings-screen order.
+	 *
+	 * @return string[]
+	 */
+	public static function form_modes() {
+		// Built-in joins once the built-in form exists (.scratch/applications/issues/04-built-in-application.md).
+		return array( self::FORM_MODE_OFF, self::FORM_MODE_LINK );
+	}
+
+	/**
+	 * The Adoption form mode in effect, or null while the Applications module
+	 * is off (the Widget then behaves exactly as before the module existed).
+	 *
+	 * @return string|null
+	 */
+	public static function adoption_form_mode() {
+		$options = self::get_options();
+		if ( empty( $options['applications'] ) ) {
+			return null;
+		}
+		return in_array( $options['adoption_form_mode'], self::form_modes(), true ) ? $options['adoption_form_mode'] : self::defaults()['adoption_form_mode'];
 	}
 
 	/**
@@ -470,6 +509,22 @@ class Purrfect_Match_Settings {
 		$this->add_fields( 'pm_section_performance', $performance_fields );
 
 		add_settings_section(
+			'pm_section_applications',
+			__( 'Applications', 'purrfect-match' ),
+			array( $this, 'section_applications_intro' ),
+			self::PAGE
+		);
+
+		$applications_fields = array(
+			'applications'                => array( __( 'Applications', 'purrfect-match' ), 'checkbox', __( 'Control how visitors apply for pets. Off by default; with it off, the widget works exactly as before.', 'purrfect-match' ) ),
+			'adoption_form_mode'          => array( __( 'Adoption form', 'purrfect-match' ), 'form_mode', __( 'Off pauses applications and shows your message. Link sends visitors to your Adoption form URL.', 'purrfect-match' ) ),
+			'shortlist_cap'               => array( __( 'Pets per application', 'purrfect-match' ), 'number', __( 'The most pets one application can include.', 'purrfect-match' ) ),
+			'applications_paused_message' => array( __( 'Paused message', 'purrfect-match' ), 'text', __( 'Shown instead of Apply while the Adoption form is Off.', 'purrfect-match' ) ),
+		);
+
+		$this->add_fields( 'pm_section_applications', $applications_fields );
+
+		add_settings_section(
 			'pm_section_advanced',
 			__( 'Advanced', 'purrfect-match' ),
 			array( $this, 'section_advanced_intro' ),
@@ -541,6 +596,15 @@ class Purrfect_Match_Settings {
 	}
 
 	/**
+	 * Applications section intro copy.
+	 *
+	 * @return void
+	 */
+	public function section_applications_intro() {
+		echo '<p>' . esc_html__( 'Choose how visitors apply for pets, and pause applications when you need to.', 'purrfect-match' ) . '</p>';
+	}
+
+	/**
 	 * Advanced section intro copy.
 	 *
 	 * @return void
@@ -578,8 +642,14 @@ class Purrfect_Match_Settings {
 				break;
 
 			case 'number':
-				$min = in_array( $key, array( 'per_page', 'limit' ), true ) ? 0 : 1;
-				$max = ( 'limit' === $key ) ? 1000 : ( ( 'cache_minutes' === $key ) ? 1440 : 100 );
+				// key => array( min, max ); anything unlisted is 1–100.
+				$bounds     = array(
+					'limit'         => array( 0, 1000 ),
+					'per_page'      => array( 0, 100 ),
+					'cache_minutes' => array( 1, 1440 ),
+					'shortlist_cap' => array( 1, self::SHORTLIST_CAP_MAX ),
+				);
+				list( $min, $max ) = isset( $bounds[ $key ] ) ? $bounds[ $key ] : array( 1, 100 );
 				printf(
 					'<input type="number" min="' . (int) $min . '" max="' . (int) $max . '" step="1" id="%1$s" name="%2$s" value="%3$s" class="small-text"%4$s />',
 					esc_attr( $id ),
@@ -630,6 +700,14 @@ class Purrfect_Match_Settings {
 					'adoptable' => __( 'Adoptable', 'purrfect-match' ),
 					'adopted'   => __( 'Adopted', 'purrfect-match' ),
 					'found'     => __( 'Found', 'purrfect-match' ),
+				);
+				$this->render_select( $id, $name, $choices, $value, $describedby );
+				break;
+
+			case 'form_mode':
+				$choices = array(
+					self::FORM_MODE_OFF     => __( 'Off (paused)', 'purrfect-match' ),
+					self::FORM_MODE_LINK    => __( 'Link to a hosted form', 'purrfect-match' ),
 				);
 				$this->render_select( $id, $name, $choices, $value, $describedby );
 				break;
@@ -723,6 +801,14 @@ class Purrfect_Match_Settings {
 		$out['show_credit']   = empty( $input['show_credit'] ) ? 0 : 1;
 		$out['seo']          = empty( $input['seo'] ) ? 0 : 1;
 		$out['server_cache'] = empty( $input['server_cache'] ) ? 0 : 1;
+
+		// Applications module.
+		$out['applications']                = empty( $input['applications'] ) ? 0 : 1;
+		$mode                               = isset( $input['adoption_form_mode'] ) ? (string) $input['adoption_form_mode'] : '';
+		$out['adoption_form_mode']          = in_array( $mode, self::form_modes(), true ) ? $mode : $defaults['adoption_form_mode'];
+		$out['shortlist_cap']               = isset( $input['shortlist_cap'] ) ? max( 1, min( self::SHORTLIST_CAP_MAX, absint( $input['shortlist_cap'] ) ) ) : $defaults['shortlist_cap'];
+		$paused                             = isset( $input['applications_paused_message'] ) ? sanitize_text_field( $input['applications_paused_message'] ) : '';
+		$out['applications_paused_message'] = '' !== $paused ? $paused : $defaults['applications_paused_message'];
 
 		// Cache lifetime (minutes).
 		$cache_minutes        = isset( $input['cache_minutes'] ) ? absint( $input['cache_minutes'] ) : $defaults['cache_minutes'];
@@ -900,6 +986,7 @@ class Purrfect_Match_Settings {
 				<a href="#pm_section_appearance"><?php esc_html_e( 'Appearance', 'purrfect-match' ); ?></a>
 				<a href="#pm_section_fallback"><?php esc_html_e( 'Fallbacks', 'purrfect-match' ); ?></a>
 				<a href="#pm_section_performance"><?php esc_html_e( 'Performance', 'purrfect-match' ); ?></a>
+				<a href="#pm_section_applications"><?php esc_html_e( 'Applications', 'purrfect-match' ); ?></a>
 				<a href="#pm_section_advanced"><?php esc_html_e( 'Advanced', 'purrfect-match' ); ?></a>
 			</nav>
 

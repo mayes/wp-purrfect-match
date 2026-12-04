@@ -398,11 +398,12 @@ class Purrfect_Match {
 	 * @return array
 	 */
 	protected function build_config( $atts ) {
-		$s3_url = esc_url_raw( $atts['s3_url'] );
+		$s3_url        = esc_url_raw( $atts['s3_url'] );
+		$adoption_mode = Purrfect_Match_Settings::adoption_form_mode();
 
 		$options = Purrfect_Match_Settings::get_options();
 
-		return array(
+		$config = array(
 			'apiBase'      => esc_url_raw( $atts['api_base'] ),
 			's3Url'        => $s3_url ? trailingslashit( $s3_url ) : '',
 			'petfinderUrl' => esc_url_raw( $atts['petfinder_url'] ),
@@ -417,7 +418,8 @@ class Purrfect_Match {
 			'showLocation'      => ! empty( $options['show_location'] ),
 			'showBadge'         => ! empty( $options['show_badge'] ),
 			'orgName'           => sanitize_text_field( $atts['org_name'] ),
-			'adoptionFormUrl'   => esc_url_raw( $atts['adoption_form_url'] ),
+			// While the Adoption form is Off, no Card may offer Apply.
+			'adoptionFormUrl'   => Purrfect_Match_Settings::FORM_MODE_OFF === $adoption_mode ? '' : esc_url_raw( $atts['adoption_form_url'] ),
 			'adoptapetUrl'      => esc_url_raw( $atts['adoptapet_url'] ),
 			'petfinderMemberUrl' => esc_url_raw( $atts['petfinder_member_url'] ),
 			'canConfigure'      => current_user_can( 'manage_options' ),
@@ -431,6 +433,17 @@ class Purrfect_Match {
 			'canWrite'          => current_user_can( 'edit_pages' ),
 			'strings'           => $this->frontend_strings(),
 		);
+
+		// Only sites with the Applications module on carry its settings.
+		if ( null !== $adoption_mode ) {
+			$config['applications'] = array(
+				'adoptionFormMode' => $adoption_mode,
+				'shortlistCap'     => (int) $options['shortlist_cap'],
+				'pausedMessage'    => (string) $options['applications_paused_message'],
+			);
+		}
+
+		return $config;
 	}
 
 	/**

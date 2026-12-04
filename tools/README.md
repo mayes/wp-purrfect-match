@@ -16,10 +16,11 @@ Run these from the repository root before committing (PHP 7.0+ with the mbstring
 | `php tools/verify-brand-contrast.php` | Brand-color foreground contrast across arbitrary colors. |
 | `php tools/verify-shared-cache.php` | Shared cache REST endpoint: honours the Shared cache setting, write capability (page editors only; the REST nonce is checked by WordPress core, not here), plain-text round trip, unsafe-input removal, length caps, rejected writes. |
 | `php tools/verify-settings-sanitize.php` | Settings save path: numeric clamps, Animal type/status and Brand color fallbacks, Display ID cleaning, endpoint resets, checkboxes. |
+| `php tools/verify-applications.php` | Applications module: settings save, Adoption form modes, and what the Widget renders for each. Uses the shared `tools/wp-stubs.php`. |
 | `php tools/verify-release-archive.php` | After `bash bin/build.sh`: the ZIP holds exactly the runtime files under `purrfect-match/`, each identical to HEAD, with agreeing versions. |
 
 The `*.ps1` gates (Windows PowerShell) wrap the older checks plus design-pattern
-assertions; they do not run `verify-shared-cache.php` or `verify-settings-sanitize.php`.
+assertions; they do not run `verify-shared-cache.php`, `verify-settings-sanitize.php` or `verify-applications.php`.
 `verify-release-archive.ps1` is the Windows twin of `verify-release-archive.php`.
 The gates find `php`, `node`, and `git` via `PM_PHP` / `PM_NODE` /
 `PM_GIT`, a bundled toolchain, or `PATH`.
