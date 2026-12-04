@@ -9,6 +9,10 @@
 /.gitignore        export-ignore
 /.distignore       export-ignore
 /.claude           export-ignore
+/.agents           export-ignore
+/CLAUDE.md         export-ignore
+/skills-lock.json  export-ignore
+/docs              export-ignore
 /GATES.md          export-ignore
 /bin               export-ignore
 /tools             export-ignore
