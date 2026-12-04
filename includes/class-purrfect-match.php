@@ -43,6 +43,13 @@ class Purrfect_Match {
 	public $applications;
 
 	/**
+	 * Staff review screens for Applications (module on only).
+	 *
+	 * @var Purrfect_Match_Application_Admin
+	 */
+	public $application_admin;
+
+	/**
 	 * Whether assets have been enqueued for this request.
 	 *
 	 * @var bool
@@ -91,6 +98,9 @@ class Purrfect_Match {
 
 		$this->applications = new Purrfect_Match_Applications();
 		$this->applications->hooks();
+
+		$this->application_admin = new Purrfect_Match_Application_Admin();
+		$this->application_admin->hooks();
 
 		add_action( 'wp_enqueue_scripts', array( $this, 'register_assets' ) );
 		add_action( 'wp_footer', array( $this, 'print_late_styles' ), 1 );

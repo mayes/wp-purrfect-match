@@ -15,6 +15,13 @@
  *   $GLOBALS['pm_wp']['insert_fails']    true: wp_insert_post returns a WP_Error
  *   $GLOBALS['pm_wp']['meta_fails']      true: wp_insert_post saves the post but not its meta_input
  *   $GLOBALS['pm_wp']['transients']      transients (get/set/delete_transient)
+ *   $GLOBALS['pm_wp']['meta'][ id ][ key ] list of values (get/add/update_post_meta)
+ *   $GLOBALS['pm_wp']['meta_boxes']      meta boxes added, and removed ones as 'removed:<id>'
+ *   $GLOBALS['pm_wp']['user']            current user: array( 'id' => int, 'name' => string )
+ *   $GLOBALS['pm_wp']['roles'][ role ]   capabilities added to a role (get_role()->add_cap)
+ *   $GLOBALS['pm_wp']['actions']         actions fired: list of array( hook, args )
+ * Nonces: wp_nonce_field( $action ) prints "nonce:<action>", the only value
+ * wp_verify_nonce( $value, $action ) accepts for that action.
  *
  * Older verifiers still carry their own stand-ins; moving them here is
  * `.scratch/backfill-2/issues/03-shared-wordpress-stand-ins.md`. Each stand-in
@@ -43,6 +50,11 @@ $GLOBALS['pm_wp'] = array(
 	'insert_fails' => false,
 	'meta_fails'   => false,
 	'transients'   => array(),
+	'meta'         => array(),
+	'meta_boxes'   => array(),
+	'user'         => array( 'id' => 0, 'name' => '' ),
+	'roles'        => array( 'administrator' => array() ),
+	'actions'      => array(),
 );
 
 if ( ! class_exists( 'WP_REST_Response' ) ) {
@@ -104,19 +116,126 @@ if ( ! function_exists( 'wp_insert_post' ) ) {
 			$postarr['meta_input'] = array();
 		}
 		$GLOBALS['pm_wp']['posts'][ $id ] = $postarr;
+		$GLOBALS['pm_wp']['meta'][ $id ]  = array();
+		foreach ( isset( $postarr['meta_input'] ) ? $postarr['meta_input'] : array() as $key => $value ) {
+			$GLOBALS['pm_wp']['meta'][ $id ][ $key ] = array( $value );
+		}
 		return $id;
 	}
 }
 if ( ! function_exists( 'get_post_meta' ) ) {
 	function get_post_meta( $id, $key, $single = false ) {
-		$meta = isset( $GLOBALS['pm_wp']['posts'][ $id ]['meta_input'] ) ? $GLOBALS['pm_wp']['posts'][ $id ]['meta_input'] : array();
-		return array_key_exists( $key, $meta ) ? ( $single ? $meta[ $key ] : array( $meta[ $key ] ) ) : ( $single ? '' : array() );
+		$values = isset( $GLOBALS['pm_wp']['meta'][ $id ][ $key ] ) ? $GLOBALS['pm_wp']['meta'][ $id ][ $key ] : array();
+		return $single ? ( $values ? $values[0] : '' ) : $values;
+	}
+}
+if ( ! function_exists( 'add_post_meta' ) ) {
+	function add_post_meta( $id, $key, $value ) {
+		$GLOBALS['pm_wp']['meta'][ $id ][ $key ][] = $value;
+		return true;
+	}
+}
+if ( ! function_exists( 'update_post_meta' ) ) {
+	function update_post_meta( $id, $key, $value ) {
+		$GLOBALS['pm_wp']['meta'][ $id ][ $key ] = array( $value );
+		return true;
 	}
 }
 if ( ! function_exists( 'wp_delete_post' ) ) {
 	function wp_delete_post( $id ) {
-		unset( $GLOBALS['pm_wp']['posts'][ $id ] );
+		unset( $GLOBALS['pm_wp']['posts'][ $id ], $GLOBALS['pm_wp']['meta'][ $id ] );
 		return true;
+	}
+}
+if ( ! function_exists( 'add_meta_box' ) ) {
+	function add_meta_box( $id, $title, $callback ) {
+		$GLOBALS['pm_wp']['meta_boxes'][ $id ] = array( 'title' => $title, 'callback' => $callback );
+	}
+}
+if ( ! function_exists( 'remove_meta_box' ) ) {
+	function remove_meta_box( $id ) {
+		$GLOBALS['pm_wp']['meta_boxes'][ 'removed:' . $id ] = true;
+	}
+}
+if ( ! function_exists( 'wp_nonce_field' ) ) {
+	function wp_nonce_field( $action, $name ) {
+		echo '<input type="hidden" name="' . esc_attr( $name ) . '" value="' . esc_attr( 'nonce:' . $action ) . '">';
+	}
+}
+if ( ! function_exists( 'wp_verify_nonce' ) ) {
+	function wp_verify_nonce( $nonce, $action ) {
+		return 'nonce:' . $action === $nonce ? 1 : false;
+	}
+}
+if ( ! class_exists( 'PM_WP_Role' ) ) {
+	class PM_WP_Role {
+		private $name;
+		public function __construct( $name ) {
+			$this->name = $name;
+		}
+		public function add_cap( $cap ) {
+			$GLOBALS['pm_wp']['roles'][ $this->name ][] = $cap;
+		}
+	}
+}
+if ( ! function_exists( 'get_role' ) ) {
+	function get_role( $name ) {
+		return array_key_exists( $name, $GLOBALS['pm_wp']['roles'] ) ? new PM_WP_Role( $name ) : null;
+	}
+}
+if ( ! function_exists( 'update_option' ) ) {
+	function update_option( $name, $value ) {
+		$GLOBALS['pm_wp']['options'][ $name ] = $value;
+		return true;
+	}
+}
+if ( ! function_exists( 'do_action' ) ) {
+	function do_action( $hook ) {
+		$GLOBALS['pm_wp']['actions'][] = array( $hook, array_slice( func_get_args(), 1 ) );
+	}
+}
+if ( ! function_exists( 'get_current_user_id' ) ) {
+	function get_current_user_id() {
+		return (int) $GLOBALS['pm_wp']['user']['id'];
+	}
+}
+if ( ! function_exists( 'get_the_author_meta' ) ) {
+	function get_the_author_meta( $field, $user_id ) {
+		return (int) $user_id === (int) $GLOBALS['pm_wp']['user']['id'] ? $GLOBALS['pm_wp']['user']['name'] : '';
+	}
+}
+if ( ! function_exists( 'wp_date' ) ) {
+	function wp_date( $format, $timestamp ) {
+		return gmdate( $format, (int) $timestamp );
+	}
+}
+if ( ! function_exists( 'sanitize_key' ) ) {
+	function sanitize_key( $key ) {
+		return preg_replace( '/[^a-z0-9_\-]/', '', strtolower( (string) $key ) );
+	}
+}
+if ( ! function_exists( 'selected' ) ) {
+	function selected( $selected, $current = true, $echo = true ) {
+		$result = (string) $selected === (string) $current ? ' selected=\'selected\'' : '';
+		if ( $echo ) {
+			echo $result;
+		}
+		return $result;
+	}
+}
+if ( ! function_exists( 'add_query_arg' ) ) {
+	function add_query_arg( array $args, $url ) {
+		return $url . ( false === strpos( $url, '?' ) ? '?' : '&' ) . http_build_query( $args );
+	}
+}
+if ( ! function_exists( 'wp_is_post_autosave' ) ) {
+	function wp_is_post_autosave() {
+		return false;
+	}
+}
+if ( ! function_exists( 'wp_is_post_revision' ) ) {
+	function wp_is_post_revision() {
+		return false;
 	}
 }
 if ( ! function_exists( 'wp_unslash' ) ) {

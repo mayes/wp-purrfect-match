@@ -262,7 +262,7 @@ pm_apps_same( "Two adults.\nOne child, 9.", $stored['household'], 'long answers 
 pm_apps_same( 'They are a bonded pair <3', $stored['why'], 'answers are plain text, stored as typed (escaped where shown)' );
 pm_apps_same( '1', $stored['agreement'], 'a ticked agreement is stored as 1' );
 pm_apps_same( '', $stored['other_pets'], 'an optional blank answer is stored empty' );
-pm_apps_same( 'Adoption: Sam Rivera', $post['post_title'], 'the Application title names its type and applicant' );
+pm_apps_same( 'Sam Rivera', $post['post_title'], 'the Application title is the applicant\'s name' );
 
 // Unknown answers are dropped; stray HTML and control characters cleaned.
 pm_apps_reset_store();
@@ -377,5 +377,158 @@ pm_apps_same( array(), $GLOBALS['pm_wp']['posts'], 'and must leave no empty Appl
 pm_apps_reset_store();
 $response = pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'token' => 'abc' ) ) );
 pm_apps_true( false === stripos( $response->message, 'reload' ), 'the expired-form message must not tell the visitor to reload' );
+
+/* ---- Staff review (ticket 05) -------------------------------------------- */
+
+$admin = new Purrfect_Match_Application_Admin();
+$cap   = Purrfect_Match_Application_Admin::CAP;
+
+// The capability: given to administrators once, as a role capability a
+// site can remove again; editors and others only if a site grants it.
+$GLOBALS['pm_wp']['roles'] = array( 'administrator' => array(), 'editor' => array() );
+$admin->grant_capability();
+pm_apps_same( array( 'administrator' => array( $cap ), 'editor' => array() ), $GLOBALS['pm_wp']['roles'], 'administrators (only) must be given the review capability' );
+$GLOBALS['pm_wp']['roles']['administrator'] = array(); // A site removes it…
+$admin->grant_capability();
+pm_apps_same( array(), $GLOBALS['pm_wp']['roles']['administrator'], '…and the plugin must not add it back' );
+
+// The post type's screens and actions all need the capability; nobody creates one by hand.
+$GLOBALS['pm_wp']['post_types'] = array();
+$applications->register_post_type();
+$type_args = $GLOBALS['pm_wp']['post_types'][ Purrfect_Match_Applications::POST_TYPE ];
+pm_apps_true( true === $type_args['show_ui'], 'Applications must have staff screens' );
+pm_apps_true( false === $type_args['show_in_rest'] && false === $type_args['public'], 'Applications stay out of the REST API and the front end' );
+pm_apps_same( false, $type_args['map_meta_cap'], 'capabilities are mapped by hand, not by core' );
+foreach ( array( 'edit_post', 'read_post', 'delete_post', 'edit_posts', 'edit_others_posts', 'publish_posts', 'read_private_posts', 'delete_posts', 'delete_private_posts', 'delete_others_posts', 'edit_private_posts' ) as $c ) {
+	pm_apps_same( $cap, $type_args['capabilities'][ $c ], $c . ' must need the review capability' );
+}
+pm_apps_same( 'do_not_allow', $type_args['capabilities']['create_posts'], 'nobody may create an Application by hand' );
+pm_apps_same( false, $type_args['supports'], 'the applicant\'s Application is not editable as a post' );
+
+// A stored submission, as the form sends it.
+pm_apps_reset_store();
+$GLOBALS['pm_wp']['meta'] = array();
+pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'answers' => pm_apps_answers( array( 'why' => "They're a <b>bonded</b> pair\nand sweet" ) ), 'pets' => array( array( 'id' => '101', 'name' => 'Mochi <3' ), array( 'id' => '102', 'name' => 'Juniper' ) ) ) ) );
+$app_id = max( array_keys( $GLOBALS['pm_wp']['posts'] ) );
+pm_apps_same( array( '101', '102' ), get_post_meta( $app_id, '_pm_pet_id' ), 'each Pet id is stored on its own, so staff can list Applications per Pet' );
+pm_apps_same( 'Sam Rivera', $GLOBALS['pm_wp']['posts'][ $app_id ]['post_title'], 'the Applicant column (title) holds just the applicant\'s name' );
+$app_post = (object) array( 'ID' => $app_id, 'post_title' => 'Sam Rivera', 'post_type' => Purrfect_Match_Applications::POST_TYPE, 'post_date_gmt' => '2026-12-04 12:00:00' );
+
+function pm_apps_capture( $callback ) {
+	ob_start();
+	call_user_func_array( $callback, array_slice( func_get_args(), 1 ) );
+	return ob_get_clean();
+}
+
+// List columns.
+$columns = $admin->columns( array( 'cb' => '<input type="checkbox">', 'title' => 'Title', 'date' => 'Date' ) );
+pm_apps_same( array( 'cb', 'title', 'pm_type', 'pm_pets', 'pm_status', 'date' ), array_keys( $columns ), 'the list shows type, Pets, applicant (title), status and date' );
+$pets_cell = pm_apps_capture( array( $admin, 'column' ), 'pm_pets', $app_id );
+pm_apps_true( false !== strpos( $pets_cell, 'Mochi &lt;3' ) && false === strpos( $pets_cell, 'Mochi <3' ), 'Pet names are escaped in the list' );
+pm_apps_true( false !== strpos( $pets_cell, 'pm_pet=101' ), 'each Pet links to every Application for that Pet' );
+pm_apps_same( 'New', trim( strip_tags( pm_apps_capture( array( $admin, 'column' ), 'pm_status', $app_id ) ) ), 'the status column shows the status label' );
+pm_apps_same( 'Adoption', trim( strip_tags( pm_apps_capture( array( $admin, 'column' ), 'pm_type', $app_id ) ) ), 'the type column shows the Application type' );
+
+// Filters: status and Pet, on this list only, and only known statuses.
+function pm_apps_query( $post_type, array $vars ) {
+	return new class( $post_type, $vars ) {
+		public $vars;
+		public function __construct( $post_type, $vars ) {
+			$this->vars = array_merge( array( 'post_type' => $post_type ), $vars );
+		}
+		public function is_main_query() {
+			return true;
+		}
+		public function get( $key ) {
+			return isset( $this->vars[ $key ] ) ? $this->vars[ $key ] : '';
+		}
+		public function set( $key, $value ) {
+			$this->vars[ $key ] = $value;
+		}
+	};
+}
+$query = pm_apps_query( Purrfect_Match_Applications::POST_TYPE, array() );
+$_GET  = array( 'pm_status' => 'approved', 'pm_pet' => '101' );
+$admin->filter_list( $query, true );
+pm_apps_same( array( array( 'key' => '_pm_status', 'value' => 'approved' ), array( 'key' => '_pm_pet_id', 'value' => '101' ) ), $query->get( 'meta_query' ), 'the list filters by status and by Pet' );
+$query = pm_apps_query( Purrfect_Match_Applications::POST_TYPE, array( 'meta_query' => array( array( 'key' => 'other' ) ) ) );
+$_GET  = array( 'pm_status' => 'new' );
+$admin->filter_list( $query, true );
+pm_apps_same( array( array( 'key' => 'other' ), array( 'key' => '_pm_status', 'value' => 'new' ) ), $query->get( 'meta_query' ), 'filters add to an existing meta query' );
+$query = pm_apps_query( Purrfect_Match_Applications::POST_TYPE, array() );
+$_GET  = array( 'pm_status' => 'deleted', 'pm_pet' => '' );
+$admin->filter_list( $query, true );
+pm_apps_same( '', $query->get( 'meta_query' ), 'an unknown status is ignored' );
+$query = pm_apps_query( 'post', array() );
+$_GET  = array( 'pm_status' => 'new' );
+$admin->filter_list( $query, true );
+pm_apps_same( '', $query->get( 'meta_query' ), 'other lists are untouched' );
+$_GET = array();
+
+// The single view: answers, Pets, status and notes, escaped.
+$view = pm_apps_capture( array( $admin, 'render_answers' ), $app_post );
+pm_apps_true( 1 === preg_match( '#<th scope="row">Why these pets\?</th><td>They&\#039;re a &lt;b&gt;bonded&lt;/b&gt; pair<br />\s*and sweet</td>#', $view ), 'every answer shows under its question, escaped, line breaks kept' );
+pm_apps_true( false !== strpos( $view, 'pm_pet=102' ) && false !== strpos( $view, 'Mochi &lt;3' ), 'the single view lists the Pets with links' );
+pm_apps_true( false !== strpos( $view, 'href="https://www.petfinder.com/petdetail/101"' ), 'each Pet links to its listing, where Cards link today' );
+$GLOBALS['pm_wp']['meta_boxes'] = array();
+$admin->add_meta_boxes();
+pm_apps_same( array( 'removed:submitdiv', 'pm_application_answers', 'pm_application_review' ), array_keys( $GLOBALS['pm_wp']['meta_boxes'] ), 'the single view has the answers and review boxes, and no Publish box' );
+pm_apps_true( false !== strpos( $view, 'Is everyone at home on board with adopting?' ) && false !== strpos( $view, '<td>Yes</td>' ), 'choices show their labels' );
+$view = pm_apps_capture( array( $admin, 'render_review' ), $app_post );
+pm_apps_true( 1 === preg_match( '/<select[^>]*name="pm_status"[^>]*>.*<option value="new" selected=\'selected\'>New<\/option>.*<option value="in_review"[^>]*>In review<\/option>.*<option value="approved"[^>]*>Approved<\/option>.*<option value="declined"[^>]*>Declined<\/option>.*<option value="withdrawn"[^>]*>Withdrawn<\/option>/s', $view ), 'the status control offers the five statuses, current one selected' );
+pm_apps_true( false !== strpos( $view, 'name="pm_review_nonce" value="nonce:pm_review_' . $app_id . '"' ) && false !== strpos( $view, 'name="pm_note"' ), 'the review box carries a nonce for this Application and a note field' );
+$nonce = 'nonce:pm_review_' . $app_id;
+
+// Saving status and notes: only with the capability and a valid nonce.
+$GLOBALS['pm_wp']['user'] = array( 'id' => 7, 'name' => 'Riley <Staff>' );
+$save = function ( array $post, array $caps ) use ( $admin, $app_id ) {
+	$GLOBALS['pm_wp']['caps'] = $caps;
+	$_POST = $post;
+	$admin->save_review( $app_id );
+	$_POST = array();
+};
+$save( array( 'pm_review_nonce' => $nonce, 'pm_status' => 'approved', 'pm_note' => 'Hi' ), array() );
+pm_apps_same( 'new', get_post_meta( $app_id, '_pm_status', true ), 'without the capability nothing changes' );
+$save( array( 'pm_review_nonce' => 'stale', 'pm_status' => 'approved', 'pm_note' => 'Hi' ), array( $cap ) );
+pm_apps_same( 'new', get_post_meta( $app_id, '_pm_status', true ), 'without a valid nonce nothing changes' );
+$save( array( 'pm_review_nonce' => 'nonce:pm_review_' . ( $app_id + 1 ), 'pm_status' => 'approved', 'pm_note' => 'Hi' ), array( $cap ) );
+pm_apps_same( 'new', get_post_meta( $app_id, '_pm_status', true ), 'another Application\'s nonce must not work here' );
+pm_apps_same( '', get_post_meta( $app_id, '_pm_notes', true ), 'nor are notes added' );
+$save( array( 'pm_review_nonce' => $nonce, 'pm_status' => 'adopted' ), array( $cap ) );
+pm_apps_same( 'new', get_post_meta( $app_id, '_pm_status', true ), 'an unknown status is refused' );
+
+$GLOBALS['pm_wp']['actions'] = array();
+$before = time();
+$save( array( 'pm_review_nonce' => $nonce, 'pm_status' => 'in_review', 'pm_note' => "Called Sam <3 & said <b>yes</b>.\nVisit Friday." ), array( $cap ) );
+pm_apps_same( 'in_review', get_post_meta( $app_id, '_pm_status', true ), 'staff move an Application to In review' );
+$notes = get_post_meta( $app_id, '_pm_notes', true );
+pm_apps_same( 1, count( $notes ), 'a note is added' );
+pm_apps_same( "Called Sam <3 & said <b>yes</b>.\nVisit Friday.", $notes[0]['text'], 'notes are plain text, stored as typed, line breaks kept' );
+pm_apps_same( 7, $notes[0]['author'], 'a note records who wrote it' );
+pm_apps_true( $notes[0]['time'] >= $before, 'and when' );
+$log = get_post_meta( $app_id, '_pm_status_log', true );
+pm_apps_same( array( 'new', 'in_review' ), array_column( $log, 'status' ), 'status changes are logged from New' );
+pm_apps_same( 7, $log[1]['user'], 'the log records who changed the status' );
+pm_apps_same( array( array( 'purrfect_match_application_status', array( $app_id, 'in_review', 'new' ) ) ), $GLOBALS['pm_wp']['actions'], 'a status change announces itself once (for emails and the pending badge)' );
+
+$save( array( 'pm_review_nonce' => $nonce, 'pm_status' => 'in_review', 'pm_note' => '   ' ), array( $cap ) );
+pm_apps_same( 1, count( get_post_meta( $app_id, '_pm_notes', true ) ), 'a blank note is not added' );
+pm_apps_same( 2, count( get_post_meta( $app_id, '_pm_status_log', true ) ), 'an unchanged status is not logged again' );
+pm_apps_same( 1, count( $GLOBALS['pm_wp']['actions'] ), 'nor announced again' );
+
+$view = pm_apps_capture( array( $admin, 'render_review' ), $app_post );
+pm_apps_true( false !== strpos( $view, 'Riley &lt;Staff&gt;' ) && false !== strpos( $view, 'Called Sam &lt;3 &amp; said &lt;b&gt;yes&lt;/b&gt;.<br' ), 'notes show escaped, with their author' );
+
+// An Application stays private, whatever the edit form posts.
+$type_name = Purrfect_Match_Applications::POST_TYPE;
+pm_apps_same( 'private', $admin->keep_private( array( 'post_type' => $type_name, 'post_status' => 'publish' ), array() )['post_status'], 'an Application can never be published' );
+pm_apps_same( 'trash', $admin->keep_private( array( 'post_type' => $type_name, 'post_status' => 'trash' ), array() )['post_status'], 'staff can still trash one' );
+pm_apps_same( 'private', $admin->keep_private( array( 'post_type' => $type_name, 'post_status' => 'draft' ), array() )['post_status'], 'one restored from the trash (as a draft) becomes private again' );
+pm_apps_same( 'publish', $admin->keep_private( array( 'post_type' => 'page', 'post_status' => 'publish' ), array() )['post_status'], 'other posts are untouched' );
+
+// Applications are read-only in the list: no Quick Edit, no bulk Edit.
+$actions = $admin->row_actions( array( 'edit' => 'Edit', 'inline hide-if-no-js' => 'Quick Edit', 'trash' => 'Trash' ), $app_post );
+pm_apps_same( array( 'edit', 'trash' ), array_keys( $actions ), 'Quick Edit must be removed from Applications' );
+pm_apps_same( array( 'trash' ), array_keys( $admin->bulk_actions( array( 'edit' => 'Edit', 'trash' => 'Move to Trash' ) ) ), 'bulk Edit must be removed from Applications' );
 
 echo "APPLICATIONS VERIFICATION PASSED\n";

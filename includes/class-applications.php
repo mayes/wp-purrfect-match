@@ -27,8 +27,21 @@ class Purrfect_Match_Applications {
 	/** Private post type holding Applications. */
 	const POST_TYPE = 'pm_application';
 
-	/** Application status of a new submission. */
-	const STATUS_NEW = 'new';
+	/** Application statuses: a fixed set (labels: Purrfect_Match_Application_Admin::statuses()). */
+	const STATUS_NEW       = 'new';
+	const STATUS_IN_REVIEW = 'in_review';
+	const STATUS_APPROVED  = 'approved';
+	const STATUS_DECLINED  = 'declined';
+	const STATUS_WITHDRAWN = 'withdrawn';
+
+	/** Meta keys of an Application. */
+	const META_TYPE       = '_pm_type';
+	const META_STATUS     = '_pm_status';
+	const META_STATUS_LOG = '_pm_status_log'; // list of { status, user, time }.
+	const META_PETS       = '_pm_pets';       // list of { id, name } as submitted.
+	const META_PET_ID     = '_pm_pet_id';     // one row per Pet id, for per-Pet lists.
+	const META_ANSWERS    = '_pm_answers';    // question key => plain-text answer.
+	const META_NOTES      = '_pm_notes';      // list of { text, author, time }.
 
 	/** Seconds a person needs, at least, to fill the form in. */
 	const MIN_FILL_SECONDS = 5;
@@ -56,8 +69,9 @@ class Purrfect_Match_Applications {
 	/**
 	 * Register the private Application post type (module on only).
 	 *
-	 * Staff screens arrive with .scratch/applications/issues/05-staff-review.md;
-	 * until then Applications have no admin UI.
+	 * Staff review them on WordPress's own screens, extended by
+	 * Purrfect_Match_Application_Admin. Every screen and action needs its
+	 * capability; nobody creates an Application by hand.
 	 *
 	 * @return void
 	 */
@@ -68,19 +82,49 @@ class Purrfect_Match_Applications {
 		register_post_type(
 			self::POST_TYPE,
 			array(
-				'label'               => __( 'Applications', 'purrfect-match' ),
+				'labels'              => array(
+					'name'               => __( 'Applications', 'purrfect-match' ),
+					'singular_name'      => __( 'Application', 'purrfect-match' ),
+					'menu_name'          => __( 'Applications', 'purrfect-match' ),
+					'all_items'          => __( 'All applications', 'purrfect-match' ),
+					'edit_item'          => __( 'Review application', 'purrfect-match' ),
+					'search_items'       => __( 'Search applications', 'purrfect-match' ),
+					'not_found'          => __( 'No applications yet.', 'purrfect-match' ),
+					'not_found_in_trash' => __( 'No applications in the trash.', 'purrfect-match' ),
+				),
 				'public'              => false,
 				'publicly_queryable'  => false,
 				'exclude_from_search' => true,
-				'show_ui'             => false,
+				'show_ui'             => true,
+				'show_in_menu'        => true,
+				'menu_position'       => 26,
+				'menu_icon'           => 'dashicons-heart',
 				'show_in_nav_menus'   => false,
+				'show_in_admin_bar'   => false,
 				'show_in_rest'        => false,
 				'has_archive'         => false,
 				'rewrite'             => false,
 				'query_var'           => false,
-				'supports'            => array( 'title' ),
+				'supports'            => false,
+				'map_meta_cap'        => false,
+				'capabilities'        => self::capabilities(),
 			)
 		);
+	}
+
+	/**
+	 * Every post capability of the Application type needs the review
+	 * capability; creating one by hand is never allowed.
+	 *
+	 * @return array
+	 */
+	protected static function capabilities() {
+		$caps = array();
+		foreach ( array( 'edit_post', 'read_post', 'delete_post', 'edit_posts', 'edit_others_posts', 'publish_posts', 'read_private_posts', 'delete_posts', 'delete_private_posts', 'delete_published_posts', 'delete_others_posts', 'edit_private_posts', 'edit_published_posts' ) as $cap ) {
+			$caps[ $cap ] = Purrfect_Match_Application_Admin::CAP;
+		}
+		$caps['create_posts'] = 'do_not_allow';
+		return $caps;
 	}
 
 	/**
@@ -215,13 +259,13 @@ class Purrfect_Match_Applications {
 			array(
 				'post_type'   => self::POST_TYPE,
 				'post_status' => 'private',
-				/* translators: %s: applicant's name. */
-				'post_title'  => sprintf( __( 'Adoption: %s', 'purrfect-match' ), $this->applicant_name( $answers ) ),
+				'post_title'  => $this->applicant_name( $answers ),
 				'meta_input'  => array(
-					'_pm_type'    => $type,
-					'_pm_status'  => self::STATUS_NEW,
-					'_pm_pets'    => $pets,
-					'_pm_answers' => $answers,
+					self::META_TYPE       => $type,
+					self::META_STATUS     => self::STATUS_NEW,
+					self::META_STATUS_LOG => array( self::log_entry( self::STATUS_NEW, 0 ) ),
+					self::META_PETS       => $pets,
+					self::META_ANSWERS    => $answers,
 				),
 			),
 			true
@@ -231,9 +275,13 @@ class Purrfect_Match_Applications {
 			return $not_saved;
 		}
 		// meta_input doesn't report failures: check, and leave nothing half-stored.
-		if ( get_post_meta( $id, '_pm_answers', true ) !== $answers || get_post_meta( $id, '_pm_pets', true ) !== $pets ) {
+		if ( get_post_meta( $id, self::META_ANSWERS, true ) !== $answers || get_post_meta( $id, self::META_PETS, true ) !== $pets ) {
 			wp_delete_post( $id, true );
 			return $not_saved;
+		}
+		// One row per Pet id, so staff can list every Application for a Pet.
+		foreach ( $pets as $pet ) {
+			add_post_meta( $id, self::META_PET_ID, $pet['id'] );
 		}
 
 		$this->count_attempt( $limit_key, $attempts );
@@ -243,6 +291,21 @@ class Purrfect_Match_Applications {
 			$names[] = $pet['name'];
 		}
 		return new WP_REST_Response( array( 'ok' => true, 'pets' => $names ), 200 );
+	}
+
+	/**
+	 * One status-log entry.
+	 *
+	 * @param string $status New status.
+	 * @param int    $user   User who set it (0: the applicant, on submission).
+	 * @return array
+	 */
+	public static function log_entry( $status, $user ) {
+		return array(
+			'status' => $status,
+			'user'   => (int) $user,
+			'time'   => time(),
+		);
 	}
 
 	/**

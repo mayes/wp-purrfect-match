@@ -2,8 +2,10 @@
 /**
  * Runs when the plugin is deleted from the WordPress admin.
  *
- * Removes the plugin's saved options and the optional shared-cache transients
- * it creates (pm_cache_*). No custom tables or post data are created.
+ * Removes the plugin's saved options, the optional shared-cache transients
+ * it creates (pm_cache_*), and the "review applications" capability. No
+ * custom tables are created. Stored Applications are kept here; what happens
+ * to them on uninstall is decided in .scratch/applications/issues/07-application-privacy.md.
  *
  * @package PurrfectMatch
  */
@@ -21,6 +23,10 @@ function purrfect_match_delete_site_data() {
 	global $wpdb;
 
 	delete_option( 'purrfect_match_options' );
+	delete_option( 'purrfect_match_caps_granted' );
+	foreach ( wp_roles()->role_objects as $role ) {
+		$role->remove_cap( 'pm_review_applications' );
+	}
 
 	// Remove the shared-cache transients (value + timeout rows) created by the
 	// REST cache. `_` is escaped so it is treated literally in the LIKE.
