@@ -31,6 +31,8 @@ Shipped: `purrfect-match.php`, `uninstall.php`, `includes/` (shortcode, settings
 
 ## Agent skills
 
+The AI Hero skills (mattpocock/skills) are vendored in `.claude/skills/`; see its README before updating or editing one.
+
 ### Issue tracker
 
 Local markdown files under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
