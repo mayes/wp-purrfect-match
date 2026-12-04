@@ -22,6 +22,14 @@ _Avoid_: Cat (the plugin lists any animal type), animal (Petfinder's API term on
 The free-text description of a **Pet**, shown on the back of its **Card**.
 _Avoid_: Bio, description (the data and API field names)
 
+**Listing source**:
+Where a site's **Pets** come from: Petfinder, Pawlytics, or Managed in WordPress (staff enter Pets in wp-admin). One per site.
+_Avoid_: Provider, backend, feed
+
+**Foster listing**:
+A **Widget** that shows **Pets** needing a foster home rather than an adopter, with a Foster form instead of the **Adoption form**.
+_Avoid_: Foster board, foster feed
+
 **Animal type**:
 The kind of **Pet** a **Widget** lists (cat, dog, rabbit, …), one per **Widget**.
 _Avoid_: Species, category

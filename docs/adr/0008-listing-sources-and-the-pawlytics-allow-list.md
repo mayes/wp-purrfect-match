@@ -1,0 +1,18 @@
+# One Listing source per site; Pawlytics data is copied through an allow-list
+
+_Status: accepted 2026-12-04._
+
+Each site picks one **Listing source**: Petfinder (fetched in the visitor's browser, ADR 0001), Pawlytics, or Managed in WordPress. Pawlytics needs a secret per-organization API key and refuses browser requests, so WordPress fetches it server-side and serves visitors from the **Shared cache**, refreshing through Pawlytics' change feed instead of re-reading every Pet. Managed in WordPress is a light pet list for organizations with neither system, not shelter management: no intake, medical, or foster-carer records.
+
+A Pawlytics Pet record also holds medical history, behaviour assessments, bite history, microchip and licence numbers, internal notes, documents, and the foster carer's name, email and phone. The plugin copies only an explicit allow-list of public fields (name, **Story**, species, breed, sex, estimated age, photos, compatibility flags, fee, status, needs-foster) and never stores, caches, or renders anything else.
+
+## Considered Options
+
+- **Mixing sources on one site:** rejected; the same Pet would appear twice and need de-duplication across systems.
+- **Copying the full record and filtering at render time:** rejected; sensitive data would sit in caches and backups.
+- **Pushing WordPress-managed Pets to Petfinder:** not possible; Petfinder's API is read-only.
+
+## Consequences
+
+- New Pawlytics fields stay out until deliberately added to the allow-list (the API adds fields without versioning).
+- A Pawlytics key is a stored secret: admin-only, never sent to the browser or the REST cache.
