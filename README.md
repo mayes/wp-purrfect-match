@@ -49,7 +49,7 @@ fallback links).
    (see [below](#-building-a-release-zip)) and upload it via **Plugins → Add New → Upload**.
 2. Activate **Purrfect Match**.
 3. Open **Settings → Purrfect Match** and set your Petfinder **organization ID**
-   (required — e.g. `FL1629`), plus any branding/copy you like.
+   (required — e.g. `XY1234`), plus any branding/copy you like.
 4. Drop the shortcode on any page or post:
 
 ```text
@@ -61,7 +61,7 @@ fallback links).
 With per-instance overrides:
 
 ```text
-[purrfect_match organization="FL1629" type="cat" status="adoptable"
+[purrfect_match organization="XY1234" type="cat" status="adoptable"
                 limit="24" columns="3" brand="#e93396" hide_breed="false"
                 title="Find your purr-fect match"]
 ```
@@ -135,7 +135,7 @@ the shared cache off, if freshness matters more than speed.
 Purrfect Match reproduces the data layer of Petfinder's own public *pet-scroller*
 widget, entirely client-side:
 
-1. A Petfinder **organization display ID** (e.g. `FL1629`) is resolved to a
+1. A Petfinder **organization display ID** (e.g. `XY1234`) is resolved to a
    UUID via the `GetOrganization` GraphQL query; configured UUIDs are used directly.
 2. The `SearchAnimal` query returns that organization's animals (name, photo,
    breed, size, age, location, optional description, and a detail-page link).
@@ -196,7 +196,7 @@ Development only (not in the release ZIP):
 bin/build.sh                       Builds dist/purrfect-match.zip.
 tools/                             Verification scripts and a GraphQL playground.
 preview/                           Static design-review pages and screenshots.
-examples/cjpaws.md                 A complete real-world configuration.
+examples/example-rescue.md                 A complete real-world configuration.
 GATES.md                           Quality-gate audit record for 1.8.0.
 ```
 

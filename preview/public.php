@@ -17,12 +17,12 @@ if ( ! in_array( $state, $allowed_states, true ) ) {
 }
 
 $pets = array(
-	array( 'Mochi', 'Domestic Short Hair', 'Young', 'Medium', 'St. Petersburg, FL', 'https://placecats.com/900/675?position=top&pet=mochi' ),
-	array( 'Juniper', 'Tortoiseshell', 'Adult', 'Small', 'St. Petersburg, FL', 'https://placecats.com/900/675?position=top&pet=juniper' ),
-	array( 'Otis', 'Tabby', 'Kitten', 'Small', 'St. Petersburg, FL', 'https://placecats.com/900/675?position=top&pet=otis' ),
-	array( 'Clementine', 'Calico', 'Adult', 'Medium', 'St. Petersburg, FL', 'https://placecats.com/900/675?position=top&pet=clementine' ),
-	array( 'Louie', 'Domestic Long Hair', 'Young', 'Large', 'St. Petersburg, FL', 'https://placecats.com/900/675?position=top&pet=louie' ),
-	array( 'Pepper', 'Tuxedo', 'Adult', 'Medium', 'St. Petersburg, FL', 'https://placecats.com/900/675?position=top&pet=pepper' ),
+	array( 'Mochi', 'Domestic Short Hair', 'Young', 'Medium', 'Springfield, IL', 'https://placecats.com/900/675?position=top&pet=mochi' ),
+	array( 'Juniper', 'Tortoiseshell', 'Adult', 'Small', 'Springfield, IL', 'https://placecats.com/900/675?position=top&pet=juniper' ),
+	array( 'Otis', 'Tabby', 'Kitten', 'Small', 'Springfield, IL', 'https://placecats.com/900/675?position=top&pet=otis' ),
+	array( 'Clementine', 'Calico', 'Adult', 'Medium', 'Springfield, IL', 'https://placecats.com/900/675?position=top&pet=clementine' ),
+	array( 'Louie', 'Domestic Long Hair', 'Young', 'Large', 'Springfield, IL', 'https://placecats.com/900/675?position=top&pet=louie' ),
+	array( 'Pepper', 'Tuxedo', 'Adult', 'Medium', 'Springfield, IL', 'https://placecats.com/900/675?position=top&pet=pepper' ),
 );
 
 if ( $teaser ) {
@@ -71,10 +71,10 @@ function preview_state_panel( $icon, $title, $text, $actions = '' ) {
 				<span class="pm-blob pm-blob-2" aria-hidden="true"></span>
 				<div class="pm-banner-row">
 					<div class="pm-banner-intro">
-						<div class="pm-eyebrow"><svg class="pm-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z"></path></svg><span>CJ Paws</span><span class="pm-eyebrow-dot" aria-hidden="true"></span><span class="pm-eyebrow-sub">Adoptable cats</span></div>
+						<div class="pm-eyebrow"><svg class="pm-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z"></path></svg><span>Harbor Paws Rescue</span><span class="pm-eyebrow-dot" aria-hidden="true"></span><span class="pm-eyebrow-sub">Adoptable cats</span></div>
 						<h2 class="pm-title" id="pm-preview-title">Find your purr‑fect match</h2>
 						<p class="pm-subtitle">Filter by breed, size, and age, then meet the friend who feels like home.</p>
-						<div class="pm-links"><?php if ( ! $same_site ) : ?><a class="pm-link" href="#"><svg class="pm-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"></path></svg>Visit cjpaws.org</a><?php endif; ?><span class="pm-powered pm-sr-only">Powered by CJ Paws</span></div>
+						<div class="pm-links"><?php if ( ! $same_site ) : ?><a class="pm-link" href="#"><svg class="pm-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"></path></svg>Visit rescue.example.org</a><?php endif; ?><span class="pm-powered pm-sr-only">Powered by Harbor Paws Rescue</span></div>
 					</div>
 					<div class="pm-hero-mark" aria-hidden="true"><svg viewBox="0 0 120 120"><ellipse cx="60" cy="74" rx="27" ry="22"></ellipse><circle cx="27" cy="47" r="11"></circle><circle cx="49" cy="31" r="11"></circle><circle cx="75" cy="31" r="11"></circle><circle cx="96" cy="49" r="11"></circle></svg></div>
 				</div>

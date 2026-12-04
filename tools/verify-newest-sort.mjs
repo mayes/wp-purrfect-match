@@ -784,7 +784,7 @@ async function testExistingUiBehaviorContracts() {
 	loaded[ 1 ].physical.breed.primary = 'Siamese';
 	loaded[ 0 ].description = 'Line one.\r\n\r\n\r\n   Line   two.';
 	const result = await runWidget( {
-		adoptionFormUrl: 'https://cjpaws.org/adopt/apply/?source=widget',
+		adoptionFormUrl: 'https://rescue.example.org/adopt/apply/?source=widget',
 		limit: 4,
 		seo: true,
 		showBios: true,
@@ -801,7 +801,7 @@ async function testExistingUiBehaviorContracts() {
 	assert.match( result.grid.innerHTML, /data-pm-story role="region"[^>]*aria-hidden="true"/, 'story region semantics changed' );
 	assert.match(
 		result.grid.innerHTML,
-		/href="https:\/\/cjpaws\.org\/adopt\/apply\/\?source=widget&amp;pet=Legacy%2001&amp;pet_id=legacy-01"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/,
+		/href="https:\/\/rescue\.example\.org\/adopt\/apply\/\?source=widget&amp;pet=Legacy%2001&amp;pet_id=legacy-01"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/,
 		'adoption application link no longer carries the pet name/id safely'
 	);
 	assert.match( result.grid.innerHTML, /class="pm-cta-view"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/, 'Petfinder profile link safety contract changed' );
@@ -873,7 +873,7 @@ async function testExistingUiBehaviorContracts() {
 	assertMotionAndFocusCssContracts();
 
 	const extras = await runWidget( {
-		adoptionFormUrl: 'https://cjpaws.org/apply/#form',
+		adoptionFormUrl: 'https://rescue.example.org/apply/#form',
 		strings: { breedMix: '{breed} (mixed)' },
 		respond: function () {
 			const list = animals( 'Extra', 1 );
@@ -881,7 +881,7 @@ async function testExistingUiBehaviorContracts() {
 			return searchResponse( list );
 		}
 	} );
-	assert.match( extras.grid.innerHTML, /href="https:\/\/cjpaws\.org\/apply\/\?pet=Extra%2001&amp;pet_id=extra-01#form"/, 'adoption link put pet parameters inside the URL fragment' );
+	assert.match( extras.grid.innerHTML, /href="https:\/\/rescue\.example\.org\/apply\/\?pet=Extra%2001&amp;pet_id=extra-01#form"/, 'adoption link put pet parameters inside the URL fragment' );
 	assert.match( extras.grid.innerHTML, /Domestic Short Hair \(mixed\)/, 'mixed-breed label is not translatable' );
 }
 

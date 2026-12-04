@@ -1,9 +1,8 @@
-# CJ Paws — configuration reference
+# Harbor Paws Rescue — configuration reference
 
-This is the exact configuration for **CJ Paws** ([cjpaws.org](https://cjpaws.org),
-Petfinder organization **FL1629**). The plugin ships with *generic* defaults so
-other shelters don't inherit these values — this file keeps the CJ Paws setup
-recorded and easy to re-apply.
+This is a complete example configuration for a fictional rescue, **Harbor Paws Rescue** ([rescue.example.org](https://rescue.example.org),
+Petfinder organization **XY1234**). Swap in your own organization's values.
+The plugin ships with *generic* defaults so no site inherits another's setup.
 
 ## Option A — Settings page
 
@@ -11,7 +10,7 @@ Go to **Settings → Purrfect Match** and enter:
 
 | Setting                | Value                          |
 | ---------------------- | ------------------------------ |
-| Petfinder organization ID | `FL1629`                    |
+| Petfinder organization ID | `XY1234`                    |
 | Animal type            | Cats                           |
 | Adoption status        | Adoptable                      |
 | Maximum pets to load   | `100`                          |
@@ -22,11 +21,11 @@ Go to **Settings → Purrfect Match** and enter:
 | Eyebrow label          | `Adoptable Cats`               |
 | Subheading             | `Filter by breed, size, and age.` |
 | Brand color            | `#e93396`                      |
-| Organization name      | `CJ Paws`                      |
-| Organization website   | `https://cjpaws.org`           |
-| Adoption form URL      | `https://cjpaws.org/adopt/adoption-application/` |
-| Adopt-a-Pet shelter URL | `https://www.adoptapet.com/shelter/152978-cjpaws-rescue-st-petersburg-florida` |
-| Petfinder member URL   | `https://www.petfinder.com/member/us/fl/st-petersburg/cjpaws-inc-fl1629/` |
+| Organization name      | `Harbor Paws Rescue`                      |
+| Organization website   | `https://rescue.example.org`           |
+| Adoption form URL      | `https://rescue.example.org/adopt/adoption-application/` |
+| Adopt-a-Pet shelter URL | `https://www.adoptapet.com/shelter/000000-harbor-paws-rescue` |
+| Petfinder member URL   | `https://www.petfinder.com/member/us/xx/springfield/harbor-paws-xy1234/` |
 
 Then add `[purrfect_match]` to any page or post.
 
@@ -44,12 +43,12 @@ cat may not appear until the current visitor or shared cache expires.
 
 ## Option B — Self-contained shortcode
 
-This renders the CJ Paws widget regardless of the saved settings (handy for a
+This renders the Harbor Paws Rescue widget regardless of the saved settings (handy for a
 specific page, or if the site is shared):
 
 ```text
 [purrfect_match
-  organization="FL1629"
+  organization="XY1234"
   type="cat"
   status="adoptable"
   limit="100"
@@ -60,16 +59,16 @@ specific page, or if the site is shared):
   eyebrow="Adoptable Cats"
   subtitle="Filter by breed, size, and age."
   brand="#e93396"
-  org_name="CJ Paws"
-  org_website="https://cjpaws.org"
-  adoption_form_url="https://cjpaws.org/adopt/adoption-application/"
-  adoptapet_url="https://www.adoptapet.com/shelter/152978-cjpaws-rescue-st-petersburg-florida"
-  petfinder_member_url="https://www.petfinder.com/member/us/fl/st-petersburg/cjpaws-inc-fl1629/"]
+  org_name="Harbor Paws Rescue"
+  org_website="https://rescue.example.org"
+  adoption_form_url="https://rescue.example.org/adopt/adoption-application/"
+  adoptapet_url="https://www.adoptapet.com/shelter/000000-harbor-paws-rescue"
+  petfinder_member_url="https://www.petfinder.com/member/us/xx/springfield/harbor-paws-xy1234/"]
 ```
 
 ## Notes
 
-- `FL1629` is CJ Paws' Petfinder display ID; the plugin resolves it to the
+- `XY1234` is Harbor Paws Rescue' Petfinder display ID; the plugin resolves it to the
   internal organization UUID automatically.
 - The original Petfinder pet-scroller embed used `hideBreed="true"`, but the
   custom "Find your purr-fect match" UI features breed (name + filter), so this

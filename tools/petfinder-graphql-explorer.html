@@ -48,7 +48,7 @@
 
 <div class="presets">
   <b>Presets — known widget operations</b>
-  <button data-preset="org">GetOrganization (FL1629)</button>
+  <button data-preset="org">GetOrganization (XY1234)</button>
   <button data-preset="search">SearchAnimal (cats)</button>
   <button data-preset="attrs">AllAnimalAttributes (cat)</button>
   <b>Presets — schema discovery (may be disabled in prod)</b>
@@ -92,7 +92,7 @@
         'query GetOrganization($organizationId: String!, $idType: String!) {\n' +
         '  organization(id: $organizationId, idType: $idType) {\n' +
         '    organizationName\n    displayId\n    organizationId\n  }\n}',
-      vars: { organizationId: "FL1629", idType: "display_id" }
+      vars: { organizationId: "XY1234", idType: "display_id" }
     },
     search: {
       query:

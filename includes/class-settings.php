@@ -195,7 +195,7 @@ class Purrfect_Match_Settings {
 		};
 
 		$quick = '<ol>'
-			. '<li>' . esc_html__( 'Enter your Petfinder organization ID (for example, FL1629) below and save.', 'purrfect-match' ) . '</li>'
+			. '<li>' . esc_html__( 'Enter your Petfinder organization ID (for example, XY1234) below and save.', 'purrfect-match' ) . '</li>'
 			/* translators: %s: the [purrfect_match] shortcode. */
 			. '<li>' . sprintf( esc_html__( 'Add the %s shortcode to any page or post.', 'purrfect-match' ), $code( '[purrfect_match]' ) ) . '</li>'
 			. '<li>' . esc_html__( 'Adjust the look, filters, and card options to taste.', 'purrfect-match' ) . '</li>'
@@ -406,7 +406,7 @@ class Purrfect_Match_Settings {
 		);
 
 		$listing_fields = array(
-			'organization' => array( __( 'Petfinder organization ID(s)', 'purrfect-match' ), 'text', __( 'Your Petfinder display ID (e.g. FL1629) or UUID. Separate multiple with commas.', 'purrfect-match' ) ),
+			'organization' => array( __( 'Petfinder organization ID(s)', 'purrfect-match' ), 'text', __( 'Your Petfinder display ID (e.g. XY1234) or UUID. Separate multiple with commas.', 'purrfect-match' ) ),
 			'type'         => array( __( 'Animal type', 'purrfect-match' ), 'type', __( 'Which kind of animal to list.', 'purrfect-match' ) ),
 			'status'       => array( __( 'Adoption status', 'purrfect-match' ), 'status', '' ),
 			'limit'        => array( __( 'Maximum pets to load', 'purrfect-match' ), 'number', __( 'Leave at 0 to always show every adoptable pet (recommended — no need to update it as your numbers change). Set a number only to cap it.', 'purrfect-match' ) ),
@@ -518,7 +518,7 @@ class Purrfect_Match_Settings {
 	 */
 	public function section_listing_intro() {
 		echo '<p>' . esc_html__( 'Enter your Petfinder organization ID, then add the shortcode below to any page or post.', 'purrfect-match' ) . '</p>';
-		echo '<p>' . esc_html__( 'Your organization ID is the short code in your Petfinder shelter URL — for example, the "FL1629" in petfinder.com/member/us/fl/.../FL1629. A UUID also works.', 'purrfect-match' ) . '</p>';
+		echo '<p>' . esc_html__( 'Your organization ID is the short code in your Petfinder shelter URL — for example, the "XY1234" in petfinder.com/member/us/fl/.../XY1234. A UUID also works.', 'purrfect-match' ) . '</p>';
 		echo '<p><code>[purrfect_match]</code></p>';
 	}
 
@@ -950,7 +950,7 @@ class Purrfect_Match_Settings {
 								if ( $configured ) {
 									esc_html_e( 'Organization ID is set ✓', 'purrfect-match' );
 								} else {
-									esc_html_e( 'Enter your Petfinder organization ID (e.g. FL1629).', 'purrfect-match' );
+									esc_html_e( 'Enter your Petfinder organization ID (e.g. XY1234).', 'purrfect-match' );
 								}
 								?>
 							</li>

@@ -6,7 +6,7 @@
 > `<repository-root>` in 1.8.2. Later releases are checked with the
 > cross-platform verifiers listed in `tools/README.md`.
 
-OWNS: GATES.md, .gitignore, .gitattributes, .distignore, purrfect-match.php, readme.txt, README.md, examples/cjpaws.md, tools/verify-public-design.ps1, tools/verify-brand-contrast.php, tools/verify-newest-sort.ps1, tools/verify-newest-sort.mjs, tools/verify-shortcode-sort.php, tools/verify-release-archive.ps1, templates/widget.php, assets/css/purrfect-match.css, assets/js/purrfect-match.js, includes/class-purrfect-match.php, includes/class-settings.php, includes/class-rest.php, preview/admin.html, preview/public.php, preview/screenshots/public-*.png
+OWNS: GATES.md, .gitignore, .gitattributes, .distignore, purrfect-match.php, readme.txt, README.md, examples/example-rescue.md, tools/verify-public-design.ps1, tools/verify-brand-contrast.php, tools/verify-newest-sort.ps1, tools/verify-newest-sort.mjs, tools/verify-shortcode-sort.php, tools/verify-release-archive.ps1, templates/widget.php, assets/css/purrfect-match.css, assets/js/purrfect-match.js, includes/class-purrfect-match.php, includes/class-settings.php, includes/class-rest.php, preview/admin.html, preview/public.php, preview/screenshots/public-*.png
 
 Scope: Deliver a polished, responsive visitor-facing adoption experience while preserving the WordPress, shortcode, REST, and Petfinder behavior of the existing plugin.
 
@@ -29,7 +29,7 @@ Scope: Deliver a polished, responsive visitor-facing adoption experience while p
 - [x] G5: The final diff is confined to the visitor-facing design lift and its review/verification artifacts, with unrelated user changes preserved.
   EVIDENCE: Compared against the recorded dirty-worktree baseline: this pass wrote only OWNS paths. Pre-existing admin, Explorer, documentation, build, settings, bootstrap, and readme changes were left intact. git diff --check passed, and GATES/preview/tools are excluded from release archives.
 
-- [x] G6: The CJPaws integration refinement resists host-theme typography and link-state overrides, removes the redundant same-site link, and keeps the filters balanced at the live page's medium and phone embed widths.
+- [x] G6: The partner-site integration refinement resists host-theme typography and link-state overrides, removes the redundant same-site link, and keeps the filters balanced at the live page's medium and phone embed widths.
   CHECK: powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\verify-public-design.ps1 -Mode design && powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\verify-public-design.ps1 -Mode contracts
   EXPECT: /PUBLIC DESIGN VERIFICATION PASSED[\s\S]*PUBLIC CONTRACT VERIFICATION PASSED/
   EVIDENCE: exit=0; shell=cmd.exe; cwd=<repository-root>; path=9375033846e0/22 entries; EXPECT=matched; output-sha256=1c5f98e14ab6f46142455cc12ce3414d179e78f29a1d2c13909d44d0f944c799; output-bytes=72
@@ -39,7 +39,7 @@ Scope: Deliver a polished, responsive visitor-facing adoption experience while p
   EXPECT: NEWEST SORT CONTRACT VERIFICATION PASSED
   EVIDENCE: exit=0; shell=cmd.exe; cwd=<repository-root>; path=9375033846e0/22 entries; EXPECT=matched; output-sha256=a7bb66852a1ebffd1ca3c65fbb2fd4c9faecff4c95c6fd0ecfec263bda5c5acf; output-bytes=42
 
-- [x] G8: Version 1.8.0 and newest-sort documentation are synchronized across shipped metadata, editor help, and the CJ Paws compact teaser example.
+- [x] G8: Version 1.8.0 and newest-sort documentation are synchronized across shipped metadata, editor help, and the Harbor Paws Rescue compact teaser example.
   CHECK: powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\verify-newest-sort.ps1 -Mode docs
   EXPECT: NEWEST SORT DOCUMENTATION VERIFICATION PASSED
   EVIDENCE: exit=0; shell=cmd.exe; cwd=<repository-root>; path=9375033846e0/22 entries; EXPECT=matched; output-sha256=50cd046e230f64d19359eabc75570e664a3915e8b8e4d8a30407bf2ebe1d0c56; output-bytes=47
@@ -63,4 +63,4 @@ Scope: Deliver a polished, responsive visitor-facing adoption experience while p
   EVIDENCE: The archive verifier is rerun from the committed release tree after this browser-evidence update and before repository publication; the final ZIP path, byte size, entry count, and SHA-256 are reported with the merge handoff.
 
 - [x] G13: Repository publication follows the explicitly authorized push, pull-request, check, and merge workflow; plugin installation, deployment, and live-site mutation remain out of scope.
-  EVIDENCE: The user explicitly authorized merge after readiness verification. Publication begins only after all local gates pass; no command in this release workflow installs the ZIP, updates WordPress, changes production configuration, or mutates the live CJPaws site.
+  EVIDENCE: The user explicitly authorized merge after readiness verification. Publication begins only after all local gates pass; no command in this release workflow installs the ZIP, updates WordPress, changes production configuration, or mutates the live partner-site site.
