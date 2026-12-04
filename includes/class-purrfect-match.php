@@ -50,6 +50,13 @@ class Purrfect_Match {
 	public $application_admin;
 
 	/**
+	 * Retention, export, erase and policy text for Applications.
+	 *
+	 * @var Purrfect_Match_Application_Privacy
+	 */
+	public $application_privacy;
+
+	/**
 	 * Whether assets have been enqueued for this request.
 	 *
 	 * @var bool
@@ -101,6 +108,9 @@ class Purrfect_Match {
 
 		$this->application_admin = new Purrfect_Match_Application_Admin();
 		$this->application_admin->hooks();
+
+		$this->application_privacy = new Purrfect_Match_Application_Privacy();
+		$this->application_privacy->hooks();
 
 		add_action( 'wp_enqueue_scripts', array( $this, 'register_assets' ) );
 		add_action( 'wp_footer', array( $this, 'print_late_styles' ), 1 );

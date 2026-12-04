@@ -2,10 +2,11 @@
 /**
  * Runs when the plugin is deleted from the WordPress admin.
  *
- * Removes the plugin's saved options, the optional shared-cache transients
- * it creates (pm_cache_*), and the "review applications" capability. No
- * custom tables are created. Stored Applications are kept here; what happens
- * to them on uninstall is decided in .scratch/applications/issues/07-application-privacy.md.
+ * Removes the plugin's saved options, its transients (the shared cache,
+ * pm_cache_*, and the application rate limit, pm_apply_*), the "review
+ * applications" capability, the retention job, and every stored
+ * Application. No custom tables are created. The readme warns that deleting
+ * the plugin deletes Applications.
  *
  * @package PurrfectMatch
  */
@@ -24,22 +25,43 @@ function purrfect_match_delete_site_data() {
 
 	delete_option( 'purrfect_match_options' );
 	delete_option( 'purrfect_match_caps_granted' );
+	wp_clear_scheduled_hook( 'purrfect_match_application_retention' );
+
+	// Every Application, trash included, with its meta (applicants' personal
+	// data). Names match Purrfect_Match_Applications::POST_TYPE / all_statuses()
+	// and Purrfect_Match_Application_Privacy::CRON_HOOK; the plugin isn't loaded here.
+	do {
+		$ids     = get_posts(
+			array(
+				'post_type'      => 'pm_application',
+				'post_status'    => array( 'private', 'publish', 'draft', 'pending', 'future', 'trash', 'auto-draft' ),
+				'fields'         => 'ids',
+				'posts_per_page' => 100,
+				'no_found_rows'  => true,
+			)
+		);
+		$deleted = 0;
+		foreach ( $ids as $id ) {
+			if ( wp_delete_post( $id, true ) ) {
+				$deleted++;
+			}
+		}
+	} while ( $ids && $deleted ); // Stop if WordPress refuses every delete.
 	foreach ( wp_roles()->role_objects as $role ) {
 		$role->remove_cap( 'pm_review_applications' );
 	}
 
 	// Remove the shared-cache transients (value + timeout rows) created by the
 	// REST cache. `_` is escaped so it is treated literally in the LIKE.
-	$like_value   = $wpdb->esc_like( '_transient_pm_cache_' ) . '%';
-	$like_timeout = $wpdb->esc_like( '_transient_timeout_pm_cache_' ) . '%';
-
-	$wpdb->query(
-		$wpdb->prepare(
-			"DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s",
-			$like_value,
-			$like_timeout
-		)
-	);
+	foreach ( array( 'pm_cache_', 'pm_apply_' ) as $prefix ) {
+		$wpdb->query(
+			$wpdb->prepare(
+				"DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s",
+				$wpdb->esc_like( '_transient_' . $prefix ) . '%',
+				$wpdb->esc_like( '_transient_timeout_' . $prefix ) . '%'
+			)
+		);
+	}
 }
 
 purrfect_match_delete_site_data();

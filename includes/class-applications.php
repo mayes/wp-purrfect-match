@@ -42,6 +42,7 @@ class Purrfect_Match_Applications {
 	const META_PET_ID     = '_pm_pet_id';     // one row per Pet id, for per-Pet lists.
 	const META_ANSWERS    = '_pm_answers';    // question key => plain-text answer.
 	const META_NOTES      = '_pm_notes';      // list of { text, author, time }.
+	const META_EMAIL      = '_pm_email';      // applicant email, lower case, for privacy requests.
 
 	/** Seconds a person needs, at least, to fill the form in. */
 	const MIN_FILL_SECONDS = 5;
@@ -266,6 +267,7 @@ class Purrfect_Match_Applications {
 					self::META_STATUS_LOG => array( self::log_entry( self::STATUS_NEW, 0 ) ),
 					self::META_PETS       => $pets,
 					self::META_ANSWERS    => $answers,
+					self::META_EMAIL      => self::normalize_email( isset( $answers['email'] ) ? $answers['email'] : '' ),
 				),
 			),
 			true
@@ -301,6 +303,26 @@ class Purrfect_Match_Applications {
 			$names[] = $pet['name'];
 		}
 		return new WP_REST_Response( array( 'ok' => true, 'pets' => $names ), 200 );
+	}
+
+	/**
+	 * Every post status an Application can have, trash included: WordPress's
+	 * 'any' leaves trashed posts out, and privacy work must reach them.
+	 *
+	 * @return string[]
+	 */
+	public static function all_statuses() {
+		return array( 'private', 'publish', 'draft', 'pending', 'future', 'trash', 'auto-draft' );
+	}
+
+	/**
+	 * An applicant email as stored for lookups: trimmed, lower case.
+	 *
+	 * @param string $email Email.
+	 * @return string
+	 */
+	public static function normalize_email( $email ) {
+		return strtolower( trim( (string) $email ) );
 	}
 
 	/**

@@ -51,6 +51,10 @@ pm_apps_same( 'link', $off['adoption_form_mode'], 'the Adoption form mode must d
 pm_apps_same( 3, $off['shortlist_cap'], 'the most Pets per Application must default to 3' );
 pm_apps_same( 'Applications are paused right now. Please check back soon.', $off['applications_paused_message'], 'an empty paused message must save the default' );
 pm_apps_same( '', $off['adoption_recipients'], 'no Adoption recipients are set by default' );
+pm_apps_same( 180, $off['application_retention_days'], 'closed Applications are kept 180 days by default' );
+foreach ( array( '5' => 30, '365' => 365, '99999' => 3650, 'abc' => 30 ) as $submitted => $expected ) {
+	pm_apps_same( $expected, $settings->sanitize( array( 'application_retention_days' => (string) $submitted ) )['application_retention_days'], 'retention "' . $submitted . '" must save as ' . $expected );
+}
 foreach ( array(
 	' adopt@rescue.example.org , Team@Rescue.example.org;nope, adopt@rescue.example.org ' => 'adopt@rescue.example.org, Team@Rescue.example.org',
 	"a@x.test\r\nBcc: evil@x.test"                                                      => '',
@@ -463,6 +467,120 @@ $response = pm_apps_call( $route, 'POST', pm_apps_submission() );
 $GLOBALS['pm_wp']['mail_fails'] = array();
 pm_apps_same( 200, pm_apps_status( $response ), 'a mailer exception must not fail the submission' );
 pm_apps_same( 1, count( $GLOBALS['pm_wp']['posts'] ), 'and the Application is kept' );
+
+/* ---- Privacy (ticket 07) ------------------------------------------------ */
+
+$privacy = new Purrfect_Match_Application_Privacy();
+$day     = DAY_IN_SECONDS;
+
+// The daily job runs while the module is on, or while Applications are stored.
+$GLOBALS['pm_wp']['cron'] = array();
+pm_apps_reset_store();
+$GLOBALS['pm_wp']['meta'] = array();
+pm_wp_save_settings( $base );
+$privacy->schedule();
+pm_apps_same( array(), $GLOBALS['pm_wp']['cron'], 'with the module off and nothing stored, no retention job is scheduled' );
+pm_wp_save_settings( $mail_settings );
+$privacy->schedule();
+pm_apps_same( 'daily', $GLOBALS['pm_wp']['cron'][ Purrfect_Match_Application_Privacy::CRON_HOOK ][0][1], 'with the module on, retention runs daily' );
+$privacy->schedule();
+pm_apps_same( 1, count( $GLOBALS['pm_wp']['cron'][ Purrfect_Match_Application_Privacy::CRON_HOOK ] ), 'and is scheduled once' );
+pm_wp_save_settings( $base );
+$privacy->schedule();
+pm_apps_same( array(), $GLOBALS['pm_wp']['cron'], 'turning the module off with nothing stored stops the job' );
+pm_wp_save_settings( $mail_settings );
+pm_apps_call( $route, 'POST', pm_apps_submission() );
+$GLOBALS['pm_wp']['posts'][ max( array_keys( $GLOBALS['pm_wp']['posts'] ) ) ]['post_status'] = 'trash';
+pm_wp_save_settings( $base );
+$privacy->schedule();
+pm_apps_same( 1, count( $GLOBALS['pm_wp']['cron'][ Purrfect_Match_Application_Privacy::CRON_HOOK ] ), 'with Applications stored (even trashed), retention keeps running after the module is turned off' );
+$exporters = $privacy->register_exporter( array() );
+pm_apps_true( isset( $exporters['purrfect-match-applications'] ), 'and export and erase stay available' );
+pm_wp_save_settings( $mail_settings );
+
+/** Store an Application from $email, then set its status and when it got there. */
+function pm_apps_seed( $email, $status, $closed_days_ago, $submitted_days_ago = 0, $log = true ) {
+	global $route;
+	pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'answers' => pm_apps_answers( array( 'email' => $email ) ) ) ) );
+	$GLOBALS['pm_wp']['transients'] = array();
+	$id = max( array_keys( $GLOBALS['pm_wp']['posts'] ) );
+	$GLOBALS['pm_wp']['posts'][ $id ]['post_date_gmt'] = gmdate( 'Y-m-d H:i:s', time() - $submitted_days_ago * DAY_IN_SECONDS );
+	update_post_meta( $id, '_pm_status', $status );
+	update_post_meta( $id, '_pm_status_log', $log ? array( array( 'status' => 'new', 'user' => 0, 'time' => time() - 400 * DAY_IN_SECONDS ), array( 'status' => $status, 'user' => 7, 'time' => time() - $closed_days_ago * DAY_IN_SECONDS ) ) : array() );
+	return $id;
+}
+
+pm_apps_reset_store();
+$GLOBALS['pm_wp']['meta'] = array();
+$old_approved  = pm_apps_seed( 'a@example.test', 'approved', 200 );
+$new_declined  = pm_apps_seed( 'b@example.test', 'declined', 10 );
+$old_open      = pm_apps_seed( 'c@example.test', 'new', 400, 400 );
+$old_review    = pm_apps_seed( 'd@example.test', 'in_review', 300, 300 );
+$old_withdrawn = pm_apps_seed( 'e@example.test', 'withdrawn', 181 );
+$legacy        = pm_apps_seed( 'f@example.test', 'declined', 0, 200, false );
+$trashed       = pm_apps_seed( 'g@example.test', 'declined', 200 );
+$GLOBALS['pm_wp']['posts'][ $trashed ]['post_status'] = 'trash';
+$pm_emails_seen = get_post_meta( $old_approved, '_pm_email', true );
+pm_apps_same( 'a@example.test', $pm_emails_seen, 'each Application keeps its applicant\'s address for privacy requests' );
+$privacy->run_retention();
+pm_apps_same( array( $new_declined, $old_open, $old_review ), array_keys( $GLOBALS['pm_wp']['posts'] ), 'closed Applications older than 180 days go (counted from closing; submission date when there is no log); open ones stay' );
+pm_apps_same( array(), get_post_meta( $old_approved, '_pm_answers' ), 'a deleted Application leaves no answers behind' );
+pm_apps_true( ! isset( $GLOBALS['pm_wp']['posts'][ $trashed ] ), 'a trashed closed Application is deleted on time too' );
+
+// A delete WordPress refuses never loops forever, and is reported.
+$stuck = pm_apps_seed( 'h@example.test', 'approved', 300 );
+$GLOBALS['pm_wp']['delete_fails'] = true;
+pm_apps_same( 0, $privacy->run_retention(), 'refused deletes count as kept, and the job ends' );
+$GLOBALS['pm_wp']['delete_fails'] = false;
+
+// Personal-data export and erase, by applicant email.
+pm_apps_reset_store();
+$GLOBALS['pm_wp']['meta'] = array();
+$mine  = pm_apps_seed( 'Sam@Example.test', 'in_review', 1 );
+$mine2 = pm_apps_seed( 'sam@example.test', 'approved', 1 );
+$other = pm_apps_seed( 'other@example.test', 'new', 1 );
+$GLOBALS['pm_wp']['posts'][ $mine2 ]['post_status'] = 'trash';
+update_post_meta( $mine, '_pm_answers', array_merge( get_post_meta( $mine, '_pm_answers', true ), array( 'why' => 'Because <3' ) ) );
+update_post_meta( $mine, '_pm_notes', array( array( 'text' => 'Called <Sam>', 'author' => 7, 'time' => time() ) ) );
+
+$exporters = $privacy->register_exporter( array() );
+$exporter  = reset( $exporters );
+pm_apps_true( is_callable( $exporter['callback'] ) && '' !== $exporter['exporter_friendly_name'], 'Applications register a personal-data exporter' );
+$export = call_user_func( $exporter['callback'], 'SAM@example.test', 1 );
+pm_apps_true( true === $export['done'], 'the export finishes' );
+pm_apps_same( array( 'pm-application-' . $mine, 'pm-application-' . $mine2 ), array_column( $export['data'], 'item_id' ), 'the export holds exactly this applicant\'s Applications (trash included), whatever the case of the address' );
+$fields = array_column( $export['data'][0]['data'], 'value', 'name' );
+pm_apps_same( 'Because &lt;3', $fields['Why these pets?'], 'answers are exported, escaped' );
+pm_apps_same( 'Mochi, Juniper', $fields['Pets'], 'the Pets are exported' );
+pm_apps_same( 'In review', $fields['Status'], 'the status is exported' );
+pm_apps_same( 'Called &lt;Sam&gt;', $fields['Staff notes'], 'staff notes about the applicant are exported' );
+
+$erasers = $privacy->register_eraser( array() );
+$eraser  = reset( $erasers );
+$GLOBALS['pm_wp']['delete_fails'] = true;
+$erased = call_user_func( $eraser['callback'], 'sam@example.test', 1 );
+pm_apps_true( false === $erased['items_removed'] && true === $erased['items_retained'] && true === $erased['done'] && $erased['messages'], 'a refused erase is reported, and stops rather than repeating forever' );
+$GLOBALS['pm_wp']['delete_fails'] = false;
+$erased  = call_user_func( $eraser['callback'], 'sam@EXAMPLE.test', 1 );
+pm_apps_true( true === $erased['items_removed'] && false === $erased['items_retained'] && true === $erased['done'], 'the eraser reports what it removed' );
+pm_apps_same( array( $other ), array_keys( $GLOBALS['pm_wp']['posts'] ), 'erasing removes only this applicant\'s Applications' );
+for ( $i = 0; $i < Purrfect_Match_Application_Privacy::BATCH; $i++ ) {
+	pm_apps_seed( 'many@example.test', 'new', 1 );
+}
+$GLOBALS['pm_wp']['delete_fails'] = true;
+$erased = call_user_func( $eraser['callback'], 'many@example.test', 1 );
+$GLOBALS['pm_wp']['delete_fails'] = false;
+pm_apps_true( true === $erased['done'], 'a full batch WordPress refuses to delete still ends the erase' );
+$erased = call_user_func( $eraser['callback'], 'many@example.test', 1 );
+pm_apps_true( false === $erased['done'] && true === $erased['items_removed'], 'a full batch deleted asks core for the next one' );
+$erased = call_user_func( $eraser['callback'], 'nobody@example.test', 1 );
+pm_apps_true( false === $erased['items_removed'], 'nothing to erase reports nothing removed' );
+
+// Suggested privacy-policy text.
+$GLOBALS['pm_wp']['policy'] = array();
+$privacy->add_policy_text();
+$policy = reset( $GLOBALS['pm_wp']['policy'] );
+pm_apps_true( false !== strpos( $policy, '180 days' ) && false !== strpos( $policy, 'email' ) && false !== stripos( $policy, 'Petfinder' ), 'the suggested policy text names what is kept, for how long, and who receives it' );
 
 /* ---- Staff review (ticket 05) -------------------------------------------- */
 

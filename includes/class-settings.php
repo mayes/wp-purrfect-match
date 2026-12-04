@@ -84,6 +84,7 @@ class Purrfect_Match_Settings {
 			'shortlist_cap'               => 3,
 			'applications_paused_message' => __( 'Applications are paused right now. Please check back soon.', 'purrfect-match' ),
 			'adoption_recipients'         => '',
+			'application_retention_days'  => 180,
 
 			// Endpoints (advanced — rarely changed).
 			'api_base'      => 'https://psl.petfinder.com/graphql',
@@ -110,6 +111,9 @@ class Purrfect_Match_Settings {
 	const FORM_MODE_BUILTIN = 'builtin';
 	/** The most Pets one Application may include. */
 	const SHORTLIST_CAP_MAX = 10;
+	/** Days a closed Application may be kept: bounds. */
+	const RETENTION_MIN = 30;
+	const RETENTION_MAX = 3650;
 
 	/**
 	 * Adoption form modes, in settings-screen order.
@@ -544,6 +548,7 @@ class Purrfect_Match_Settings {
 			'adoption_form_mode'          => array( __( 'Adoption form', 'purrfect-match' ), 'form_mode', __( 'Off pauses applications and shows your message. Link sends visitors to your Adoption form URL. Built-in opens a step-by-step application in the Widget and keeps each one as a private Application on this site.', 'purrfect-match' ) ),
 			'shortlist_cap'               => array( __( 'Pets per application', 'purrfect-match' ), 'number', __( 'The most pets one application can include.', 'purrfect-match' ) ),
 			'applications_paused_message' => array( __( 'Paused message', 'purrfect-match' ), 'text', __( 'Shown instead of Apply while the Adoption form is Off.', 'purrfect-match' ) ),
+			'application_retention_days'  => array( __( 'Keep closed applications for (days)', 'purrfect-match' ), 'number', __( 'Approved, declined and withdrawn applications are deleted automatically this many days after they were closed (30 to 3650).', 'purrfect-match' ) ),
 			'adoption_recipients'         => array( __( 'Email new Adoption applications to', 'purrfect-match' ), 'text', __( 'Up to 5 addresses, separated by commas. Empty: the site admin email. Emails name the applicant and pets and link here; the answers stay on this site.', 'purrfect-match' ) ),
 		);
 
@@ -669,10 +674,11 @@ class Purrfect_Match_Settings {
 			case 'number':
 				// key => array( min, max ); anything unlisted is 1–100.
 				$bounds     = array(
-					'limit'         => array( 0, 1000 ),
-					'per_page'      => array( 0, 100 ),
-					'cache_minutes' => array( 1, 1440 ),
-					'shortlist_cap' => array( 1, self::SHORTLIST_CAP_MAX ),
+					'limit'                      => array( 0, 1000 ),
+					'per_page'                   => array( 0, 100 ),
+					'cache_minutes'              => array( 1, 1440 ),
+					'shortlist_cap'              => array( 1, self::SHORTLIST_CAP_MAX ),
+					'application_retention_days' => array( self::RETENTION_MIN, self::RETENTION_MAX ),
 				);
 				list( $min, $max ) = isset( $bounds[ $key ] ) ? $bounds[ $key ] : array( 1, 100 );
 				printf(
@@ -835,6 +841,7 @@ class Purrfect_Match_Settings {
 		$out['shortlist_cap']               = isset( $input['shortlist_cap'] ) ? max( 1, min( self::SHORTLIST_CAP_MAX, absint( $input['shortlist_cap'] ) ) ) : $defaults['shortlist_cap'];
 		$paused                             = isset( $input['applications_paused_message'] ) ? sanitize_text_field( $input['applications_paused_message'] ) : '';
 		$out['applications_paused_message'] = '' !== $paused ? $paused : $defaults['applications_paused_message'];
+		$out['application_retention_days']  = isset( $input['application_retention_days'] ) ? max( self::RETENTION_MIN, min( self::RETENTION_MAX, absint( $input['application_retention_days'] ) ) ) : $defaults['application_retention_days'];
 		$out['adoption_recipients']         = implode( ', ', self::parse_recipients( isset( $input['adoption_recipients'] ) ? $input['adoption_recipients'] : '' ) );
 
 		// Cache lifetime (minutes).

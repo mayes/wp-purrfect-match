@@ -128,7 +128,9 @@ probe for optional fields such as descriptions.
 = What does uninstalling remove? =
 
 Deleting the plugin removes its settings and shared-cache data on every site,
-including multisite networks.
+including multisite networks. It also deletes every stored application and
+the "review applications" capability, so export any applications you need to
+keep first (Tools → Export Personal Data, per applicant).
 
 == Privacy ==
 
@@ -147,8 +149,11 @@ chose. It is never sent to Petfinder or any other service. Staff are emailed
 the applicant's name and chosen pets with a link to review it (the answers stay
 on your site), and the applicant gets a confirmation email listing the pets. To
 limit spam, the plugin briefly counts submissions per connection, using a
-one-way hash of the IP address (never the address itself). Mention these
-Applications in your site's privacy policy.
+one-way hash of the IP address (never the address itself). Approved, declined
+and withdrawn applications are deleted automatically after a set number of days
+(180 by default). Applications are included in WordPress's personal-data export
+and erase tools (by applicant email), and suggested privacy-policy wording is
+added to Settings → Privacy.
 
 == External services ==
 
@@ -165,6 +170,10 @@ With the **Shared cache** setting (on by default), a logged-in editor/admin's
 browser refreshes a copy of the public listing data stored on your own site,
 which visitors then read instead of each calling Petfinder. It contains no
 visitor data and can be turned off under Performance.
+
+With **Applications** in Built-in mode, application emails to staff and the
+applicant are sent by your site's own mailer (WordPress's `wp_mail`, or
+whatever mail plugin you use). The plugin itself contacts no email service.
 
 This plugin is **not affiliated with, endorsed by, or sponsored by Petfinder**.
 "Petfinder" is a trademark of its respective owner. Your use of Petfinder data is
