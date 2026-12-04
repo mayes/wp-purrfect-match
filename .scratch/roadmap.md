@@ -14,4 +14,4 @@ Decided in grilling rounds 1–6 (2026-12-04). Each step gets its own spec in `.
 
 Follow-ups after step 2: Success stories widget, siblings on Pet pages, optional fee / video / Partners.
 
-UI direction (pending the user's look at the prototype): variant A's "Add to shortlist" toggle and docked bar, with variant C's stepper on a dedicated application page. Prototype: branch `prototype/shortlist`.
+UI direction (user's pick, 2026-12-04): prototype variant C — "Select" on each Card, a selection strip with Apply, and a full-width four-step application in place of the grid. Prototype: branch `prototype/shortlist`.

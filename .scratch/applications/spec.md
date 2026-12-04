@@ -14,8 +14,8 @@ Visitors add up to three **Pets** to a **Shortlist** kept in their own browser, 
 
 ## User Stories
 
-1. As a visitor, I want an "Add to shortlist" toggle on each Card, so that I can collect the cats I'm interested in while I browse.
-2. As a visitor, I want a bar showing my shortlisted cats with their photos and "2 of 3", so that I always see what I've picked.
+1. As a visitor, I want a "Select" checkbox on each Card, so that I can collect the cats I'm interested in while I browse.
+2. As a visitor, I want a strip above the grid naming my selected cats with "Apply (2)", so that I always see what I've picked.
 3. As a visitor, I want my Shortlist to survive reloads and other pages of the site, so that I don't lose it while reading about the rescue.
 4. As a visitor, I want to be told clearly when my Shortlist is full and why, so that I know to remove a cat before adding another.
 5. As a visitor, I want a cat that was adopted meanwhile removed from my Shortlist with a notice, so that I don't apply for a cat that's gone.
@@ -58,7 +58,7 @@ Visitors add up to three **Pets** to a **Shortlist** kept in their own browser, 
 - **Question sets:** defined per Application type in one module, with defaults for Adoption (contact details, home, household and other pets, experience, agreement). Labels and help text editable in settings; adding fields beyond the set is out of scope here.
 - **Staff screens:** a list table with status filter and per-Pet filter, a single Application view with status control and notes, and CSV export; all behind a dedicated capability granted to administrators by default.
 - **Privacy:** daily retention job deleting closed (Approved, Declined, Withdrawn) Applications older than the setting; personal-data exporter and eraser keyed by applicant email; suggested privacy-policy text; readme statement updated.
-- **UI direction:** prototype variant A's toggle and docked bar on the Widget, variant C's stepper on a dedicated application page via a shortcode (pending the user's final pick).
+- **UI direction (prototype verdict: variant C, chosen by the user 2026-12-04):** a "Select <name>" checkbox on each Card; a strip above the grid listing the selected Pets with "Apply (n)" and Clear; Apply replaces the grid with a full-width four-step application (Pets, About you, Home, Review) inside the same Widget, reachable directly at `#apply`, and returns to the grid on cancel or after submitting. Prototype source: branch `prototype/shortlist`.
 
 ## Testing Decisions
 
