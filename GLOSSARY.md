@@ -57,12 +57,22 @@ A compact **Widget** showing a few **Pets** (typically four, by **Newest sort**)
 _Avoid_: Preview, carousel
 
 **Adoption form**:
-The **Organization**'s own application page, hosted outside the plugin, that each **Card**'s "Apply to adopt" link and the **Shortlist** hand off to, prefilled with the chosen **Pets**.
-_Avoid_: Application, contact form, checkout
+Where "Apply" takes a visitor: either the plugin's built-in form, which creates an **Application**, or a link to the **Organization**'s own form hosted elsewhere, prefilled with the chosen **Pets**.
+_Avoid_: Contact form, checkout
 
 **Shortlist**:
-The **Pets** one visitor has picked to apply for together, kept only in that visitor's browser until they hand it off to the **Adoption form**.
+The **Pets** one visitor has picked to apply for together, kept only in that visitor's browser until they apply.
 _Avoid_: Basket, cart, favorites
+
+### Applications
+
+**Application**:
+One adopter's request to adopt one or more **Pets**, submitted through the built-in **Adoption form** and stored privately on the site for staff.
+_Avoid_: Submission, lead, inquiry
+
+**Application status**:
+Where an **Application** stands in staff review: New, In review, Approved, Declined, or Withdrawn.
+_Avoid_: Stage, state
 
 **Fallback links**:
 The **Organization**'s Adopt-a-Pet and Petfinder pages, shown when live listings can't load or JavaScript is off.

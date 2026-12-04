@@ -1,0 +1,17 @@
+# Applications are submitted to and stored in WordPress
+
+_Status: accepted 2026-12-04._
+
+Adopters apply through a form built into the plugin (an optional module, off by default), and each **Application** is stored privately in WordPress for staff to review, with an **Application status**, its **Pets**, and internal notes. Petfinder and Pawlytics can't receive applications (both APIs are read-only), and the goal is a better staff workflow than a hosted form gives, so WordPress itself is the API. This makes the plugin hold applicants' personal data for the first time.
+
+## Considered Options
+
+- **Hand off to the Organization's hosted form** (for example Airtable) with the **Shortlist** prefilled, so the plugin never touches applicant data. This was the first decision (former ADR 0006). It was replaced because it can't improve the staff workflow; it remains available as the "link to a hosted form" mode of the **Adoption form**.
+- **A native form that writes to a hosted form's API** (Airtable): keeps data in Airtable but needs a stored access token and still relays personal data through the site. Rejected in favour of storing in WordPress directly.
+
+## Consequences
+
+- Only staff with a dedicated capability can read Applications. Closed Applications are deleted after a retention period (default 180 days). The plugin registers with WordPress's personal-data export and erase tools and suggests privacy-policy wording. Applicant data never enters logs or the **Shared cache**.
+- Spam protection is the plugin's job: honeypot, minimum fill time, nonce, per-IP limit; a third-party CAPTCHA only if those prove insufficient.
+- The readme's privacy statement ("no form or account data") must change before this ships.
+- The **Shortlist** still holds only public Pet fields in the visitor's browser; applicant details exist only in the submitted Application.
