@@ -23,7 +23,7 @@ Workflow: mattpocock/skills (cloned read-only at `fe3b143` into the session scra
 | Vendor skills | done | `.claude/skills/` (27 skills, mattpocock/skills 1.3.2 @ fe3b143), commit `a4b69a0` |
 | to-spec | done | `.scratch/backfill-2/spec.md` (retro items 2, 3, 4, 6, 7) |
 | to-tickets | done | `.scratch/backfill-2/issues/01–05`; 04 blocked by 01; round-1 07 moved to 02 |
-| implement | in progress | order: 01, 04, 02, 03, 05 |
+| implement | parked | paused for the adoption-basket exploration (user request); tickets 01–05 open, order 01, 04, 02, 03, 05 |
 
 ## Parked
 
