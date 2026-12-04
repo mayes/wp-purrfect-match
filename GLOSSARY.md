@@ -11,7 +11,7 @@ The shelter or rescue whose **Pets** are listed, identified on Petfinder by a **
 _Avoid_: Shelter, rescue, org (except in user-facing copy and Schema.org output)
 
 **Display ID**:
-The short public code for an **Organization** in its Petfinder URL (for example FL1629), resolved to the organization's UUID before **Pets** are requested.
+The short public code for an **Organization** in its Petfinder URL (for example XY1234), resolved to the organization's UUID before **Pets** are requested.
 _Avoid_: Org code, shelter ID
 
 **Pet**:
@@ -57,8 +57,12 @@ A compact **Widget** showing a few **Pets** (typically four, by **Newest sort**)
 _Avoid_: Preview, carousel
 
 **Adoption form**:
-The **Organization**'s application page that each **Card**'s "Apply to adopt" link opens, prefilled with the **Pet**'s name and ID.
-_Avoid_: Application, contact form
+The **Organization**'s own application page, hosted outside the plugin, that each **Card**'s "Apply to adopt" link and the **Shortlist** hand off to, prefilled with the chosen **Pets**.
+_Avoid_: Application, contact form, checkout
+
+**Shortlist**:
+The **Pets** one visitor has picked to apply for together, kept only in that visitor's browser until they hand it off to the **Adoption form**.
+_Avoid_: Basket, cart, favorites
 
 **Fallback links**:
 The **Organization**'s Adopt-a-Pet and Petfinder pages, shown when live listings can't load or JavaScript is off.

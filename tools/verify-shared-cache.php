@@ -191,7 +191,7 @@ function pm_cache_get( $read, $key ) {
 	return $response->data;
 }
 
-$key = 'pmcache:v2:https://psl.petfinder.com/graphql|...|FL1629|cat|adoptable|default|0|rich';
+$key = 'pmcache:v2:https://psl.petfinder.com/graphql|...|XY1234|cat|adoptable|default|0|rich';
 
 /* Permission: only Refreshers (page editors) write; anyone reads. */
 pm_cache_reset( array() );
@@ -222,7 +222,7 @@ $pets = array(
 		'size'    => 'Small',
 		'age'     => 'Young',
 		'bio'     => "She loves cuddles <3\r\n\r\n\r\n  and a < b > c naps.",
-		'city'    => 'St. Petersburg',
+		'city'    => 'Springfield',
 		'state'   => 'FL',
 		'photo'   => 'https://images.example.test/pet-1.jpg',
 		'url'     => 'https://www.petfinder.com/cat/pet-1/details',
@@ -251,7 +251,7 @@ pm_cache_same(
 		'size'  => 'Small',
 		'age'   => 'Young',
 		'bio'   => "She loves cuddles <3\n\nand a < b > c naps.",
-		'city'  => 'St. Petersburg',
+		'city'  => 'Springfield',
 		'state' => 'FL',
 		'photo' => 'https://images.example.test/pet-1.jpg',
 		'url'   => 'https://www.petfinder.com/cat/pet-1/details',

@@ -57,8 +57,8 @@ function pm_settings_save( $submitted ) {
 
 /* ---- Organization Display IDs / UUIDs -------------------------------- */
 
-pm_settings_same( 'FL1629, 12345678-1234-4123-8123-123456789abc', pm_settings_save( array( 'organization' => " FL1629 ,, 12345678-1234-4123-8123-123456789abc , " ) )['organization'], 'an Organization list must be trimmed and blanks dropped' );
-pm_settings_same( 'FL1629, NY45', pm_settings_save( array( 'organization' => 'FL 1629!, #NY45.' ) )['organization'], 'stray characters must be stripped from Display IDs' );
+pm_settings_same( 'XY1234, 12345678-1234-4123-8123-123456789abc', pm_settings_save( array( 'organization' => " XY1234 ,, 12345678-1234-4123-8123-123456789abc , " ) )['organization'], 'an Organization list must be trimmed and blanks dropped' );
+pm_settings_same( 'XY1234, NY45', pm_settings_save( array( 'organization' => 'XY 1234!, #NY45.' ) )['organization'], 'stray characters must be stripped from Display IDs' );
 pm_settings_same( '', pm_settings_save( array( 'organization' => ' , ; ' ) )['organization'], 'a list with no usable IDs must save as empty' );
 
 /* ---- Animal type and adoption status --------------------------------- */
@@ -134,14 +134,14 @@ pm_settings_same( 'Filter by breed, size, and age.', $off['subtitle'], 'a missin
 
 $urls = pm_settings_save(
 	array(
-		'org_website'       => 'https://cjpaws.org',
+		'org_website'       => 'https://rescue.example.org',
 		'adoptapet_url'     => 'https://www.adoptapet.com/shelter/1',
 		'api_base'          => '',
 		's3_url'            => 'https://cdn.example.test/photos',
 		'petfinder_url'     => '   ',
 	)
 );
-pm_settings_same( 'https://cjpaws.org', $urls['org_website'], 'a valid website must be kept' );
+pm_settings_same( 'https://rescue.example.org', $urls['org_website'], 'a valid website must be kept' );
 pm_settings_same( 'https://www.adoptapet.com/shelter/1', $urls['adoptapet_url'], 'a valid Adopt-a-Pet Fallback link must be kept' );
 pm_settings_same( '', $urls['adoption_form_url'], 'an absent Adoption form URL must save as empty (no default)' );
 pm_settings_same( 'https://psl.petfinder.com/graphql', $urls['api_base'], 'an empty GraphQL endpoint must reset to Petfinder' );
