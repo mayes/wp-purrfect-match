@@ -186,6 +186,9 @@ function widgetDom( config ) {
 	const status = element();
 	const more = element();
 	const shortlist = element();
+	const apply = element();
+	apply.hidden = true;
+	const controlsSection = element();
 	const clear = element();
 	const shuffle = element();
 	const filters = [ 'breed', 'size', 'age' ].map( function ( key ) {
@@ -207,7 +210,9 @@ function widgetDom( config ) {
 			'[data-pm-count]': count,
 			'[data-pm-status]': status,
 			'[data-pm-more]': more,
-			'[data-pm-shortlist]': config.applications ? shortlist : null
+			'[data-pm-shortlist]': config.applications ? shortlist : null,
+			'[data-pm-apply]': config.applications && config.applications.adoptionFormMode === 'builtin' ? apply : null,
+			'.pm-controls': controlsSection
 		};
 		return matches[ selector ] || null;
 	};
@@ -244,6 +249,8 @@ function widgetDom( config ) {
 		grid: grid,
 		more: more,
 		shortlist: shortlist,
+		apply: apply,
+		controlsSection: controlsSection,
 		root: root,
 		status: status,
 		chips: chips
@@ -318,6 +325,10 @@ async function runWidget( options ) {
 		}
 		calls.push( request );
 
+		if ( options.applyRespond && config.applications && ( request.url === config.applications.applyUrl || request.url === config.applications.tokenUrl ) ) {
+			return Promise.resolve( options.applyRespond( request ) );
+		}
+
 		if ( request.url.indexOf( restUrl ) === 0 ) {
 			if ( request.method === 'POST' ) {
 				return Promise.resolve( response( { ok: true } ) );
@@ -340,7 +351,9 @@ async function runWidget( options ) {
 		console: {
 			error: function () { errors.push( Array.from( arguments ).join( ' ' ) ); }
 		},
-		localStorage: storage
+		localStorage: storage,
+		location: { hash: options.hash || '' },
+		addEventListener: function () {}
 	};
 	window.window = window;
 
@@ -373,6 +386,8 @@ async function runWidget( options ) {
 		initial: initial,
 		more: dom.more,
 		shortlist: dom.shortlist,
+		apply: dom.apply,
+		controlsSection: dom.controlsSection,
 		root: dom.root,
 		status: dom.status,
 		chips: dom.chips,
@@ -1078,6 +1093,208 @@ async function testShortlistPruneOnlyFromFreshListings() {
 	assert.match( result.shortlist.innerHTML, /Selected: Fresh</, 'only unexpired Pets may show' );
 }
 
+/* ---- Built-in application (Applications ticket 04) ---------------------- */
+
+const APPLY_URL = 'https://site.example.test/wp-json/purrfect-match/v1/applications';
+const TOKEN_URL = APPLY_URL + '/token';
+const QUESTIONS = {
+	about: { title: 'About you', questions: [
+		{ key: 'first_name', label: 'First name', kind: 'text', required: true, max: 100, options: [], help: '', autocomplete: 'given-name' },
+		{ key: 'email', label: 'Email', kind: 'email', required: true, max: 200, options: [], help: '' },
+		{ key: 'notes', label: 'Anything else?', kind: 'textarea', required: false, max: 1000, options: [], help: 'Optional <b>help</b>' }
+	] },
+	home: { title: 'Home', questions: [
+		{ key: 'home_type', label: 'Type of home', kind: 'select', required: true, max: 200, options: { house: 'House', apartment: 'Apartment' }, help: '' }
+	] },
+	review: { title: 'Review', questions: [
+		{ key: 'agreement', label: 'I confirm these answers are true.', kind: 'checkbox', required: true, max: 1, options: [], help: '' }
+	] }
+};
+const BUILTIN = { adoptionFormMode: 'builtin', shortlistCap: 2, pausedMessage: 'Paused.', applyUrl: APPLY_URL, tokenUrl: TOKEN_URL, questions: QUESTIONS };
+
+function field( key, value, checked ) {
+	const input = element();
+	input.setAttribute( 'data-pm-q', key );
+	input.value = value;
+	input.checked = !! checked;
+	input.closest = function ( selector ) { return selector === '[data-pm-q]' ? input : null; };
+	return input;
+}
+
+function petAction( action, id ) {
+	const target = actionTarget( action );
+	target.setAttribute( 'data-pm-id', id );
+	return target;
+}
+
+function settle() {
+	return new Promise( function ( resolve ) { setTimeout( resolve, 0 ); } );
+}
+
+async function openBuiltin( applyRespond ) {
+	const result = await runWidget( {
+		applications: BUILTIN,
+		limit: 0,
+		applyRespond: applyRespond,
+		respond: function () { return searchResponse( animals( 'Pick', 3 ) ); }
+	} );
+	result.root.dispatch( 'change', { target: selectBox( 'pick-01', true ) } );
+	result.root.dispatch( 'change', { target: selectBox( 'pick-02', true ) } );
+	return result;
+}
+
+async function testBuiltinApplication() {
+	const posts = [];
+	const result = await openBuiltin( function ( request ) {
+		if ( request.url === TOKEN_URL ) {
+			assert.equal( request.method, 'GET' );
+			return response( { token: '1700000000.abc' } );
+		}
+		posts.push( request );
+		return response( { ok: true, pets: [ 'Pick 01' ] } );
+	} );
+
+	assert.match( result.shortlist.innerHTML, /<a class="pm-btn pm-btn-brand" href="#apply" data-pm-action="apply-open">Apply \(2\)<\/a>/, 'Built-in Apply must open the form in place' );
+	assert.equal( result.apply.hidden, true, 'the form must start hidden' );
+	assert.match( result.grid.innerHTML, /<button type="button" class="pm-cta pm-cta-adopt" data-pm-action="apply-pet" data-pm-id="pick-01">/, 'a Card\'s Apply to adopt opens the built-in form' );
+
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-open' ) } );
+	await settle();
+	assert.equal( result.grid.hidden, true, 'the form replaces the grid' );
+	assert.equal( result.shortlist.hidden, true, 'the form replaces the strip' );
+	assert.equal( result.controlsSection.hidden, true, 'the form replaces the filters' );
+	assert.equal( result.apply.hidden, false, 'the form must show' );
+	assert.ok( result.calls.some( function ( c ) { return c.url === TOKEN_URL; } ), 'opening the form must fetch a fresh token' );
+	assert.match( result.apply.innerHTML, /Step 1 of 4/, 'the form must say where the visitor is' );
+	assert.match( result.apply.innerHTML, /Pick 01[\s\S]*data-pm-action="apply-remove" data-pm-id="pick-01"[\s\S]*Pick 02/, 'the Pets step lists the Shortlist with Remove' );
+	assert.match( result.apply.innerHTML, /name="website"[^>]*tabindex="-1"[^>]*autocomplete="off"/, 'the honeypot must be there, out of the tab order' );
+
+	result.root.dispatch( 'click', { target: petAction( 'apply-remove', 'pick-02' ) } );
+	assert.doesNotMatch( result.apply.innerHTML, /Pick 02/, 'Remove takes a Pet off the application' );
+	assert.deepEqual( shortlistIn( result.storage ).map( function ( p ) { return p.id; } ), [ 'pick-01' ], 'and off the Shortlist' );
+
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	assert.match( result.apply.innerHTML, /Step 2 of 4[\s\S]*About you/ );
+	assert.match( result.apply.innerHTML, /<label[^>]*for="([^"]+)"[^>]*>First name[\s\S]*?<input[^>]*id="\1"[^>]*data-pm-q="first_name"[^>]*required/, 'each question has a label tied to its input' );
+	assert.match( result.apply.innerHTML, /Optional &lt;b&gt;help&lt;\/b&gt;/, 'help text must be escaped' );
+	assert.match( result.apply.innerHTML, /data-pm-q="first_name"[^>]*autocomplete="given-name"/, 'the question set\'s autocomplete hint reaches the input' );
+	assert.match( result.apply.innerHTML, /^<form class="pm-apply-form" novalidate aria-labelledby="[^"]+">/, 'the steps are a real form, named by its step title' );
+
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	assert.match( result.apply.innerHTML, /Step 2 of 4/, 'missing answers keep the visitor on the step' );
+	assert.match( result.apply.innerHTML, /data-pm-q="first_name"[^>]*aria-invalid="true"[^>]*aria-describedby="([^"]+)"[\s\S]*id="\1"[^>]*>Please answer this question\./, 'each missing answer gets an inline error tied to its input' );
+	assert.match( result.status.textContent, /Please check the highlighted answers/, 'errors are announced' );
+
+	result.root.dispatch( 'input', { target: field( 'first_name', 'Sam <3' ) } );
+	result.root.dispatch( 'input', { target: field( 'email', 'not-an-email' ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	assert.match( result.apply.innerHTML, /data-pm-q="email"[^>]*aria-invalid="true"/, 'a malformed email is caught before sending' );
+	result.root.dispatch( 'input', { target: field( 'email', 'sam@example.test' ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	assert.match( result.apply.innerHTML, /Step 3 of 4[\s\S]*Home/ );
+	assert.match( result.apply.innerHTML, /<option value="house">House<\/option>/ );
+
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-back' ) } );
+	assert.match( result.apply.innerHTML, /data-pm-q="first_name"[^>]*value="Sam &lt;3"/, 'answers are kept when going back, and escaped' );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	result.root.dispatch( 'change', { target: field( 'home_type', 'house' ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	assert.match( result.apply.innerHTML, /Step 4 of 4[\s\S]*Review/ );
+	assert.match( result.apply.innerHTML, /Pick 01[\s\S]*Sam &lt;3[\s\S]*House/, 'Review shows the Pets and answers, with option labels' );
+
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-submit' ) } );
+	assert.equal( posts.length, 0, 'the agreement is required before sending' );
+	result.root.dispatch( 'change', { target: field( 'agreement', '1', true ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-submit' ) } );
+	await settle();
+	await settle();
+	assert.equal( posts.length, 1, 'Submit must send once' );
+	assert.equal( posts[ 0 ].method, 'POST' );
+	assert.deepEqual( posts[ 0 ].payload, {
+		type: 'adoption',
+		token: '1700000000.abc',
+		website: '',
+		pets: [ { id: 'pick-01', name: 'Pick 01' } ],
+		answers: { first_name: 'Sam <3', email: 'sam@example.test', notes: '', home_type: 'house', agreement: true }
+	}, 'the submission carries the token, honeypot, Pets and answers only' );
+	assert.match( result.apply.innerHTML, /Thank you[\s\S]*Pick 01/, 'a confirmation names the Pets' );
+	assert.equal( shortlistIn( result.storage ).length, 0, 'a sent application clears the Shortlist' );
+
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
+	assert.equal( result.apply.hidden, true, 'closing returns to the grid' );
+	assert.equal( result.grid.hidden, false );
+	assert.equal( result.shortlist.hidden, false );
+	assert.equal( result.controlsSection.hidden, false );
+}
+
+async function testBuiltinApplicationServerErrors() {
+	let reply = null;
+	const result = await openBuiltin( function ( request ) {
+		return request.url === TOKEN_URL ? response( { token: 't.1' } ) : reply;
+	} );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-open' ) } );
+	await settle();
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	result.root.dispatch( 'input', { target: field( 'first_name', 'Sam' ) } );
+	result.root.dispatch( 'input', { target: field( 'email', 'sam@example.test' ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	result.root.dispatch( 'change', { target: field( 'home_type', 'house' ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	result.root.dispatch( 'change', { target: field( 'agreement', '1', true ) } );
+
+	// A field the server refuses: back to its step, with its message.
+	reply = response( { code: 'pm_invalid', message: 'Please check the highlighted answers.', errors: { email: 'Use a <real> address.' } }, 400 );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-submit' ) } );
+	await settle();
+	await settle();
+	assert.match( result.apply.innerHTML, /Step 2 of 4/, 'a refused answer takes the visitor to its step' );
+	assert.match( result.apply.innerHTML, /data-pm-q="email"[^>]*aria-invalid="true"[\s\S]*Use a &lt;real&gt; address\./, 'the server\'s message shows on the field, escaped' );
+	assert.equal( shortlistIn( result.storage ).length, 2, 'a refused application keeps the Shortlist' );
+
+	// Nothing saved: friendly message, answers kept.
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	reply = response( { code: 'pm_not_saved', message: 'Sorry, we couldn\'t save your application.', data: { status: 500 } }, 500 );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-submit' ) } );
+	await settle();
+	await settle();
+	assert.match( result.apply.innerHTML, /Step 4 of 4[\s\S]*role="alert" tabindex="-1"[^>]*>Sorry, we couldn&#39;t save your application\./, 'a failed save says so on the Review step, somewhere focus can land' );
+	assert.match( result.apply.innerHTML, /Sam/, 'and keeps the answers' );
+
+	// Network down: a generic message, still nothing lost.
+	reply = Promise.reject( new Error( 'offline' ) );
+	reply.catch( function () {} );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-submit' ) } );
+	await settle();
+	await settle();
+	assert.match( result.apply.innerHTML, /role="alert"[^>]*>We couldn&#39;t send your application\. Please check your connection and try again\./ );
+	assert.equal( shortlistIn( result.storage ).length, 2 );
+}
+
+async function testBuiltinOpensFromHashAndCancels() {
+	const storage = new MemoryStorage();
+	storage.setItem( SHORTLIST_KEY, JSON.stringify( { v: 1, pets: [ { id: 'pick-01', name: 'Pick 01', photo: '', breed: '', age: '', org: organizationId, t: Date.now() } ] } ) );
+	const result = await runWidget( {
+		storage: storage,
+		hash: '#apply',
+		applications: BUILTIN,
+		applyRespond: function () { return response( { token: 't.1' } ); },
+		respond: function () { return searchResponse( animals( 'Pick', 1 ) ); }
+	} );
+	await settle();
+	assert.equal( result.apply.hidden, false, '#apply opens the form directly' );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
+	assert.equal( result.apply.hidden, true, 'Cancel returns to the grid' );
+	assert.equal( shortlistIn( storage ).length, 1, 'Cancel keeps the Shortlist' );
+
+	const empty = await runWidget( { hash: '#apply', applications: BUILTIN, applyRespond: function () { return response( { token: 't.1' } ); }, respond: function () { return searchResponse( animals( 'Pick', 1 ) ); } } );
+	assert.equal( empty.apply.hidden, true, '#apply with an empty Shortlist stays on the grid' );
+	empty.root.dispatch( 'click', { target: petAction( 'apply-pet', 'pick-01' ) } );
+	await settle();
+	assert.deepEqual( shortlistIn( empty.storage ).map( function ( p ) { return p.id; } ), [ 'pick-01' ], 'a Card\'s Apply selects its Pet' );
+	assert.equal( empty.apply.hidden, false, 'and opens the form' );
+}
+
 async function main() {
 	assertEs5ProductionSyntax();
 	await testAllowListAndDefaultParity();
@@ -1097,6 +1314,9 @@ async function main() {
 	await testShortlistPersistsPrunesAndExpires();
 	await testShortlistPausedStrip();
 	await testShortlistPruneOnlyFromFreshListings();
+	await testBuiltinApplication();
+	await testBuiltinApplicationServerErrors();
+	await testBuiltinOpensFromHashAndCancels();
 	console.log( 'JAVASCRIPT SORT CONTRACT VERIFICATION PASSED' );
 }
 

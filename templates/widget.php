@@ -170,6 +170,7 @@ if ( $pm_show_org_website ) {
 			<h3 class="pm-sr-only" id="<?php echo esc_attr( $pm_results_id ); ?>"><?php esc_html_e( 'Adoptable pets', 'purrfect-match' ); ?></h3>
 			<?php if ( isset( $config['applications'] ) && Purrfect_Match_Settings::FORM_MODE_OFF === $config['applications']['adoptionFormMode'] ) : ?><p class="pm-paused" role="note"><?php echo esc_html( $config['applications']['pausedMessage'] ); ?></p>
 			<?php endif; ?><?php if ( isset( $config['applications'] ) ) : ?><div class="pm-shortlist" data-pm-shortlist></div>
+			<?php endif; ?><?php if ( isset( $config['applications']['applyUrl'] ) ) : ?><div class="pm-apply" data-pm-apply hidden></div>
 			<?php endif; ?><div class="pm-grid" data-pm-grid role="list" aria-labelledby="<?php echo esc_attr( $pm_results_id ); ?>" aria-busy="false"></div>
 			<noscript>
 				<div class="pm-state">

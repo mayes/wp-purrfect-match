@@ -36,6 +36,13 @@ class Purrfect_Match {
 	public $rest;
 
 	/**
+	 * Built-in Applications (module on only).
+	 *
+	 * @var Purrfect_Match_Applications
+	 */
+	public $applications;
+
+	/**
 	 * Whether assets have been enqueued for this request.
 	 *
 	 * @var bool
@@ -81,6 +88,9 @@ class Purrfect_Match {
 
 		$this->rest = new Purrfect_Match_REST();
 		$this->rest->hooks();
+
+		$this->applications = new Purrfect_Match_Applications();
+		$this->applications->hooks();
 
 		add_action( 'wp_enqueue_scripts', array( $this, 'register_assets' ) );
 		add_action( 'wp_footer', array( $this, 'print_late_styles' ), 1 );
@@ -408,6 +418,31 @@ class Purrfect_Match {
 			'petUnavailable'     => __( '{name} is no longer available', 'purrfect-match' ),
 			/* translators: {names} is a comma-separated list of two or more pet names; keep the token unchanged. Never say why. */
 			'petsUnavailable'    => __( '{names} are no longer available', 'purrfect-match' ),
+			// Built-in application form.
+			'applyPetsStep'      => _x( 'Pets', 'first step of the application form', 'purrfect-match' ),
+			/* translators: {n} and {total} are step numbers; keep the tokens unchanged. */
+			'applyProgress'      => __( 'Step {n} of {total}', 'purrfect-match' ),
+			'applyRemove'        => _x( 'Remove', 'button: take a pet off the application', 'purrfect-match' ),
+			'applyNoPets'        => __( 'Choose at least one pet to apply for.', 'purrfect-match' ),
+			'applyOptional'      => __( '(optional)', 'purrfect-match' ),
+			'applyChoose'        => _x( 'Choose…', 'empty choice in a form select', 'purrfect-match' ),
+			'applyRequired'      => __( 'Please answer this question.', 'purrfect-match' ),
+			'applyTick'          => __( 'Please tick this box to continue.', 'purrfect-match' ),
+			/* translators: {max} is a number of characters; keep the token unchanged. */
+			'applyTooLong'       => __( 'Please keep this under {max} characters.', 'purrfect-match' ),
+			'applyEmail'         => __( 'Please enter an email address like name@example.com.', 'purrfect-match' ),
+			'applyCheck'         => __( 'Please check the highlighted answers.', 'purrfect-match' ),
+			'applyYes'           => _x( 'Yes', 'answer shown on the Review step', 'purrfect-match' ),
+			'applyNo'            => _x( 'No', 'answer shown on the Review step', 'purrfect-match' ),
+			'applyNext'          => _x( 'Next', 'button: next step of the application', 'purrfect-match' ),
+			'applyCancel'        => _x( 'Cancel', 'button: leave the application form', 'purrfect-match' ),
+			'applySubmit'        => __( 'Send application', 'purrfect-match' ),
+			'applySending'       => __( 'Sending…', 'purrfect-match' ),
+			'applyOffline'       => __( 'We couldn\'t send your application. Please check your connection and try again.', 'purrfect-match' ),
+			'applyThanks'        => __( 'Thank you!', 'purrfect-match' ),
+			/* translators: {names} is a comma-separated list of pet names; keep the token unchanged. */
+			'applyReceived'      => __( 'We received your application for {names}. We\'ll be in touch by email.', 'purrfect-match' ),
+			'applyBackToPets'    => __( 'Back to pets', 'purrfect-match' ),
 		);
 	}
 
@@ -461,6 +496,13 @@ class Purrfect_Match {
 				'shortlistCap'     => (int) $options['shortlist_cap'],
 				'pausedMessage'    => (string) $options['applications_paused_message'],
 			);
+			if ( Purrfect_Match_Settings::FORM_MODE_BUILTIN === $adoption_mode ) {
+				// No form token here: page caches would serve a stale one. The
+				// form fetches a fresh token when it opens.
+				$config['applications']['applyUrl']  = esc_url_raw( rest_url( Purrfect_Match_REST::NS . '/applications' ) );
+				$config['applications']['tokenUrl']  = esc_url_raw( rest_url( Purrfect_Match_REST::NS . '/applications/token' ) );
+				$config['applications']['questions'] = Purrfect_Match_Questions::for_type( Purrfect_Match_Questions::TYPE_ADOPTION );
+			}
 		}
 
 		return $config;

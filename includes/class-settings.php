@@ -116,8 +116,7 @@ class Purrfect_Match_Settings {
 	 * @return string[]
 	 */
 	public static function form_modes() {
-		// Built-in joins once the built-in form exists (.scratch/applications/issues/04-built-in-application.md).
-		return array( self::FORM_MODE_OFF, self::FORM_MODE_LINK );
+		return array( self::FORM_MODE_OFF, self::FORM_MODE_LINK, self::FORM_MODE_BUILTIN );
 	}
 
 	/**
@@ -517,7 +516,7 @@ class Purrfect_Match_Settings {
 
 		$applications_fields = array(
 			'applications'                => array( __( 'Applications', 'purrfect-match' ), 'checkbox', __( 'Control how visitors apply for pets. Off by default; with it off, the widget works exactly as before.', 'purrfect-match' ) ),
-			'adoption_form_mode'          => array( __( 'Adoption form', 'purrfect-match' ), 'form_mode', __( 'Off pauses applications and shows your message. Link sends visitors to your Adoption form URL.', 'purrfect-match' ) ),
+			'adoption_form_mode'          => array( __( 'Adoption form', 'purrfect-match' ), 'form_mode', __( 'Off pauses applications and shows your message. Link sends visitors to your Adoption form URL. Built-in opens a step-by-step application in the Widget and keeps each one as a private Application on this site.', 'purrfect-match' ) ),
 			'shortlist_cap'               => array( __( 'Pets per application', 'purrfect-match' ), 'number', __( 'The most pets one application can include.', 'purrfect-match' ) ),
 			'applications_paused_message' => array( __( 'Paused message', 'purrfect-match' ), 'text', __( 'Shown instead of Apply while the Adoption form is Off.', 'purrfect-match' ) ),
 		);
@@ -708,6 +707,7 @@ class Purrfect_Match_Settings {
 				$choices = array(
 					self::FORM_MODE_OFF     => __( 'Off (paused)', 'purrfect-match' ),
 					self::FORM_MODE_LINK    => __( 'Link to a hosted form', 'purrfect-match' ),
+					self::FORM_MODE_BUILTIN => __( 'Built-in form on this site', 'purrfect-match' ),
 				);
 				$this->render_select( $id, $name, $choices, $value, $describedby );
 				break;

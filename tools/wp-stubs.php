@@ -6,9 +6,15 @@
  * so a verifier can drive the plugin's real classes without loading WordPress.
  * Verifiers assert what the plugin decides, never what these stand-ins do.
  *
- * State a verifier may set:
+ * State a verifier may set or read:
  *   $GLOBALS['pm_wp']['options'][ name ] = value   (get_option)
  *   $GLOBALS['pm_wp']['caps']            = array()  (current_user_can)
+ *   $GLOBALS['pm_wp']['routes']          REST routes registered (register_rest_route)
+ *   $GLOBALS['pm_wp']['post_types']      post types registered (register_post_type)
+ *   $GLOBALS['pm_wp']['posts']           posts inserted (wp_insert_post)
+ *   $GLOBALS['pm_wp']['insert_fails']    true: wp_insert_post returns a WP_Error
+ *   $GLOBALS['pm_wp']['meta_fails']      true: wp_insert_post saves the post but not its meta_input
+ *   $GLOBALS['pm_wp']['transients']      transients (get/set/delete_transient)
  *
  * Older verifiers still carry their own stand-ins; moving them here is
  * `.scratch/backfill-2/issues/03-shared-wordpress-stand-ins.md`. Each stand-in
@@ -21,11 +27,139 @@ if ( ! defined( 'ABSPATH' ) ) {
 if ( ! defined( 'MINUTE_IN_SECONDS' ) ) {
 	define( 'MINUTE_IN_SECONDS', 60 );
 }
+if ( ! defined( 'HOUR_IN_SECONDS' ) ) {
+	define( 'HOUR_IN_SECONDS', 3600 );
+}
+if ( ! defined( 'DAY_IN_SECONDS' ) ) {
+	define( 'DAY_IN_SECONDS', 86400 );
+}
 
 $GLOBALS['pm_wp'] = array(
-	'options' => array(),
-	'caps'    => array(),
+	'options'      => array(),
+	'caps'         => array(),
+	'routes'       => array(),
+	'post_types'   => array(),
+	'posts'        => array(),
+	'insert_fails' => false,
+	'meta_fails'   => false,
+	'transients'   => array(),
 );
+
+if ( ! class_exists( 'WP_REST_Response' ) ) {
+	class WP_REST_Response {
+		public $data;
+		public $status;
+		public function __construct( $data = null, $status = 200 ) {
+			$this->data   = $data;
+			$this->status = $status;
+		}
+	}
+}
+if ( ! class_exists( 'WP_Error' ) ) {
+	class WP_Error {
+		public $code;
+		public $message;
+		public $data;
+		public function __construct( $code = '', $message = '', $data = array() ) {
+			$this->code    = $code;
+			$this->message = $message;
+			$this->data    = $data;
+		}
+	}
+}
+if ( ! class_exists( 'PM_WP_Request' ) ) {
+	/** A REST request carrying JSON-style params. */
+	class PM_WP_Request {
+		private $params;
+		public function __construct( array $params = array() ) {
+			$this->params = $params;
+		}
+		public function get_param( $key ) {
+			return array_key_exists( $key, $this->params ) ? $this->params[ $key ] : null;
+		}
+	}
+}
+if ( ! function_exists( 'is_wp_error' ) ) {
+	function is_wp_error( $thing ) {
+		return $thing instanceof WP_Error;
+	}
+}
+if ( ! function_exists( 'register_rest_route' ) ) {
+	function register_rest_route( $namespace, $route, $args ) {
+		$GLOBALS['pm_wp']['routes'][ $namespace . $route ] = $args;
+	}
+}
+if ( ! function_exists( 'register_post_type' ) ) {
+	function register_post_type( $type, $args ) {
+		$GLOBALS['pm_wp']['post_types'][ $type ] = $args;
+	}
+}
+if ( ! function_exists( 'wp_insert_post' ) ) {
+	function wp_insert_post( $postarr, $wp_error = false ) {
+		if ( $GLOBALS['pm_wp']['insert_fails'] ) {
+			return $wp_error ? new WP_Error( 'db_insert_error', 'Could not insert post into the database.' ) : 0;
+		}
+		$id = $GLOBALS['pm_wp']['posts'] ? max( array_keys( $GLOBALS['pm_wp']['posts'] ) ) + 1 : 1;
+		if ( $GLOBALS['pm_wp']['meta_fails'] ) {
+			$postarr['meta_input'] = array();
+		}
+		$GLOBALS['pm_wp']['posts'][ $id ] = $postarr;
+		return $id;
+	}
+}
+if ( ! function_exists( 'get_post_meta' ) ) {
+	function get_post_meta( $id, $key, $single = false ) {
+		$meta = isset( $GLOBALS['pm_wp']['posts'][ $id ]['meta_input'] ) ? $GLOBALS['pm_wp']['posts'][ $id ]['meta_input'] : array();
+		return array_key_exists( $key, $meta ) ? ( $single ? $meta[ $key ] : array( $meta[ $key ] ) ) : ( $single ? '' : array() );
+	}
+}
+if ( ! function_exists( 'wp_delete_post' ) ) {
+	function wp_delete_post( $id ) {
+		unset( $GLOBALS['pm_wp']['posts'][ $id ] );
+		return true;
+	}
+}
+if ( ! function_exists( 'wp_unslash' ) ) {
+	function wp_unslash( $value ) {
+		return is_string( $value ) ? stripslashes( $value ) : $value;
+	}
+}
+if ( ! function_exists( 'get_transient' ) ) {
+	function get_transient( $name ) {
+		return array_key_exists( $name, $GLOBALS['pm_wp']['transients'] ) ? $GLOBALS['pm_wp']['transients'][ $name ] : false;
+	}
+}
+if ( ! function_exists( 'set_transient' ) ) {
+	function set_transient( $name, $value ) {
+		$GLOBALS['pm_wp']['transients'][ $name ] = $value;
+		return true;
+	}
+}
+if ( ! function_exists( 'wp_hash' ) ) {
+	function wp_hash( $data, $scheme = 'auth' ) {
+		return hash_hmac( 'md5', (string) $data, 'test-salt-' . $scheme );
+	}
+}
+if ( ! function_exists( 'is_email' ) ) {
+	function is_email( $email ) {
+		return filter_var( (string) $email, FILTER_VALIDATE_EMAIL ) ? (string) $email : false;
+	}
+}
+if ( ! function_exists( 'wp_check_invalid_utf8' ) ) {
+	function wp_check_invalid_utf8( $text ) {
+		return preg_match( '//u', (string) $text ) ? (string) $text : '';
+	}
+}
+if ( ! function_exists( '__return_true' ) ) {
+	function __return_true() {
+		return true;
+	}
+}
+if ( ! function_exists( 'apply_filters' ) ) {
+	function apply_filters( $hook, $value ) {
+		return $value;
+	}
+}
 
 if ( ! function_exists( '__' ) ) {
 	function __( $text ) {

@@ -207,7 +207,20 @@ class Purrfect_Match_REST {
 		if ( ! isset( $cat[ $key ] ) || ! is_scalar( $cat[ $key ] ) ) {
 			return '';
 		}
-		$value = wp_check_invalid_utf8( (string) $cat[ $key ] );
+		return self::clean_text( $cat[ $key ], $max, $multiline );
+	}
+
+	/**
+	 * Clean a scalar to plain text (see plain_text()). Also used for
+	 * Application answers, which are likewise escaped wherever shown.
+	 *
+	 * @param mixed $value     Raw value.
+	 * @param int   $max       Maximum length in characters.
+	 * @param bool  $multiline Keep line breaks.
+	 * @return string
+	 */
+	public static function clean_text( $value, $max, $multiline = false ) {
+		$value = wp_check_invalid_utf8( (string) $value );
 		$value = str_replace( array( "\r\n", "\r" ), "\n", $value );
 		$value = (string) preg_replace( '/[\x00-\x09\x0B-\x1F\x7F]/', ' ', $value );
 		$value = (string) preg_replace( $multiline ? '/[^\S\n]+/u' : '/\s+/u', ' ', $value );

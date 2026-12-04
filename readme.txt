@@ -137,6 +137,16 @@ and it includes no plugin analytics. When listing data or photos load directly
 in a visitor's browser, Petfinder and its photo CDN receive ordinary connection
 metadata such as the visitor's IP address, user agent, and request headers.
 
+Applications are off by default. With them on, a visitor's selected pets (the
+Shortlist) are kept in their own browser and hold only public pet details
+(name, photo link, breed, age), never anything about the visitor. In Built-in
+mode, a submitted application is stored on your site as a private Application.
+It holds the visitor's answers (name, email, phone, city, home and household
+details) and the pets they chose. It is never sent to Petfinder or any other
+service. To limit spam, the plugin briefly counts submissions per connection,
+using a one-way hash of the IP address (never the address itself). Mention
+these Applications in your site's privacy policy.
+
 == External services ==
 
 To show your adoptable pets, this plugin loads listing data and photos **in the
