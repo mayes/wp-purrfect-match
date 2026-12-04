@@ -143,10 +143,12 @@ Shortlist) are kept in their own browser and hold only public pet details
 mode, a submitted application is stored on your site as a private Application.
 It holds the visitor's answers (name, email, phone, city, home, household and
 daily-routine details, and optionally their vet clinic) and the pets they
-chose. It is never sent to Petfinder or any other service. To limit spam, the
-plugin briefly counts submissions per connection, using a one-way hash of the
-IP address (never the address itself). Mention these Applications in your
-site's privacy policy.
+chose. It is never sent to Petfinder or any other service. Staff are emailed
+the applicant's name and chosen pets with a link to review it (the answers stay
+on your site), and the applicant gets a confirmation email listing the pets. To
+limit spam, the plugin briefly counts submissions per connection, using a
+one-way hash of the IP address (never the address itself). Mention these
+Applications in your site's privacy policy.
 
 == External services ==
 

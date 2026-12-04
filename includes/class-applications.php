@@ -286,6 +286,16 @@ class Purrfect_Match_Applications {
 
 		$this->count_attempt( $limit_key, $attempts );
 
+		// Stored: now email staff and the applicant. A failed email is
+		// recorded on the Application, never lost with it.
+		try {
+			Purrfect_Match_Application_Emails::send_new( $id, $type, $pets, $answers );
+		} catch ( Throwable $e ) {
+			// The Application is stored; a mail problem must not make the
+			// visitor think it failed (and send it twice).
+			unset( $e );
+		}
+
 		$names = array();
 		foreach ( $pets as $pet ) {
 			$names[] = $pet['name'];

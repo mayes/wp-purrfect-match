@@ -20,6 +20,8 @@
  *   $GLOBALS['pm_wp']['user']            current user: array( 'id' => int, 'name' => string )
  *   $GLOBALS['pm_wp']['roles'][ role ]   capabilities added to a role (get_role()->add_cap)
  *   $GLOBALS['pm_wp']['actions']         actions fired: list of array( hook, args )
+ *   $GLOBALS['pm_wp']['mail']            emails sent: list of array( to, subject, message, headers )
+ *   $GLOBALS['pm_wp']['mail_fails']      list of recipients wp_mail fails for ('*': every one; 'throw': it throws)
  * Nonces: wp_nonce_field( $action ) prints "nonce:<action>", the only value
  * wp_verify_nonce( $value, $action ) accepts for that action.
  *
@@ -55,6 +57,8 @@ $GLOBALS['pm_wp'] = array(
 	'user'         => array( 'id' => 0, 'name' => '' ),
 	'roles'        => array( 'administrator' => array() ),
 	'actions'      => array(),
+	'mail'         => array(),
+	'mail_fails'   => array(),
 );
 
 if ( ! class_exists( 'WP_REST_Response' ) ) {
@@ -187,6 +191,36 @@ if ( ! function_exists( 'update_option' ) ) {
 	function update_option( $name, $value ) {
 		$GLOBALS['pm_wp']['options'][ $name ] = $value;
 		return true;
+	}
+}
+if ( ! function_exists( 'wp_mail' ) ) {
+	function wp_mail( $to, $subject, $message, $headers = array() ) {
+		$GLOBALS['pm_wp']['mail'][] = array(
+			'to'      => $to,
+			'subject' => $subject,
+			'message' => $message,
+			'headers' => $headers,
+		);
+		$fails = $GLOBALS['pm_wp']['mail_fails'];
+		if ( in_array( 'throw', $fails, true ) ) {
+			throw new RuntimeException( 'mailer down' );
+		}
+		return ! ( in_array( '*', $fails, true ) || array_intersect( (array) $to, $fails ) );
+	}
+}
+if ( ! function_exists( 'wp_specialchars_decode' ) ) {
+	function wp_specialchars_decode( $text ) {
+		return htmlspecialchars_decode( (string) $text, ENT_QUOTES );
+	}
+}
+if ( ! function_exists( 'get_bloginfo' ) ) {
+	function get_bloginfo( $show = '' ) {
+		return 'name' === $show ? 'Example Rescue' : '';
+	}
+}
+if ( ! function_exists( 'sanitize_email' ) ) {
+	function sanitize_email( $email ) {
+		return preg_replace( '/[^a-z0-9+_.@-]/i', '', (string) $email );
 	}
 }
 if ( ! function_exists( 'do_action' ) ) {

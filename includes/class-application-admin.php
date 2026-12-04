@@ -387,6 +387,20 @@ class Purrfect_Match_Application_Admin {
 		echo '<p><label for="pm-status"><strong>' . esc_html__( 'Status', 'purrfect-match' ) . '</strong></label><br>';
 		echo '<select name="pm_status" id="pm-status">' . self::status_options( $current ) . '</select></p>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- options escaped in status_options().
 
+		$emails = get_post_meta( $post->ID, Purrfect_Match_Application_Emails::META_RESULT, true );
+		$staff_failed     = is_array( $emails ) && false === $emails['staff'];
+		$applicant_failed = is_array( $emails ) && false === $emails['applicant']; // null: not attempted.
+		if ( $staff_failed || $applicant_failed ) {
+			echo '<div class="notice notice-warning inline"><p>';
+			if ( $staff_failed ) {
+				echo esc_html__( 'Staff email failed: this application was saved, but nobody was notified.', 'purrfect-match' ) . '<br>';
+			}
+			if ( $applicant_failed ) {
+				echo esc_html__( 'Confirmation email to the applicant failed: they may not know it arrived.', 'purrfect-match' );
+			}
+			echo '</p></div>';
+		}
+
 		$notes = self::meta_list( $post->ID, Purrfect_Match_Applications::META_NOTES );
 		if ( $notes ) {
 			$format = trim( get_option( 'date_format', 'Y-m-d' ) . ' ' . get_option( 'time_format', 'H:i' ) );

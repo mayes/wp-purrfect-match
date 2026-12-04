@@ -50,6 +50,15 @@ pm_apps_same( 0, $off['applications'], 'the Applications module must be off unle
 pm_apps_same( 'link', $off['adoption_form_mode'], 'the Adoption form mode must default to Link (today\'s behaviour)' );
 pm_apps_same( 3, $off['shortlist_cap'], 'the most Pets per Application must default to 3' );
 pm_apps_same( 'Applications are paused right now. Please check back soon.', $off['applications_paused_message'], 'an empty paused message must save the default' );
+pm_apps_same( '', $off['adoption_recipients'], 'no Adoption recipients are set by default' );
+foreach ( array(
+	' adopt@rescue.example.org , Team@Rescue.example.org;nope, adopt@rescue.example.org ' => 'adopt@rescue.example.org, Team@Rescue.example.org',
+	"a@x.test\r\nBcc: evil@x.test"                                                      => '',
+	'not-an-email'                                                                       => '',
+	'1@x.test,2@x.test,3@x.test,4@x.test,5@x.test,6@x.test'                              => '1@x.test, 2@x.test, 3@x.test, 4@x.test, 5@x.test',
+) as $submitted => $expected ) {
+	pm_apps_same( $expected, $settings->sanitize( array( 'adoption_recipients' => $submitted ) )['adoption_recipients'], 'recipients "' . addcslashes( $submitted, "\r\n" ) . '" must save as "' . $expected . '"' );
+}
 
 $saved = $settings->sanitize(
 	array(
@@ -377,6 +386,83 @@ pm_apps_same( array(), $GLOBALS['pm_wp']['posts'], 'and must leave no empty Appl
 pm_apps_reset_store();
 $response = pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'token' => 'abc' ) ) );
 pm_apps_true( false === stripos( $response->message, 'reload' ), 'the expired-form message must not tell the visitor to reload' );
+
+/* ---- Emails (ticket 06) ------------------------------------------------- */
+
+$GLOBALS['pm_wp']['options']['admin_email'] = 'admin@site.example.test';
+$mail_settings = $base + array( 'applications' => '1', 'adoption_form_mode' => 'builtin', 'shortlist_cap' => '2' );
+
+// No recipients set: staff email goes to the site admin.
+pm_wp_save_settings( $mail_settings );
+pm_apps_reset_store();
+$GLOBALS['pm_wp']['mail'] = array();
+$response = pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'answers' => pm_apps_answers( array( 'first_name' => 'Sam', 'why' => 'Private reason 123' ) ) ) ) );
+pm_apps_same( 200, pm_apps_status( $response ), 'a submission still succeeds' );
+pm_apps_same( 2, count( $GLOBALS['pm_wp']['mail'] ), 'one staff email and one confirmation' );
+list( $staff_mail, $applicant_mail ) = $GLOBALS['pm_wp']['mail'];
+$mail_id = max( array_keys( $GLOBALS['pm_wp']['posts'] ) );
+pm_apps_same( array( 'admin@site.example.test' ), (array) $staff_mail['to'], 'with no recipients set, staff email goes to the site admin' );
+pm_apps_same( 'New adoption application: Sam Rivera (Mochi, Juniper)', $staff_mail['subject'], 'the staff subject names the applicant and Pets' );
+pm_apps_true( false !== strpos( $staff_mail['message'], 'post.php?post=' . $mail_id . '&action=edit' ), 'the staff email links to the Application' );
+pm_apps_true( false === strpos( $staff_mail['message'], 'Private reason 123' ) && false === strpos( $staff_mail['message'], '555-0100' ), 'the staff email holds no answers beyond the name: they stay on the site' );
+pm_apps_true( in_array( 'Reply-To: sam@example.test', $staff_mail['headers'], true ), 'staff can reply straight to the applicant (address only: names can hold commas)' );
+pm_apps_same( 'sam@example.test', $applicant_mail['to'], 'the confirmation goes to the applicant' );
+pm_apps_same( 'We received your application', $applicant_mail['subject'], 'the confirmation subject' );
+pm_apps_true( false !== strpos( $applicant_mail['message'], 'Mochi' ) && false !== strpos( $applicant_mail['message'], 'Juniper' ) && false !== strpos( $applicant_mail['message'], 'Example Rescue' ), 'the confirmation lists the Pets and names the rescue' );
+pm_apps_true( false === strpos( $applicant_mail['message'], 'Private reason 123' ), 'the confirmation doesn\'t repeat the answers' );
+pm_apps_true( in_array( 'Reply-To: admin@site.example.test', $applicant_mail['headers'], true ), 'the applicant\'s replies reach staff' );
+pm_apps_same( array( 'staff' => true, 'applicant' => true ), get_post_meta( $mail_id, '_pm_emails', true ), 'the Application records that both emails went' );
+
+// Recipients set; a name trying header injection stays on one line.
+pm_wp_save_settings( $mail_settings + array( 'adoption_recipients' => 'adopt@rescue.example.org, team@rescue.example.org' ) );
+pm_apps_reset_store();
+$GLOBALS['pm_wp']['mail'] = array();
+pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'answers' => pm_apps_answers( array( 'first_name' => "Sam\r\nBcc: evil@x.test" ) ) ) ) );
+list( $staff_mail, $applicant_mail ) = $GLOBALS['pm_wp']['mail'];
+pm_apps_same( array( 'adopt@rescue.example.org', 'team@rescue.example.org' ), (array) $staff_mail['to'], 'staff email goes to the recipients set for Adoption' );
+pm_apps_true( false === strpbrk( $staff_mail['subject'] . implode( '', $staff_mail['headers'] ), "\r\n" ), 'no line breaks reach the subject or headers' );
+pm_apps_true( in_array( 'Reply-To: adopt@rescue.example.org', $applicant_mail['headers'], true ), 'applicant replies go to the first recipient' );
+
+// Defence in depth: send_new itself keeps headers to one line and skips a bad address.
+$GLOBALS['pm_wp']['mail'] = array();
+Purrfect_Match_Application_Emails::send_new( 999, 'adoption', array( array( 'id' => '1', 'name' => "Mo\nBcc: x@y.test" ) ), array( 'first_name' => "Sam\r\nBcc: evil@x.test", 'last_name' => 'R', 'email' => "not-an-email" ) );
+pm_apps_same( 1, count( $GLOBALS['pm_wp']['mail'] ), 'no confirmation is sent to an invalid address' );
+pm_apps_true( false === strpbrk( $GLOBALS['pm_wp']['mail'][0]['subject'] . implode( '', $GLOBALS['pm_wp']['mail'][0]['headers'] ), "\r\n" ), 'raw names never put a line break in the subject or headers' );
+pm_apps_true( 1 === count( $GLOBALS['pm_wp']['mail'][0]['headers'] ), 'no Reply-To without a valid applicant address' );
+
+// The confirmation can't carry a stranger's words: no links, no addresses, short names.
+$GLOBALS['pm_wp']['mail'] = array();
+Purrfect_Match_Application_Emails::send_new( 998, 'adoption', array( array( 'id' => '1', 'name' => 'Cheap pills at https://evil.test/buy now!!' ), array( 'id' => '2', 'name' => "Mr. O'Malley-Jones" ) ), array( 'first_name' => 'Win $$$ at evil.test', 'last_name' => 'R', 'email' => 'victim@example.test' ) );
+$confirmation = $GLOBALS['pm_wp']['mail'][1]['message'];
+pm_apps_true( false === strpos( $confirmation, 'evil.test' ) && false === strpos( $confirmation, '://' ) && false === strpos( $confirmation, '$' ), 'no link, address or symbol a visitor typed reaches the confirmation' );
+pm_apps_true( false !== strpos( $confirmation, "Mr O'Malley-Jones" ), 'ordinary pet names still read naturally' );
+$GLOBALS['pm_wp']['mail'] = array();
+Purrfect_Match_Application_Emails::send_new( 997, 'adoption', array( array( 'id' => '1', 'name' => str_repeat( 'Abcdefghij', 6 ) ) ), array( 'first_name' => 'Sam', 'last_name' => 'R', 'email' => 'victim@example.test' ) );
+pm_apps_true( false !== strpos( $GLOBALS['pm_wp']['mail'][1]['message'], 'adopt ' . str_repeat( 'Abcdefghij', 4 ) . '. ' ), 'names in the confirmation are cut to 40 characters' );
+pm_apps_same( null, get_post_meta( 999, '_pm_emails', true )['applicant'], 'no valid applicant address: the confirmation is recorded as not attempted' );
+$review = pm_apps_capture( array( new Purrfect_Match_Application_Admin(), 'render_review' ), (object) array( 'ID' => 999 ) );
+pm_apps_true( false === strpos( $review, 'Confirmation email to the applicant failed' ), 'a confirmation never attempted is not reported as failed' );
+
+// Email failures never lose the Application; staff see what failed.
+pm_wp_save_settings( $mail_settings );
+pm_apps_reset_store();
+$GLOBALS['pm_wp']['mail']       = array();
+$GLOBALS['pm_wp']['mail_fails'] = array( '*' );
+$response = pm_apps_call( $route, 'POST', pm_apps_submission() );
+$GLOBALS['pm_wp']['mail_fails'] = array();
+pm_apps_same( 200, pm_apps_status( $response ), 'a failed email must not fail the submission' );
+$mail_id = max( array_keys( $GLOBALS['pm_wp']['posts'] ) );
+pm_apps_same( array( 'staff' => false, 'applicant' => false ), get_post_meta( $mail_id, '_pm_emails', true ), 'failed emails are recorded on the Application' );
+$review = pm_apps_capture( array( new Purrfect_Match_Application_Admin(), 'render_review' ), (object) array( 'ID' => $mail_id ) );
+pm_apps_true( false !== strpos( $review, 'Staff email failed' ) && false !== strpos( $review, 'Confirmation email to the applicant failed' ), 'the review box says which email failed' );
+
+// A mailer that throws: the Application is kept and the visitor told it went through.
+pm_apps_reset_store();
+$GLOBALS['pm_wp']['mail_fails'] = array( 'throw' );
+$response = pm_apps_call( $route, 'POST', pm_apps_submission() );
+$GLOBALS['pm_wp']['mail_fails'] = array();
+pm_apps_same( 200, pm_apps_status( $response ), 'a mailer exception must not fail the submission' );
+pm_apps_same( 1, count( $GLOBALS['pm_wp']['posts'] ), 'and the Application is kept' );
 
 /* ---- Staff review (ticket 05) -------------------------------------------- */
 

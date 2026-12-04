@@ -83,6 +83,7 @@ class Purrfect_Match_Settings {
 			'adoption_form_mode'          => self::FORM_MODE_LINK,
 			'shortlist_cap'               => 3,
 			'applications_paused_message' => __( 'Applications are paused right now. Please check back soon.', 'purrfect-match' ),
+			'adoption_recipients'         => '',
 
 			// Endpoints (advanced — rarely changed).
 			'api_base'      => 'https://psl.petfinder.com/graphql',
@@ -131,6 +132,30 @@ class Purrfect_Match_Settings {
 			return null;
 		}
 		return in_array( $options['adoption_form_mode'], self::form_modes(), true ) ? $options['adoption_form_mode'] : self::defaults()['adoption_form_mode'];
+	}
+
+	/**
+	 * Valid, distinct email addresses from a comma- or semicolon-separated
+	 * list, at most 5. A malformed entry is dropped whole.
+	 *
+	 * @param mixed $value Submitted list.
+	 * @return string[]
+	 */
+	public static function parse_recipients( $value ) {
+		$out  = array();
+		$seen = array();
+		foreach ( preg_split( '/[,;]/', is_scalar( $value ) ? (string) $value : '' ) as $entry ) {
+			$entry = trim( $entry );
+			if ( '' === $entry || preg_match( '/\s/', $entry ) || sanitize_email( $entry ) !== $entry || ! is_email( $entry ) ) {
+				continue;
+			}
+			$key = strtolower( $entry );
+			if ( ! isset( $seen[ $key ] ) && count( $out ) < 5 ) {
+				$seen[ $key ] = true;
+				$out[]        = $entry;
+			}
+		}
+		return $out;
 	}
 
 	/**
@@ -519,6 +544,7 @@ class Purrfect_Match_Settings {
 			'adoption_form_mode'          => array( __( 'Adoption form', 'purrfect-match' ), 'form_mode', __( 'Off pauses applications and shows your message. Link sends visitors to your Adoption form URL. Built-in opens a step-by-step application in the Widget and keeps each one as a private Application on this site.', 'purrfect-match' ) ),
 			'shortlist_cap'               => array( __( 'Pets per application', 'purrfect-match' ), 'number', __( 'The most pets one application can include.', 'purrfect-match' ) ),
 			'applications_paused_message' => array( __( 'Paused message', 'purrfect-match' ), 'text', __( 'Shown instead of Apply while the Adoption form is Off.', 'purrfect-match' ) ),
+			'adoption_recipients'         => array( __( 'Email new Adoption applications to', 'purrfect-match' ), 'text', __( 'Up to 5 addresses, separated by commas. Empty: the site admin email. Emails name the applicant and pets and link here; the answers stay on this site.', 'purrfect-match' ) ),
 		);
 
 		$this->add_fields( 'pm_section_applications', $applications_fields );
@@ -809,6 +835,7 @@ class Purrfect_Match_Settings {
 		$out['shortlist_cap']               = isset( $input['shortlist_cap'] ) ? max( 1, min( self::SHORTLIST_CAP_MAX, absint( $input['shortlist_cap'] ) ) ) : $defaults['shortlist_cap'];
 		$paused                             = isset( $input['applications_paused_message'] ) ? sanitize_text_field( $input['applications_paused_message'] ) : '';
 		$out['applications_paused_message'] = '' !== $paused ? $paused : $defaults['applications_paused_message'];
+		$out['adoption_recipients']         = implode( ', ', self::parse_recipients( isset( $input['adoption_recipients'] ) ? $input['adoption_recipients'] : '' ) );
 
 		// Cache lifetime (minutes).
 		$cache_minutes        = isset( $input['cache_minutes'] ) ? absint( $input['cache_minutes'] ) : $defaults['cache_minutes'];
