@@ -388,6 +388,26 @@ class Purrfect_Match {
 			'openSettings'       => __( 'Open settings', 'purrfect-match' ),
 			'visitorEmptyTitle'  => __( 'No pets to show right now', 'purrfect-match' ),
 			'visitorEmptyText'   => __( 'Please check back soon.', 'purrfect-match' ),
+			// Shortlist (Applications module).
+			'selectPet'          => _x( 'Select', 'checkbox on a pet card: add this pet to the Shortlist', 'purrfect-match' ),
+			/* translators: {max} is replaced with a number at runtime; keep the token unchanged. */
+			'shortlistHint'      => __( 'Select up to {max} pets to apply for together', 'purrfect-match' ),
+			/* translators: {names} is replaced with a comma-separated list of pet names at runtime; keep the token unchanged. */
+			'shortlistSelected'  => __( 'Selected: {names}', 'purrfect-match' ),
+			/* translators: {count} is replaced with the number of selected pets at runtime; keep the token unchanged. */
+			'shortlistApply'     => __( 'Apply ({count})', 'purrfect-match' ),
+			'shortlistClear'     => _x( 'Clear', 'button: unselect every pet in the Shortlist', 'purrfect-match' ),
+			'shortlistCleared'   => __( 'Selection cleared', 'purrfect-match' ),
+			/* translators: {name} is a pet's name, {count} and {max} are numbers; keep the tokens unchanged. */
+			'petSelected'        => __( '{name} selected ({count} of {max})', 'purrfect-match' ),
+			/* translators: {name} is a pet's name, {count} and {max} are numbers; keep the tokens unchanged. */
+			'petUnselected'      => __( '{name} unselected ({count} of {max})', 'purrfect-match' ),
+			/* translators: {max} is a number and {name} a pet's name; keep the tokens unchanged. */
+			'shortlistFull'      => __( 'You can select up to {max} pets. Unselect one to add {name}.', 'purrfect-match' ),
+			/* translators: {name} is one pet's name; keep the token unchanged. Never say why the pet is gone. */
+			'petUnavailable'     => __( '{name} is no longer available', 'purrfect-match' ),
+			/* translators: {names} is a comma-separated list of two or more pet names; keep the token unchanged. Never say why. */
+			'petsUnavailable'    => __( '{names} are no longer available', 'purrfect-match' ),
 		);
 	}
 

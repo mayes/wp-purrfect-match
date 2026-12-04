@@ -32,6 +32,11 @@ if ( ! function_exists( '__' ) ) {
 		return $text;
 	}
 }
+if ( ! function_exists( '_x' ) ) {
+	function _x( $text ) {
+		return $text;
+	}
+}
 if ( ! function_exists( 'esc_html__' ) ) {
 	function esc_html__( $text ) {
 		return esc_html( $text );

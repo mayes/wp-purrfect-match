@@ -4,6 +4,8 @@
  *
  * Use ?state=ready, loading, empty, error, or story to review key states.
  * Add ?teaser=1 for the four-card, four-column newest-first review fixture.
+ * Add ?shortlist=1 for the Shortlist strip with two Pets selected (Applications module on);
+ * ?paused=1 also turns the module on, with the Adoption form Off.
  */
 
 $allowed_states = array( 'ready', 'loading', 'empty', 'error', 'story' );
@@ -12,6 +14,7 @@ $same_site      = ! empty( $_GET['same_site'] );
 $paused         = ! empty( $_GET['paused'] ); // Applications module on, Adoption form Off.
 $hide_breed     = ! empty( $_GET['hide_breed'] );
 $teaser         = ! empty( $_GET['teaser'] );
+$shortlist      = $paused || ! empty( $_GET['shortlist'] ); // Applications module on.
 
 if ( ! in_array( $state, $allowed_states, true ) ) {
 	$state = 'ready';
@@ -96,6 +99,7 @@ function preview_state_panel( $icon, $title, $text, $actions = '' ) {
 
 			<div class="pm-body">
 				<?php if ( $paused ) : ?><p class="pm-paused" role="note">Applications are paused right now. Please check back soon.</p><?php endif; ?>
+				<?php if ( $shortlist ) : ?><div class="pm-shortlist" data-pm-shortlist><p class="pm-shortlist-names"><strong>Selected: <?php echo htmlspecialchars( $pets[0][0] . ', ' . $pets[1][0] ); ?></strong></p><div class="pm-shortlist-actions"><?php if ( ! $paused ) : ?><a class="pm-btn pm-btn-brand" href="#" target="_blank" rel="noopener noreferrer">Apply (2)<span class="pm-sr-only"> (opens in a new tab)</span></a><?php endif; ?><button type="button" class="pm-link-btn" data-pm-action="shortlist-clear">Clear</button></div></div><?php endif; ?>
 				<div class="pm-grid" role="list">
 					<?php if ( 'loading' === $state ) : ?>
 						<?php for ( $i = 0; $i < count( $pets ); $i++ ) : ?>
@@ -113,6 +117,7 @@ function preview_state_panel( $icon, $title, $text, $actions = '' ) {
 										<a class="pm-media-link" href="#" tabindex="-1" aria-hidden="true"><div class="pm-card-media"><img class="pm-card-img" src="<?php echo htmlspecialchars( $pet[5], ENT_QUOTES ); ?>" alt="Photo of <?php echo htmlspecialchars( $pet[0] ); ?>"><div class="pm-badge"><?php echo htmlspecialchars( $pet[2] . ' / ' . $pet[3] ); ?></div></div></a>
 										<div class="pm-card-body"><div class="pm-card-head"><div><h4 class="pm-name"><a class="pm-name-link" href="#"><?php echo htmlspecialchars( $pet[0] ); ?></a></h4><div class="pm-breed"><?php echo htmlspecialchars( $pet[1] ); ?></div><div class="pm-loc"><?php echo htmlspecialchars( $pet[4] ); ?></div></div><div class="pm-card-mark pm-paw" aria-hidden="true"><?php echo preview_icon( 'paw' ); ?></div></div>
 											<button class="pm-flip-btn" type="button"><?php echo preview_icon( 'book' ); ?><span>Read story</span></button>
+											<?php if ( $shortlist ) : ?><label class="pm-select-pet"><input type="checkbox" data-pm-select="preview-<?php echo (int) $index; ?>"<?php echo $index < 2 ? ' checked' : ''; ?>> <span>Select</span><span class="pm-sr-only"> <?php echo htmlspecialchars( $pet[0] ); ?></span></label><?php endif; ?>
 											<div class="pm-cta-row"><?php if ( ! $paused ) : ?><a class="pm-cta pm-cta-adopt" href="#"><?php echo preview_icon( 'mail' ); ?><span>Apply to adopt</span></a><?php endif; ?><a class="pm-cta-view" href="#">View profile</a></div>
 										</div>
 									</div>

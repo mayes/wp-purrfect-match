@@ -185,6 +185,7 @@ function widgetDom( config ) {
 	const count = element();
 	const status = element();
 	const more = element();
+	const shortlist = element();
 	const clear = element();
 	const shuffle = element();
 	const filters = [ 'breed', 'size', 'age' ].map( function ( key ) {
@@ -205,7 +206,8 @@ function widgetDom( config ) {
 			'[data-pm-chips]': chips,
 			'[data-pm-count]': count,
 			'[data-pm-status]': status,
-			'[data-pm-more]': more
+			'[data-pm-more]': more,
+			'[data-pm-shortlist]': config.applications ? shortlist : null
 		};
 		return matches[ selector ] || null;
 	};
@@ -241,6 +243,7 @@ function widgetDom( config ) {
 		document: document,
 		grid: grid,
 		more: more,
+		shortlist: shortlist,
 		root: root,
 		status: status,
 		chips: chips
@@ -287,6 +290,9 @@ async function runWidget( options ) {
 		seo: !! options.seo,
 		strings: options.strings || {}
 	};
+	if ( options.applications ) {
+		config.applications = options.applications;
+	}
 	if ( Object.prototype.hasOwnProperty.call( options, 'sort' ) ) {
 		config.sort = options.sort;
 	}
@@ -366,6 +372,7 @@ async function runWidget( options ) {
 		grid: dom.grid,
 		initial: initial,
 		more: dom.more,
+		shortlist: dom.shortlist,
 		root: dom.root,
 		status: dom.status,
 		chips: dom.chips,
@@ -934,6 +941,143 @@ async function testStaleVisitorCachePruned() {
 	assert.match( result.grid.innerHTML, /Prune 01/ );
 }
 
+/* ---- Shortlist (Applications ticket 02) ---------------------------------- */
+
+const SHORTLIST_KEY = 'pmshortlist:v1';
+const APPS = { adoptionFormMode: 'link', shortlistCap: 2, pausedMessage: 'Paused until March.' };
+
+function selectBox( id, checked ) {
+	const box = element();
+	box.checked = checked;
+	box.setAttribute( 'data-pm-select', id );
+	box.closest = function ( selector ) { return selector === '[data-pm-select]' ? box : null; };
+	return box;
+}
+
+function shortlistIn( storage ) {
+	const raw = storage.getItem( SHORTLIST_KEY );
+	return raw ? JSON.parse( raw ).pets : [];
+}
+
+async function testShortlistOffByDefault() {
+	const result = await runWidget( { respond: function () { return searchResponse( animals( 'Plain', 2 ) ); } } );
+	assert.doesNotMatch( result.grid.innerHTML, /data-pm-select/, 'without the Applications module, Cards must not offer Select' );
+	assert.equal( result.storage.getItem( SHORTLIST_KEY ), null, 'without the Applications module, nothing may be stored' );
+}
+
+async function testShortlistSelectCapAndStrip() {
+	const result = await runWidget( {
+		applications: APPS,
+		adoptionFormUrl: 'https://rescue.example.org/apply/',
+		respond: function () { return searchResponse( animals( 'Pick', 3 ) ); }
+	} );
+	assert.match( result.grid.innerHTML, /<input type="checkbox" data-pm-select="pick-01"[^>]*>[\s\S]*?Select[\s\S]*?Pick 01/, 'each Card must offer Select with the Pet\'s name' );
+	assert.match( result.shortlist.innerHTML, /Select up to 2 pets to apply for together/, 'an empty strip must say how many Pets one Application takes' );
+
+	result.root.dispatch( 'change', { target: selectBox( 'pick-01', true ) } );
+	result.root.dispatch( 'change', { target: selectBox( 'pick-02', true ) } );
+	assert.deepEqual( shortlistIn( result.storage ).map( function ( p ) { return p.id; } ), [ 'pick-01', 'pick-02' ] );
+	assert.match( result.shortlist.innerHTML, /Selected: Pick 01, Pick 02/, 'the strip must name the selected Pets' );
+	assert.match( result.shortlist.innerHTML, /href="https:\/\/rescue\.example\.org\/apply\/"[^>]*>Apply \(2\)</, 'the strip must offer Apply with the count' );
+	assert.match( result.shortlist.innerHTML, /<a [^>]*target="_blank" rel="noopener noreferrer"[^>]*>Apply \(2\)<span class="pm-sr-only"> \(opens in a new tab\)<\/span><\/a>/, 'Apply must open like the Card\'s Apply to adopt, and say so' );
+	assert.match( result.status.textContent, /Pick 02 selected \(2 of 2\)/, 'selecting must be announced with the count' );
+
+	const stored = shortlistIn( result.storage )[ 0 ];
+	assert.deepEqual( Object.keys( stored ).sort(), [ 'age', 'breed', 'id', 'name', 'org', 'photo', 't' ], 'a snapshot must hold only public Pet fields and its time' );
+
+	result.root.dispatch( 'change', { target: selectBox( 'pick-03', true ) } );
+	assert.equal( shortlistIn( result.storage ).length, 2, 'the cap must hold' );
+	assert.match( result.status.textContent, /You can select up to 2 pets\. Unselect one to add Pick 03\./, 'a full Shortlist must explain itself' );
+	assert.match( result.shortlist.innerHTML, /<p class="pm-shortlist-notice">You can select up to 2 pets\. Unselect one to add Pick 03\.<\/p>/, 'a full Shortlist must explain itself on screen too' );
+
+	result.root.dispatch( 'change', { target: selectBox( 'pick-01', false ) } );
+	assert.deepEqual( shortlistIn( result.storage ).map( function ( p ) { return p.id; } ), [ 'pick-02' ] );
+	assert.match( result.status.textContent, /Pick 01 unselected \(1 of 2\)/ );
+	assert.doesNotMatch( result.shortlist.innerHTML, /pm-shortlist-notice/, 'a change the visitor made must clear the last notice' );
+
+	result.root.dispatch( 'click', { target: actionTarget( 'shortlist-clear' ) } );
+	assert.equal( shortlistIn( result.storage ).length, 0, 'Clear must empty the Shortlist' );
+}
+
+async function testShortlistPersistsPrunesAndExpires() {
+	const storage = new MemoryStorage();
+	const now = Date.now();
+	const day = 24 * 60 * 60 * 1000;
+	const org = organizationId;
+	storage.setItem( SHORTLIST_KEY, JSON.stringify( { v: 1, pets: [
+		{ id: 'keep-01', name: 'Keep 01', photo: '', breed: '', age: '', org: org, t: now - day },
+		{ id: 'gone-01', name: 'Gone 01', photo: '', breed: '', age: '', org: org, t: now - day },
+		{ id: 'old-01', name: 'Old 01', photo: '', breed: '', age: '', org: org, t: now - 31 * day },
+		{ id: 'elsewhere', name: 'Elsewhere', photo: '', breed: '', age: '', org: 'another-org', t: now - day }
+	] } ) );
+	const seeded = storage.getItem( SHORTLIST_KEY );
+	// A teaser (limit) shows only part of the Organization: it must not prune.
+	await runWidget( {
+		storage: storage,
+		applications: APPS,
+		limit: 4,
+		respond: function () { return searchResponse( [ animal( 'keep-01', 'Keep 01' ) ] ); }
+	} );
+	assert.deepEqual( shortlistIn( storage ).map( function ( p ) { return p.id; } ).sort(), [ 'elsewhere', 'gone-01', 'keep-01' ], 'a teaser must not drop Pets it simply isn\'t showing (only the expired entry goes)' );
+	storage.setItem( SHORTLIST_KEY, seeded );
+	const result = await runWidget( {
+		storage: storage,
+		applications: APPS,
+		limit: 0,
+		respond: function () { return searchResponse( [ animal( 'keep-01', 'Keep 01' ), animal( 'new-01', 'New 01' ) ] ); }
+	} );
+	assert.deepEqual( shortlistIn( storage ).map( function ( p ) { return p.id; } ).sort(), [ 'elsewhere', 'keep-01' ], 'missing Pets of this Organization and expired entries must be dropped; other Organizations\' kept' );
+	assert.match( result.status.textContent, /Gone 01 is no longer available/, 'a dropped Pet must get a neutral notice' );
+	assert.match( result.shortlist.innerHTML, /<p class="pm-shortlist-notice">Gone 01 is no longer available<\/p>/, 'the notice must show on screen too' );
+	assert.doesNotMatch( result.status.textContent, /found a home|adopted/i, 'the notice must never guess why a Pet is gone' );
+	assert.match( result.grid.innerHTML, /data-pm-select="keep-01" checked/, 'a stored selection must show as selected' );
+}
+
+async function testShortlistPausedStrip() {
+	const result = await runWidget( {
+		applications: { adoptionFormMode: 'off', shortlistCap: 3, pausedMessage: 'Paused until March.' },
+		respond: function () { return searchResponse( animals( 'Wait', 1 ) ); }
+	} );
+	result.root.dispatch( 'change', { target: selectBox( 'wait-01', true ) } );
+	assert.match( result.shortlist.innerHTML, /Selected: Wait 01/, 'a paused Adoption form still lets visitors keep a Shortlist' );
+	assert.doesNotMatch( result.shortlist.innerHTML, /Paused until March\./, 'the paused note above the grid says it once; the strip must not repeat it' );
+	assert.doesNotMatch( result.shortlist.innerHTML, />Apply/, 'a paused Adoption form must not offer Apply' );
+}
+
+function seedShortlist( storage, pets ) {
+	storage.setItem( SHORTLIST_KEY, JSON.stringify( { v: 1, pets: pets.map( function ( p ) {
+		return { id: p[ 0 ], name: p[ 1 ], photo: '', breed: '', age: '', org: organizationId, t: p[ 2 ] || Date.now() };
+	} ) } ) );
+}
+
+async function testShortlistPruneOnlyFromFreshListings() {
+	// Several Pets gone at once: one sentence a translator can pluralize.
+	let storage = new MemoryStorage();
+	seedShortlist( storage, [ [ 'a-01', 'Ann' ], [ 'b-01', 'Bo' ], [ 'k-01', 'Kit' ] ] );
+	let result = await runWidget( { storage: storage, applications: APPS, limit: 0, respond: function () { return searchResponse( [ animal( 'k-01', 'Kit' ) ] ); } } );
+	assert.match( result.shortlist.innerHTML, /Ann, Bo are no longer available/, 'several dropped Pets must use the plural notice' );
+
+	// The last adoptable Pet gone: an empty complete listing still prunes.
+	storage = new MemoryStorage();
+	seedShortlist( storage, [ [ 'a-01', 'Ann' ] ] );
+	result = await runWidget( { storage: storage, applications: APPS, limit: 0, respond: function () { return searchResponse( [] ); } } );
+	assert.equal( shortlistIn( storage ).length, 0, 'an empty complete listing must drop this Organization\'s Pets' );
+	assert.match( result.shortlist.innerHTML, /Ann is no longer available/, 'the empty listing must still explain the drop' );
+
+	// A cached listing may be older than the selection: it must not prune.
+	storage = new MemoryStorage();
+	await runWidget( { storage: storage, applications: APPS, limit: 0, respond: function () { return searchResponse( [ animal( 'k-01', 'Kit' ) ] ); } } );
+	seedShortlist( storage, [ [ 'k-01', 'Kit' ], [ 'n-01', 'Newer' ] ] );
+	result = await runWidget( { storage: storage, applications: APPS, limit: 0, respond: function () { throw new Error( 'a cached listing must not refetch' ); } } );
+	assert.deepEqual( shortlistIn( storage ).map( function ( p ) { return p.id; } ), [ 'k-01', 'n-01' ], 'a Pet missing only from a cached listing must be kept' );
+
+	// Expired entries never show, even when the listing fails to load.
+	storage = new MemoryStorage();
+	seedShortlist( storage, [ [ 'o-01', 'Old', Date.now() - 31 * 24 * 60 * 60 * 1000 ], [ 'f-01', 'Fresh' ] ] );
+	result = await runWidget( { storage: storage, applications: APPS, limit: 0, respond: function () { return graphQLError( 'Upstream failure.' ); } } );
+	assert.match( result.shortlist.innerHTML, /Selected: Fresh</, 'only unexpired Pets may show' );
+}
+
 async function main() {
 	assertEs5ProductionSyntax();
 	await testAllowListAndDefaultParity();
@@ -948,6 +1092,11 @@ async function main() {
 	await testDedupeAcrossPages();
 	await testPartialOrganizationNotCached();
 	await testStaleVisitorCachePruned();
+	await testShortlistOffByDefault();
+	await testShortlistSelectCapAndStrip();
+	await testShortlistPersistsPrunesAndExpires();
+	await testShortlistPausedStrip();
+	await testShortlistPruneOnlyFromFreshListings();
 	console.log( 'JAVASCRIPT SORT CONTRACT VERIFICATION PASSED' );
 }
 

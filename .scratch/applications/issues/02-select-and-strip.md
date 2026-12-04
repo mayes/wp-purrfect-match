@@ -4,8 +4,23 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Selections survive reloads and other Widgets on the site; nothing about the visitor is stored
-- [ ] Cap, pruning, expiry and announcements verified at the Widget seam
-- [ ] Module off: no Select controls, no storage written
+- [x] Selections survive reloads and other Widgets on the site; nothing about the visitor is stored
+- [x] Cap, pruning, expiry and announcements verified at the Widget seam
+- [x] Module off: no Select controls, no storage written
+
+## Comments
+
+- Test-first in `tools/verify-newest-sort.mjs` (five Shortlist tests) and `tools/verify-applications.php` (one strip per Widget, none with the module off). Mutation-checked: dropping the cap, the teaser guard, the "fresh listing" guard, the empty-listing prune, expiry on read, or the neutral wording each turns it red. Chromium check at 1280 and 390 px, Link and Off modes: no overflow, no errors, selections survive reload.
+- Review fixes:
+  - Cap and "no longer available" notices show in the strip as well as being announced.
+  - Pruning runs only on a listing just fetched live, including an empty one; cached listings never prune.
+  - Expired entries are hidden on read, even when the listing fails to load.
+  - Plural "{names} are no longer available" string; `_x()` context for Select and Clear.
+  - Apply opens like the Card's Apply to adopt (new tab, announced).
+  - The strip is hidden until it has content.
+  - Preview gained `?shortlist=1`.
+- Decision: in Off mode the strip doesn't repeat the paused message. The note directly above the grid (ticket 01) already says it, and saying it twice was noise. The strip keeps the selection and Clear, with no Apply.
+- Snapshots record the Widget's Organization set (Petfinder Cards don't carry their own), so only a Widget showing the same set prunes. That's conservative: it can keep a gone Pet a little longer, but never drops one wrongly. Pet-level Organizations come with the Pawlytics source.
+- Built-in mode's Apply (to `#apply`) arrives with ticket 04, which also makes that mode selectable.

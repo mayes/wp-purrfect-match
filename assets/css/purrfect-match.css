@@ -1128,3 +1128,41 @@
 	font-size: .95rem;
 	font-weight: 700;
 }
+
+/* Shortlist (Applications module): Select on Cards, strip above the grid. */
+.pm-wrap .pm-select-pet {
+	display: inline-flex;
+	align-items: center;
+	gap: .5rem;
+	min-height: 2.75rem;
+	margin-top: .45rem;
+	color: var(--pm-ink);
+	font-size: .85rem;
+	font-weight: 750;
+	cursor: pointer;
+}
+.pm-wrap .pm-select-pet input {
+	width: 1.25rem;
+	height: 1.25rem;
+	margin: 0;
+	accent-color: var(--pm-brand);
+}
+.pm-wrap .pm-shortlist {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: .6rem 1rem;
+	margin: 0 0 1rem;
+	padding: .7rem 1rem;
+	border-radius: .8rem;
+	background: var(--pm-ink);
+	color: var(--pm-surface);
+}
+.pm-wrap .pm-shortlist p { margin: 0; }
+.pm-wrap .pm-shortlist:empty { display: none; }
+.pm-wrap .pm-shortlist-notice { flex-basis: 100%; font-weight: 750; }
+.pm-wrap .pm-shortlist-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.pm-wrap .pm-shortlist .pm-link-btn,
+.pm-wrap .pm-shortlist .pm-link-btn:is(:hover, :focus, :active) { color: var(--pm-surface); }
+.pm-wrap .pm-shortlist :focus-visible { outline-color: var(--pm-surface) !important; }
