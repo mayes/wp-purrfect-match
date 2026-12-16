@@ -106,6 +106,18 @@ _Avoid_: Stage, state
 A **Pet** named on an Approved **Application**, shown with a badge on its **Card**. Visitors can still select it unless the site locks pending Pets.
 _Avoid_: Reserved, on hold, adopted
 
+**Sync**:
+The scheduled copy of a Pawlytics **Organization**'s allow-listed Pet fields into **Pet** posts. It is the only code that writes Pawlytics data, and it never touches fields staff edit.
+_Avoid_: Import, refresh (a **Refresher** fills the **Shared cache** for Petfinder)
+
+**Site number**:
+A figure printed on a page, such as cats adopted this year, computed from Pawlytics by the **Sync** and stored only as a number. Shows the editor's fallback text when unavailable.
+_Avoid_: Stat, counter
+
+**Needs a decision**:
+The staff list of **Pets** whose outcome the plugin can't classify; each is unpublished until staff decide.
+_Avoid_: Unknown, orphan
+
 **Fallback links**:
 The **Organization**'s Adopt-a-Pet and Petfinder pages, shown when live listings can't load or JavaScript is off.
 _Avoid_: Backup links, alternatives
