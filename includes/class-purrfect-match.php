@@ -57,6 +57,13 @@ class Purrfect_Match {
 	public $application_privacy;
 
 	/**
+	 * CSV export of Applications (module on only).
+	 *
+	 * @var Purrfect_Match_Application_Export
+	 */
+	public $application_export;
+
+	/**
 	 * Whether assets have been enqueued for this request.
 	 *
 	 * @var bool
@@ -111,6 +118,9 @@ class Purrfect_Match {
 
 		$this->application_privacy = new Purrfect_Match_Application_Privacy();
 		$this->application_privacy->hooks();
+
+		$this->application_export = new Purrfect_Match_Application_Export();
+		$this->application_export->hooks();
 
 		add_action( 'wp_enqueue_scripts', array( $this, 'register_assets' ) );
 		add_action( 'wp_footer', array( $this, 'print_late_styles' ), 1 );

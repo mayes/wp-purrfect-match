@@ -32,6 +32,7 @@ require_once PURRFECT_MATCH_PATH . 'includes/class-applications.php';
 require_once PURRFECT_MATCH_PATH . 'includes/class-application-admin.php';
 require_once PURRFECT_MATCH_PATH . 'includes/class-application-emails.php';
 require_once PURRFECT_MATCH_PATH . 'includes/class-application-privacy.php';
+require_once PURRFECT_MATCH_PATH . 'includes/class-application-export.php';
 require_once PURRFECT_MATCH_PATH . 'includes/class-purrfect-match.php';
 
 /**

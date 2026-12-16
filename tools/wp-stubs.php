@@ -20,6 +20,7 @@
  *   $GLOBALS['pm_wp']['user']            current user: array( 'id' => int, 'name' => string )
  *   $GLOBALS['pm_wp']['roles'][ role ]   capabilities added to a role (get_role()->add_cap)
  *   $GLOBALS['pm_wp']['actions']         actions fired: list of array( hook, args )
+ *   $GLOBALS['pm_wp']['meta_primed']     update_meta_cache calls: list of array( type, ids )
  *   $GLOBALS['pm_wp']['hooks'][ hook ]   callbacks added (add_action/add_filter): array( callback, accepted_args );
  *                                        do_action runs them, as WordPress does
  *   $GLOBALS['pm_wp']['mail']            emails sent: list of array( to, subject, message, headers )
@@ -175,6 +176,25 @@ if ( ! function_exists( 'remove_meta_box' ) ) {
 	function remove_meta_box( $id ) {
 		$GLOBALS['pm_wp']['meta_boxes'][ 'removed:' . $id ] = true;
 	}
+}
+if ( ! function_exists( 'update_meta_cache' ) ) {
+	function update_meta_cache( $type, $ids ) {
+		$GLOBALS['pm_wp']['meta_primed'][] = array( $type, $ids );
+		return true;
+	}
+}
+if ( ! function_exists( 'wp_nonce_url' ) ) {
+	function wp_nonce_url( $url, $action ) {
+		return $url . ( false === strpos( $url, '?' ) ? '?' : '&' ) . '_wpnonce=' . rawurlencode( 'nonce:' . $action );
+	}
+}
+if ( ! function_exists( 'wp_die' ) ) {
+	function wp_die( $message = '', $title = '', $args = array() ) {
+		throw new RuntimeException( (string) $message );
+	}
+}
+if ( ! function_exists( 'nocache_headers' ) ) {
+	function nocache_headers() {}
 }
 if ( ! function_exists( 'wp_nonce_field' ) ) {
 	function wp_nonce_field( $action, $name ) {

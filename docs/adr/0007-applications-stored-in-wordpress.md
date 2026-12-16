@@ -11,7 +11,7 @@ People apply through forms built into the plugin (an optional module, off by def
 
 ## Consequences
 
-- Only staff with a dedicated capability can read Applications. Closed Applications are deleted after a retention period (default 180 days). The plugin registers with WordPress's personal-data export and erase tools and suggests privacy-policy wording. Applicant data never enters logs or the **Shared cache**.
+- Only staff with a dedicated capability can read Applications. The same capability allows CSV export of one Application or a filtered list (staff notes excluded), with a nonce per request. Closed Applications are deleted after a retention period (default 180 days). The plugin registers with WordPress's personal-data export and erase tools and suggests privacy-policy wording. Applicant data never enters logs or the **Shared cache**.
 - Spam protection is the plugin's job: honeypot, minimum fill time, nonce, per-IP limit; a third-party CAPTCHA only if those prove insufficient.
   - *Amended 2026-12-04 (Applications ticket 04):* the "nonce" is a signed form token (time + keyed hash) fetched when the form opens, not a WordPress nonce in the page. A WordPress nonce for logged-out visitors is the same for everyone and goes stale in cached pages; the token also measures the minimum fill time. The per-address count uses a keyed hash of the address, never the address.
 - The readme's privacy statement ("no form or account data") must change before this ships.

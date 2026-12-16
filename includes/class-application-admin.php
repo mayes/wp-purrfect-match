@@ -90,7 +90,7 @@ class Purrfect_Match_Application_Admin {
 	 *
 	 * @return array
 	 */
-	protected static function types() {
+	public static function types() {
 		return array(
 			Purrfect_Match_Questions::TYPE_ADOPTION => __( 'Adoption', 'purrfect-match' ),
 		);
@@ -103,7 +103,7 @@ class Purrfect_Match_Application_Admin {
 	 * @param string $key    Key.
 	 * @return string
 	 */
-	protected static function label( array $labels, $key ) {
+	public static function label( array $labels, $key ) {
 		return isset( $labels[ $key ] ) ? $labels[ $key ] : $key;
 	}
 
@@ -140,7 +140,7 @@ class Purrfect_Match_Application_Admin {
 	 * @param string $key    Field.
 	 * @return string
 	 */
-	protected static function field( array $source, $key ) {
+	public static function field( array $source, $key ) {
 		return isset( $source[ $key ] ) && is_scalar( $source[ $key ] ) ? sanitize_text_field( wp_unslash( (string) $source[ $key ] ) ) : '';
 	}
 
@@ -222,21 +222,14 @@ class Purrfect_Match_Application_Admin {
 	}
 
 	/**
-	 * Filter the Applications list by status and by Pet.
+	 * Meta-query clauses for the status and Pet filters, shared by the list
+	 * and the CSV export. An unknown status or an empty Pet adds nothing.
 	 *
-	 * @param WP_Query  $query    The query.
-	 * @param bool|null $in_admin Whether this is wp-admin; null asks WordPress.
-	 * @return void
+	 * @param string $status Status key ('' for any).
+	 * @param string $pet    Pet id ('' for any).
+	 * @return array
 	 */
-	public function filter_list( $query, $in_admin = null ) {
-		$in_admin = null === $in_admin ? is_admin() : $in_admin;
-		if ( ! $in_admin || ! $query->is_main_query() || Purrfect_Match_Applications::POST_TYPE !== $query->get( 'post_type' ) ) {
-			return;
-		}
-		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only list filters.
-		$status = sanitize_key( self::field( $_GET, 'pm_status' ) );
-		$pet    = self::field( $_GET, 'pm_pet' );
-		// phpcs:enable
+	public static function filter_clauses( $status, $pet ) {
 		$meta = array();
 		if ( array_key_exists( $status, self::statuses() ) ) {
 			$meta[] = array(
@@ -250,6 +243,24 @@ class Purrfect_Match_Application_Admin {
 				'value' => $pet,
 			);
 		}
+		return $meta;
+	}
+
+	/**
+	 * Filter the Applications list by status and by Pet.
+	 *
+	 * @param WP_Query  $query    The query.
+	 * @param bool|null $in_admin Whether this is wp-admin; null asks WordPress.
+	 * @return void
+	 */
+	public function filter_list( $query, $in_admin = null ) {
+		$in_admin = null === $in_admin ? is_admin() : $in_admin;
+		if ( ! $in_admin || ! $query->is_main_query() || Purrfect_Match_Applications::POST_TYPE !== $query->get( 'post_type' ) ) {
+			return;
+		}
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only list filters.
+		$meta = self::filter_clauses( sanitize_key( self::field( $_GET, 'pm_status' ) ), self::field( $_GET, 'pm_pet' ) );
+		// phpcs:enable
 		if ( $meta ) {
 			$existing = $query->get( 'meta_query' );
 			$query->set( 'meta_query', is_array( $existing ) ? array_merge( $existing, $meta ) : $meta );
@@ -417,7 +428,8 @@ class Purrfect_Match_Application_Admin {
 		echo '<p><label for="pm-note"><strong>' . esc_html__( 'Add a private note', 'purrfect-match' ) . '</strong></label>';
 		echo '<textarea name="pm_note" id="pm-note" rows="4" class="widefat"></textarea>';
 		echo '<span class="description">' . esc_html__( 'Only staff who review applications see notes.', 'purrfect-match' ) . '</span></p>';
-		echo '<p><button type="submit" class="button button-primary">' . esc_html__( 'Save review', 'purrfect-match' ) . '</button></p>';
+		echo '<p><button type="submit" class="button button-primary">' . esc_html__( 'Save review', 'purrfect-match' ) . '</button> ';
+		echo '<a class="button" href="' . esc_url( Purrfect_Match_Application_Export::single_url( $post->ID ) ) . '">' . esc_html__( 'Export as CSV', 'purrfect-match' ) . '</a></p>';
 	}
 
 	/**

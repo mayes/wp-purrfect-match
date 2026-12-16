@@ -901,4 +901,155 @@ $actions = $admin->row_actions( array( 'edit' => 'Edit', 'inline hide-if-no-js' 
 pm_apps_same( array( 'edit', 'trash' ), array_keys( $actions ), 'Quick Edit must be removed from Applications' );
 pm_apps_same( array( 'trash' ), array_keys( $admin->bulk_actions( array( 'edit' => 'Edit', 'trash' => 'Move to Trash' ) ) ), 'bulk Edit must be removed from Applications' );
 
+/* ---- Export (ticket 08) -------------------------------------------------- */
+
+pm_wp_save_settings( $mail_settings );
+$GLOBALS['pm_wp']['routes'] = array();
+( new Purrfect_Match_Applications() )->register_routes();
+$export = new Purrfect_Match_Application_Export();
+
+// The formula guard: a cell that starts like a formula is made text.
+foreach ( array( '=', '+', '-', '@', "\t", "\r" ) as $trigger ) {
+	pm_apps_same( "'" . $trigger . 'SUM(1)', Purrfect_Match_Application_Export::csv_cell( $trigger . 'SUM(1)' ), 'a cell starting with ' . json_encode( $trigger ) . ' must be made text' );
+}
+foreach ( array( "  =1+1", "\n+1", " \t@x" ) as $hidden ) {
+	pm_apps_same( "'" . $hidden, Purrfect_Match_Application_Export::csv_cell( $hidden ), 'a formula hidden behind leading space or line breaks (' . json_encode( $hidden ) . ') must be made text' );
+}
+foreach ( array( 'Sam', '', '1+1', 'a=b', ' x=1', "'quoted", ' ', "a\n=1" ) as $plain ) {
+	pm_apps_same( $plain, Purrfect_Match_Application_Export::csv_cell( $plain ), 'ordinary cell "' . $plain . '" must be unchanged' );
+}
+// Lines: every cell quoted, quotes doubled, new lines kept inside the cell, CRLF to end.
+pm_apps_same( "\"a\"\"b\",\"x,y\",\"l1\nl2\",\"'=1\"\r\n", Purrfect_Match_Application_Export::csv_line( array( 'a"b', 'x,y', "l1\nl2", '=1' ) ), 'a line quotes every cell, doubles quotes, keeps new lines in the cell, and ends with CRLF' );
+pm_apps_same( "\"C:\\\"\"x\"\r\n", Purrfect_Match_Application_Export::csv_line( array( 'C:\\"x' ) ), 'a backslash before a quote does not break the cell' );
+
+function pm_apps_submit_with( $status, array $pets, array $answers = array() ) {
+	global $route;
+	$GLOBALS['pm_wp']['transients'] = array();
+	pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'pets' => $pets, 'answers' => pm_apps_answers( $answers ) ) ) );
+	$id = max( array_keys( $GLOBALS['pm_wp']['posts'] ) );
+	$GLOBALS['pm_wp']['posts'][ $id ]['post_date_gmt'] = '2026-12-04 12:00:00';
+	update_post_meta( $id, '_pm_status', $status );
+	return $id;
+}
+
+pm_apps_reset_store();
+$GLOBALS['pm_wp']['meta'] = array();
+$exp_a = pm_apps_submit_with( 'approved', array( array( 'id' => '101', 'name' => 'Mochi' ), array( 'id' => '102', 'name' => 'Juniper' ) ), array( 'why' => '=HYPERLINK("http://evil.test","x")', 'phone' => '+1 555 0100' ) );
+$exp_b = pm_apps_submit_with( 'approved', array( array( 'id' => '103', 'name' => 'Biscuit' ) ), array( 'email' => 'b@example.test' ) );
+$exp_c = pm_apps_submit_with( 'declined', array( array( 'id' => '101', 'name' => 'Mochi' ) ), array( 'email' => 'c@example.test' ) );
+$exp_d = pm_apps_submit_with( 'new', array( array( 'id' => '104', 'name' => 'Pepper' ) ), array( 'email' => 'd@example.test' ) );
+$exp_t = pm_apps_submit_with( 'approved', array( array( 'id' => '105', 'name' => 'Olive' ) ), array( 'email' => 't@example.test' ) );
+$GLOBALS['pm_wp']['posts'][ $exp_t ]['post_status'] = 'trash';
+update_post_meta( $exp_b, '_pm_answers', array_merge( get_post_meta( $exp_b, '_pm_answers', true ), array( 'legacy_q' => 'old answer' ) ) );
+update_post_meta( $exp_a, '_pm_answers', array_merge( get_post_meta( $exp_a, '_pm_answers', true ), array( 'zz_old' => 'older still' ) ) );
+update_post_meta( $exp_a, '_pm_notes', array( array( 'text' => 'SECRET staff note', 'author' => 7, 'time' => time() ) ) );
+
+// Rows: type, status, date, Pets, then one column per answer in question order.
+$GLOBALS['pm_wp']['meta_primed'] = array();
+$rows   = $export->rows( array( $exp_a, $exp_b ) );
+pm_apps_same( array( array( 'post', array( $exp_a, $exp_b ) ) ), $GLOBALS['pm_wp']['meta_primed'], 'an export loads every Application\'s meta in one go' );
+$header = array_shift( $rows );
+pm_apps_same( array( 'Type', 'Status', 'Submitted (UTC)', 'Pets' ), array_slice( $header, 0, 4 ), 'columns start with type, status, date and Pets' );
+pm_apps_same( array_merge( array_column( array_values( Purrfect_Match_Questions::flat( 'adoption' ) ), 'label' ), array( 'legacy_q', 'zz_old' ) ), array_slice( $header, 4 ), 'then one column per answer in question order, then answers no longer in the question set, sorted by name' );
+$row_a = array_combine( $header, $rows[0] );
+$row_b = array_combine( $header, $rows[1] );
+foreach ( array(
+	'Type'                                         => 'Adoption',
+	'Status'                                       => 'Approved',
+	'Submitted (UTC)'                              => '2026-12-04 12:00:00',
+	'Pets'                                         => 'Mochi (ID 101), Juniper (ID 102)',
+	'First name'                                   => 'Sam',
+	'Email'                                        => 'sam@example.test',
+	'Phone'                                        => '+1 555 0100',
+	'Type of home'                                 => 'House',
+	'Do you own or rent?'                          => 'Rent',
+	'Is everyone at home on board with adopting?'  => 'Yes',
+	'Who lives with you?'                          => "Two adults.\nOne child, 9.",
+	'Other pets at home'                           => '',
+	'Where will the pet live?'                     => 'Indoors only',
+	'On a typical day, how long would the pet be alone?' => 'Under 4 hours',
+	'Why these pets?'                              => '=HYPERLINK("http://evil.test","x")',
+	'I confirm these answers are true.'            => 'Yes',
+	'legacy_q'                                     => '',
+	'zz_old'                                       => 'older still',
+) as $column => $expected ) {
+	pm_apps_same( $expected, $row_a[ $column ], 'first Application, column "' . $column . '"' );
+}
+pm_apps_same( array( 'Biscuit (ID 103)', 'b@example.test', 'old answer' ), array( $row_b['Pets'], $row_b['Email'], $row_b['legacy_q'] ), 'a second Application fills the same columns, and its extra answer gets its own column' );
+
+// The file: BOM, guarded cells, no staff notes.
+$csv = $export->csv( array( $exp_a ) );
+pm_apps_same( "\xEF\xBB\xBF", substr( $csv, 0, 3 ), 'the file starts with a UTF-8 byte order mark, so Excel shows accents' );
+pm_apps_true( false !== strpos( $csv, '"\'=HYPERLINK(""http://evil.test"",""x"")"' ), 'a formula in an answer is made text, quotes doubled' );
+pm_apps_true( false !== strpos( $csv, '"\'+1 555 0100"' ), 'a phone number starting with + is made text too' );
+pm_apps_true( false !== strpos( $csv, "\"Two adults.\nOne child, 9.\"" ), 'a multi-line answer stays in one cell' );
+pm_apps_true( false === strpos( $csv, 'SECRET staff note' ), 'internal staff notes are never exported' );
+pm_apps_same( "\r\n", substr( $csv, -2 ), 'rows end with CRLF' );
+
+// Which Applications: the list filters, trash only on the Trash view.
+pm_apps_same( array( $exp_a, $exp_b ), $export->ids_for( 'approved', '', false ), 'the status filter picks the Approved Applications' );
+pm_apps_same( array( $exp_a ), $export->ids_for( 'approved', '101', false ), 'status and Pet filters combine' );
+pm_apps_same( array( $exp_a, $exp_c ), $export->ids_for( '', '101', false ), 'the Pet filter picks every Application for that Pet' );
+pm_apps_same( array( $exp_a, $exp_b, $exp_c, $exp_d ), $export->ids_for( '', '', false ), 'with no filter, every Application except trashed ones' );
+pm_apps_same( array( $exp_a, $exp_b, $exp_c, $exp_d ), $export->ids_for( 'deleted', '', false ), 'an unknown status is ignored' );
+pm_apps_same( array( $exp_t ), $export->ids_for( '', '', true ), 'the Trash view exports only trashed Applications' );
+pm_apps_same( array( array( 'key' => '_pm_status', 'value' => 'approved' ), array( 'key' => '_pm_pet_id', 'value' => '101' ) ), Purrfect_Match_Application_Admin::filter_clauses( 'approved', '101' ), 'the list and the export build their filters from one helper' );
+
+// The request: capability, then nonce (for this Application or this list), then the Application.
+$nonce = function ( $action ) {
+	return 'nonce:' . $action;
+};
+$GLOBALS['pm_wp']['caps'] = array();
+$denied = $export->export_request( array( 'id' => (string) $exp_a, '_wpnonce' => $nonce( 'pm_export_' . $exp_a ) ) );
+pm_apps_true( $denied instanceof WP_Error && 403 === $denied->data['status'], 'without the review capability, nothing is exported' );
+$GLOBALS['pm_wp']['caps'] = array( $cap );
+foreach ( array( 'no nonce' => '', 'a stale nonce' => 'stale', 'another Application\'s nonce' => $nonce( 'pm_export_' . $exp_b ), 'the list nonce' => $nonce( 'pm_export_list' ) ) as $case => $bad ) {
+	$refused = $export->export_request( array( 'id' => (string) $exp_a, '_wpnonce' => $bad ) );
+	pm_apps_true( $refused instanceof WP_Error && 403 === $refused->data['status'], 'a single export with ' . $case . ' is refused' );
+}
+$refused = $export->export_request( array( 'pm_status' => 'approved', '_wpnonce' => $nonce( 'pm_export_' . $exp_a ) ) );
+pm_apps_true( $refused instanceof WP_Error && 403 === $refused->data['status'], 'a list export with an Application\'s nonce is refused' );
+$ok = $export->export_request( array( 'id' => (string) $exp_a, '_wpnonce' => $nonce( 'pm_export_' . $exp_a ) ) );
+pm_apps_same( array( 'filename' => 'application-' . $exp_a . '.csv', 'body' => $export->csv( array( $exp_a ) ) ), $ok, 'one Application exports as application-<id>.csv (never the applicant\'s name)' );
+$ok = $export->export_request( array( 'pm_status' => 'approved', 'pm_pet' => '101', '_wpnonce' => $nonce( 'pm_export_list' ) ) );
+pm_apps_same( array( 'filename' => 'applications-' . gmdate( 'Y-m-d' ) . '.csv', 'body' => $export->csv( array( $exp_a ) ) ), $ok, 'the filtered list exports as applications-<date>.csv' );
+$ok = $export->export_request( array( 'post_status' => 'trash', 'pm_trash' => '1', '_wpnonce' => $nonce( 'pm_export_list' ) ) );
+pm_apps_same( $export->csv( array( $exp_t ) ), $ok['body'], 'the Trash view\'s export holds the trashed Applications' );
+$GLOBALS['pm_wp']['posts'][900] = array( 'post_type' => 'page', 'post_status' => 'publish' );
+$missing = $export->export_request( array( 'id' => '900', '_wpnonce' => $nonce( 'pm_export_900' ) ) );
+pm_apps_true( $missing instanceof WP_Error && 404 === $missing->data['status'], 'a post that is not an Application can\'t be exported' );
+unset( $GLOBALS['pm_wp']['posts'][900] );
+$GLOBALS['pm_wp']['caps'] = array();
+
+// Only while the module is on.
+$GLOBALS['pm_wp']['hooks'] = array();
+pm_wp_save_settings( $base );
+( new Purrfect_Match_Application_Export() )->hooks();
+pm_apps_true( ! isset( $GLOBALS['pm_wp']['hooks']['admin_post_pm_export_applications'] ), 'with the module off, no export action is registered' );
+pm_wp_save_settings( $mail_settings );
+( new Purrfect_Match_Application_Export() )->hooks();
+pm_apps_true( isset( $GLOBALS['pm_wp']['hooks']['admin_post_pm_export_applications'] ), 'with the module on, the export action is registered' );
+$GLOBALS['pm_wp']['hooks'] = array();
+
+// Links: Export as CSV in the single view, Export these on the list.
+$single = pm_apps_capture( array( new Purrfect_Match_Application_Admin(), 'render_review' ), (object) array( 'ID' => $exp_a ) );
+pm_apps_true( 1 === preg_match( '/<a [^>]*href="([^"]+)"[^>]*>Export as CSV<\/a>/', $single, $m ), 'the single view offers Export as CSV' );
+parse_str( (string) parse_url( html_entity_decode( $m[1] ), PHP_URL_QUERY ), $q );
+pm_apps_same( array( 'action' => 'pm_export_applications', 'id' => (string) $exp_a, '_wpnonce' => 'nonce:pm_export_' . $exp_a ), $q, 'the link carries this Application and its own nonce' );
+$GLOBALS['pm_wp']['caps'] = array( $cap );
+$_GET = array( 'pm_status' => 'approved', 'pm_pet' => '101' );
+$list = pm_apps_capture( array( $export, 'render_list_link' ), Purrfect_Match_Applications::POST_TYPE );
+pm_apps_true( 1 === preg_match( '/<a [^>]*href="([^"]+)"[^>]*>Export these as CSV<\/a>/', $list, $m ), 'the list offers Export these as CSV' );
+parse_str( (string) parse_url( html_entity_decode( $m[1] ), PHP_URL_QUERY ), $q );
+pm_apps_same( array( 'action' => 'pm_export_applications', 'pm_status' => 'approved', 'pm_pet' => '101', '_wpnonce' => 'nonce:pm_export_list' ), $q, 'the list link carries the current filters and the list nonce' );
+$_GET = array( 'post_status' => 'trash', 'pm_status' => 'bogus' );
+$list = pm_apps_capture( array( $export, 'render_list_link' ), Purrfect_Match_Applications::POST_TYPE );
+preg_match( '/href="([^"]+)"/', $list, $m );
+parse_str( (string) parse_url( html_entity_decode( $m[1] ), PHP_URL_QUERY ), $q );
+pm_apps_same( array( 'action' => 'pm_export_applications', 'pm_trash' => '1', '_wpnonce' => 'nonce:pm_export_list' ), $q, 'on the Trash view the link says so, and an unknown status is dropped' );
+pm_apps_same( '', pm_apps_capture( array( $export, 'render_list_link' ), 'post' ), 'other lists get no export link' );
+$_GET = array();
+$GLOBALS['pm_wp']['caps'] = array();
+pm_apps_same( '', pm_apps_capture( array( $export, 'render_list_link' ), Purrfect_Match_Applications::POST_TYPE ), 'without the review capability the list shows no export link' );
+
 echo "APPLICATIONS VERIFICATION PASSED\n";

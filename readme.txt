@@ -153,7 +153,9 @@ one-way hash of the IP address (never the address itself). Approved, declined
 and withdrawn applications are deleted automatically after a set number of days
 (180 by default). Applications are included in WordPress's personal-data export
 and erase tools (by applicant email), and suggested privacy-policy wording is
-added to Settings → Privacy.
+added to Settings → Privacy. Staff with the review capability can download an
+application, or a filtered list, as a CSV file; treat downloaded files as
+personal data.
 
 == External services ==
 
