@@ -18,7 +18,7 @@ Visitors add up to three **Pets** to a **Shortlist** kept in their own browser, 
 2. As a visitor, I want a strip above the grid naming my selected cats with "Apply (2)", so that I always see what I've picked.
 3. As a visitor, I want my Shortlist to survive reloads and other pages of the site, so that I don't lose it while reading about the rescue.
 4. As a visitor, I want to be told clearly when my Shortlist is full and why, so that I know to remove a cat before adding another.
-5. As a visitor, I want a cat that was adopted meanwhile removed from my Shortlist with a notice, so that I don't apply for a cat that's gone.
+5. As a visitor, I want a cat that is no longer available removed from my Shortlist with a neutral notice (never "found a home", since it may have died in care), so that I don't apply for a cat that's gone.
 6. As a visitor, I want "Apply for these pets" to open a step-by-step application with my cats already listed, so that I never retype their names.
 7. As a visitor, I want to remove a cat from the application before submitting, so that I can change my mind.
 8. As a visitor, I want my answers kept if I go back a step, so that I don't retype them.
