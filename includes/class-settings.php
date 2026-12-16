@@ -87,6 +87,7 @@ class Purrfect_Match_Settings {
 			'application_retention_days'  => 180,
 			'adoption_wording'            => array(),
 			'pending_locked'              => 0,
+			'adoption_prefill_param'      => '',
 
 			// Endpoints (advanced — rarely changed).
 			'api_base'      => 'https://psl.petfinder.com/graphql',
@@ -570,7 +571,7 @@ class Purrfect_Match_Settings {
 			'per_page'     => array( __( 'Pets per page', 'purrfect-match' ), 'number', __( 'How many to show before “Load more” (set 0 to show all at once).', 'purrfect-match' ) ),
 			'columns'      => array( __( 'Columns (desktop)', 'purrfect-match' ), 'columns', '' ),
 			'hide_breed'   => array( __( 'Hide breed', 'purrfect-match' ), 'checkbox', __( 'Hide the breed name and the breed filter.', 'purrfect-match' ) ),
-			'adoption_form_url' => array( __( 'Adoption form URL', 'purrfect-match' ), 'url', __( 'Optional. Adds an “Apply to adopt” button to each pet, linking here with ?pet=Name&pet_id=… so your form can prefill which pet.', 'purrfect-match' ) ),
+			'adoption_form_url' => array( __( 'Adoption form URL', 'purrfect-match' ), 'url', __( 'Optional. Adds an “Apply to adopt” button to each pet, linking here with ?pet=Name&pet_id=… so your form can prefill which pet. With Applications on, set "Hosted form prefill field" to fill a named field too.', 'purrfect-match' ) ),
 		);
 
 		$this->add_fields( 'pm_section_listing', $listing_fields );
@@ -638,6 +639,7 @@ class Purrfect_Match_Settings {
 			'adoption_form_mode'          => array( __( 'Adoption form', 'purrfect-match' ), 'form_mode', __( 'Off pauses applications and shows your message. Link sends visitors to your Adoption form URL. Built-in opens a step-by-step application in the Widget and keeps each one as a private Application on this site.', 'purrfect-match' ) ),
 			'shortlist_cap'               => array( __( 'Pets per application', 'purrfect-match' ), 'number', __( 'The most pets one application can include.', 'purrfect-match' ) ),
 			'applications_paused_message' => array( __( 'Paused message', 'purrfect-match' ), 'text', __( 'Shown instead of Apply while the Adoption form is Off.', 'purrfect-match' ) ),
+			'adoption_prefill_param'      => array( __( 'Hosted form prefill field', 'purrfect-match' ), 'text', __( 'Link mode only. The query parameter your form uses to prefill a field, e.g. prefill_Pets for an Airtable field named Pets, or entry.1234567 for Google Forms. Apply then fills it with the selected pets, as "Name (ID 123), …". Leave empty to open the form unprefilled.', 'purrfect-match' ) ),
 			'pending_locked'              => array( __( 'Adoption pending', 'purrfect-match' ), 'checkbox', __( 'Pets with an approved application show "Adoption pending". Tick to also stop visitors selecting them; otherwise they can still apply (as a backup).', 'purrfect-match' ) ),
 			'adoption_wording'            => array( __( 'Adoption questions', 'purrfect-match' ), 'wording', __( 'Change how each question in the built-in Adoption form is worded. Leave a box empty to keep the default (shown in grey). Questions and choices themselves can\'t be added or removed.', 'purrfect-match' ) ),
 			'application_retention_days'  => array( __( 'Keep closed applications for (days)', 'purrfect-match' ), 'number', __( 'Approved, declined and withdrawn applications are deleted automatically this many days after they were closed (30 to 3650).', 'purrfect-match' ) ),
@@ -933,6 +935,8 @@ class Purrfect_Match_Settings {
 		// Applications module.
 		$out['applications']                = empty( $input['applications'] ) ? 0 : 1;
 		$out['pending_locked']              = empty( $input['pending_locked'] ) ? 0 : 1;
+		$prefill                            = isset( $input['adoption_prefill_param'] ) && is_scalar( $input['adoption_prefill_param'] ) ? sanitize_text_field( (string) $input['adoption_prefill_param'] ) : '';
+		$out['adoption_prefill_param']      = trim( mb_substr( $prefill, 0, 100 ) ); // Cut, then trim; encoded where used.
 		$mode                               = isset( $input['adoption_form_mode'] ) ? (string) $input['adoption_form_mode'] : '';
 		$out['adoption_form_mode']          = in_array( $mode, self::form_modes(), true ) ? $mode : $defaults['adoption_form_mode'];
 		$out['shortlist_cap']               = isset( $input['shortlist_cap'] ) ? max( 1, min( self::SHORTLIST_CAP_MAX, absint( $input['shortlist_cap'] ) ) ) : $defaults['shortlist_cap'];

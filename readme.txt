@@ -175,6 +175,13 @@ With **Applications** in Built-in mode, application emails to staff and the
 applicant are sent by your site's own mailer (WordPress's `wp_mail`, or
 whatever mail plugin you use). The plugin itself contacts no email service.
 
+With an **Adoption form URL** set, "Apply to adopt" opens your hosted form (for
+example Airtable or Google Forms) with the pet's name and ID in the link
+(`pet`, `pet_id`). With Applications in Link mode and a prefill field set, Apply
+also writes the selected pets' names and IDs into that field. These are public
+pet details, never anything about the visitor; your form provider receives
+them when the visitor opens the form.
+
 This plugin is **not affiliated with, endorsed by, or sponsored by Petfinder**.
 "Petfinder" is a trademark of its respective owner. Your use of Petfinder data is
 subject to Petfinder's terms and policies:

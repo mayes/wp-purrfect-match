@@ -1374,6 +1374,46 @@ async function testAdoptionPending() {
 	assert.doesNotMatch( result.grid.innerHTML, /pm-pending/, 'a malformed pending list marks nothing' );
 }
 
+/* ---- Hosted form prefill (Applications ticket 03) ----------------------- */
+
+function shortlistApplyHref( result ) {
+	const m = /<a class="pm-btn pm-btn-brand" href="([^"]*)"/.exec( result.shortlist.innerHTML );
+	return m ? m[ 1 ] : null;
+}
+
+async function prefillWidget( formUrl, param ) {
+	const result = await runWidget( {
+		applications: Object.assign( {}, APPS, param === undefined ? {} : { prefillParam: param } ),
+		adoptionFormUrl: formUrl,
+		limit: 0,
+		respond: function () { return searchResponse( animals( 'Pick', 2 ) ); }
+	} );
+	result.root.dispatch( 'change', { target: selectBox( 'pick-01', true ) } );
+	result.root.dispatch( 'change', { target: selectBox( 'pick-02', true ) } );
+	return result;
+}
+
+async function testHostedFormPrefill() {
+	const both = 'Pick%2001%20(ID%20pick-01)%2C%20Pick%2002%20(ID%20pick-02)';
+
+	let result = await prefillWidget( 'https://rescue.example.org/apply/', 'prefill_Pets' );
+	assert.equal( shortlistApplyHref( result ), 'https://rescue.example.org/apply/?prefill_Pets=' + both, 'Apply writes the selected Pets into the named field as "Name (ID n), …"' );
+	assert.match( result.grid.innerHTML, /href="https:\/\/rescue\.example\.org\/apply\/\?pet=Pick%2001&amp;pet_id=pick-01&amp;prefill_Pets=Pick%2001%20\(ID%20pick-01\)"/, 'a Card\'s Apply keeps pet and pet_id, and fills the named field with its own Pet' );
+
+	result = await prefillWidget( 'https://rescue.example.org/apply/?ref=site#top', 'prefill_Pets' );
+	assert.equal( shortlistApplyHref( result ), 'https://rescue.example.org/apply/?ref=site&amp;prefill_Pets=' + both + '#top', 'an existing query string is kept and the fragment stays last' );
+
+	result = await prefillWidget( 'https://forms.example.test/f?', 'entry.1234567' );
+	assert.equal( shortlistApplyHref( result ), 'https://forms.example.test/f?entry.1234567=' + both, 'a URL ending in ? gets no doubled separator' );
+
+	result = await prefillWidget( 'https://rescue.example.org/apply/', 'prefill_Cats of interest' );
+	assert.match( shortlistApplyHref( result ), /\?prefill_Cats%20of%20interest=Pick%2001/, 'the field name is encoded too' );
+
+	result = await prefillWidget( 'https://rescue.example.org/apply/' );
+	assert.equal( shortlistApplyHref( result ), 'https://rescue.example.org/apply/', 'without a prefill field, Apply opens the form unprefilled' );
+	assert.doesNotMatch( result.grid.innerHTML, /prefill_/, 'and Cards add nothing' );
+}
+
 async function main() {
 	assertEs5ProductionSyntax();
 	await testAllowListAndDefaultParity();
@@ -1397,6 +1437,7 @@ async function main() {
 	await testBuiltinApplicationServerErrors();
 	await testBuiltinOpensFromHashAndCancels();
 	await testAdoptionPending();
+	await testHostedFormPrefill();
 	console.log( 'JAVASCRIPT SORT CONTRACT VERIFICATION PASSED' );
 }
 

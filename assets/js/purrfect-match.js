@@ -795,19 +795,37 @@
 			);
 		}
 
-		// Build the adoption-form link for a pet, passing its name/id so the
-		// form can prefill which animal this application is for.
-		function adoptionLink( cat ) {
-			var base = cfg.adoptionFormUrl;
+		// Add query parameters to a URL, keeping its existing query string
+		// and putting any #fragment back last. pairs: [ [ name, value ], … ].
+		function withParams( base, pairs ) {
 			var hashAt = base.indexOf( '#' );
 			var hash = hashAt === -1 ? '' : base.slice( hashAt );
 			base = hashAt === -1 ? base : base.slice( 0, hashAt );
 			var sep = base.indexOf( '?' ) === -1 ? '?' : ( /[?&]$/.test( base ) ? '' : '&' );
-			var q = 'pet=' + encodeURIComponent( cat.name || '' );
+			return base + sep + pairs.map( function ( pair ) {
+				return encodeURIComponent( pair[ 0 ] ) + '=' + encodeURIComponent( pair[ 1 ] );
+			} ).join( '&' ) + hash;
+		}
+
+		// Hosted form prefill (Link mode): the field to fill, and a Pet as
+		// written into it, "Name (ID n)".
+		var prefillParam = apps && typeof apps.prefillParam === 'string' ? apps.prefillParam : '';
+
+		function prefillText( pet ) {
+			return message( 'prefillPet', '{name} (ID {id})', { name: pet.name || '', id: pet.id } );
+		}
+
+		// Build the adoption-form link for a pet, passing its name/id so the
+		// form can prefill which animal this application is for.
+		function adoptionLink( cat ) {
+			var pairs = [ [ 'pet', cat.name || '' ] ];
 			if ( cat.id ) {
-				q += '&pet_id=' + encodeURIComponent( cat.id );
+				pairs.push( [ 'pet_id', cat.id ] );
+				if ( prefillParam ) {
+					pairs.push( [ prefillParam, prefillText( cat ) ] );
+				}
 			}
-			return base + sep + q + hash;
+			return withParams( cfg.adoptionFormUrl, pairs );
 		}
 
 		function findPet( pets, id ) {
@@ -948,7 +966,8 @@
 			if ( applyEl ) {
 				action = '<a class="pm-btn pm-btn-brand" href="#apply" data-pm-action="apply-open">' + escapeHtml( message( 'shortlistApply', 'Apply ({count})', { count: pets.length } ) ) + '</a>';
 			} else if ( apps.adoptionFormMode !== 'off' && cfg.adoptionFormUrl ) {
-				action = '<a class="pm-btn pm-btn-brand" href="' + escapeHtml( safeUrl( cfg.adoptionFormUrl ) ) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml( message( 'shortlistApply', 'Apply ({count})', { count: pets.length } ) ) +
+				var formUrl = prefillParam ? withParams( cfg.adoptionFormUrl, [ [ prefillParam, pets.map( prefillText ).join( ', ' ) ] ] ) : cfg.adoptionFormUrl;
+				action = '<a class="pm-btn pm-btn-brand" href="' + escapeHtml( safeUrl( formUrl ) ) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml( message( 'shortlistApply', 'Apply ({count})', { count: pets.length } ) ) +
 					'<span class="pm-sr-only"> ' + escapeHtml( message( 'newTab', '(opens in a new tab)' ) ) + '</span></a>';
 			}
 			shortlistEl.innerHTML = notice +

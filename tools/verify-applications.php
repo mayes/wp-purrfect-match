@@ -53,6 +53,12 @@ pm_apps_same( 'Applications are paused right now. Please check back soon.', $off
 pm_apps_same( '', $off['adoption_recipients'], 'no Adoption recipients are set by default' );
 pm_apps_same( 180, $off['application_retention_days'], 'closed Applications are kept 180 days by default' );
 pm_apps_same( 0, $off['pending_locked'], 'pets with an approved Application stay selectable by default' );
+pm_apps_same( '', $off['adoption_prefill_param'], 'no prefill parameter by default: the hosted form opens unprefilled' );
+foreach ( array( 'prefill_Pets' => 'prefill_Pets', '  prefill_Cats of interest ' => 'prefill_Cats of interest', 'entry.1234567' => 'entry.1234567', "prefill_<b>x</b>\n" => 'prefill_x' ) as $submitted => $expected ) {
+	pm_apps_same( $expected, $settings->sanitize( array( 'adoption_prefill_param' => $submitted ) )['adoption_prefill_param'], 'prefill parameter "' . addcslashes( $submitted, "\n" ) . '" must save as "' . $expected . '"' );
+}
+pm_apps_same( 100, strlen( $settings->sanitize( array( 'adoption_prefill_param' => str_repeat( 'p', 150 ) ) )['adoption_prefill_param'] ), 'a prefill parameter is capped at 100 characters' );
+pm_apps_same( str_repeat( 'p', 99 ), $settings->sanitize( array( 'adoption_prefill_param' => str_repeat( 'p', 99 ) . ' x' ) )['adoption_prefill_param'], 'a cut parameter never ends in a space' );
 pm_apps_same( 1, $settings->sanitize( array( 'pending_locked' => '1' ) )['pending_locked'], 'a ticked "stop selecting pending pets" box saves as 1' );
 foreach ( array( '5' => 30, '365' => 365, '99999' => 3650, 'abc' => 30 ) as $submitted => $expected ) {
 	pm_apps_same( $expected, $settings->sanitize( array( 'application_retention_days' => (string) $submitted ) )['application_retention_days'], 'retention "' . $submitted . '" must save as ' . $expected );
@@ -101,6 +107,16 @@ list( $html, $config ) = pm_apps_render();
 pm_apps_same( array( 'adoptionFormMode' => 'link', 'shortlistCap' => 2, 'pausedMessage' => 'Applications are paused right now. Please check back soon.', 'pendingIds' => array(), 'pendingSelectable' => true ), $config['applications'], 'the Widget must receive the Adoption form mode, Shortlist cap, paused message, and the (empty) pending Pets' );
 pm_apps_same( 'https://rescue.example.org/apply/', $config['adoptionFormUrl'], 'Link mode must keep the Adoption form link' );
 pm_apps_true( false === strpos( $html, 'pm-paused' ), 'Link mode must not show the paused message' );
+pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => 'link', 'adoption_prefill_param' => 'prefill_Pets' ) );
+list( , $prefill_config ) = pm_apps_render();
+pm_apps_same( 'prefill_Pets', $prefill_config['applications']['prefillParam'], 'Link mode tells the Widget which form field to prefill' );
+foreach ( array( 'off', 'builtin' ) as $other_mode ) {
+	pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => $other_mode, 'adoption_prefill_param' => 'prefill_Pets' ) );
+	list( , $prefill_config ) = pm_apps_render();
+	pm_apps_true( ! isset( $prefill_config['applications']['prefillParam'] ), $other_mode . ' mode carries no prefill parameter' );
+}
+pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => 'link', 'shortlist_cap' => '2' ) );
+list( $html, $config ) = pm_apps_render();
 
 /* ---- Link mode adds no markup: same HTML as module off, config aside ---- */
 

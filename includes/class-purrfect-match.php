@@ -438,6 +438,8 @@ class Purrfect_Match {
 			'petUnavailable'     => __( '{name} is no longer available', 'purrfect-match' ),
 			/* translators: {names} is a comma-separated list of two or more pet names; keep the token unchanged. Never say why. */
 			'petsUnavailable'    => __( '{names} are no longer available', 'purrfect-match' ),
+			/* translators: how a pet is written into a hosted form's prefilled field; {name} and {id} are replaced at runtime, keep the tokens unchanged. */
+			'prefillPet'         => __( '{name} (ID {id})', 'purrfect-match' ),
 			// Adoption pending (a pet with an approved application).
 			'adoptionPending'    => _x( 'Adoption pending', 'badge on a pet with an approved application', 'purrfect-match' ),
 			'applyPendingNote'   => __( '(an application is already approved)', 'purrfect-match' ),
@@ -526,6 +528,9 @@ class Purrfect_Match {
 				'pendingIds'        => Purrfect_Match_Applications::pending_pet_ids(),
 				'pendingSelectable' => empty( $options['pending_locked'] ),
 			);
+			if ( Purrfect_Match_Settings::FORM_MODE_LINK === $adoption_mode && '' !== (string) $options['adoption_prefill_param'] ) {
+				$config['applications']['prefillParam'] = (string) $options['adoption_prefill_param'];
+			}
 			if ( Purrfect_Match_Settings::FORM_MODE_BUILTIN === $adoption_mode ) {
 				// No form token here: page caches would serve a stale one. The
 				// form fetches a fresh token when it opens.
