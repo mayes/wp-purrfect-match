@@ -1295,6 +1295,85 @@ async function testBuiltinOpensFromHashAndCancels() {
 	assert.equal( empty.apply.hidden, false, 'and opens the form' );
 }
 
+/* ---- Adoption pending (Applications ticket 10) -------------------------- */
+
+function cardOf( html, id ) {
+	return html.split( '<article' ).filter( function ( part ) {
+		return part.indexOf( 'data-pm-select="' + id + '"' ) !== -1 || part.indexOf( 'data-pm-id="' + id + '"' ) !== -1 || part.indexOf( '/' + id ) !== -1;
+	} )[ 0 ] || '';
+}
+
+async function testAdoptionPending() {
+	// Selectable: badge on the pending Pet only; Select still offered.
+	let result = await runWidget( {
+		applications: Object.assign( {}, BUILTIN, { pendingIds: [ 'pick-01' ], pendingSelectable: true } ),
+		limit: 0,
+		applyRespond: function () { return response( { token: 't.1' } ); },
+		respond: function () { return searchResponse( animals( 'Pick', 2 ) ); }
+	} );
+	const pendingCard = cardOf( result.grid.innerHTML, 'pick-01' );
+	assert.match( pendingCard, /<span class="pm-pending">Adoption pending<\/span>/, 'a Pet with an approved Application shows Adoption pending' );
+	assert.doesNotMatch( cardOf( result.grid.innerHTML, 'pick-02' ), /pm-pending/, 'other Pets don\'t' );
+	assert.match( pendingCard, /data-pm-select="pick-01"/, 'while pending Pets stay selectable, Select is offered' );
+	result.root.dispatch( 'change', { target: selectBox( 'pick-01', true ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-open' ) } );
+	await settle();
+	assert.match( result.apply.innerHTML, /Pick 01 <span class="pm-apply-pending">\(an application is already approved\)<\/span>/, 'the form says an application is already approved' );
+
+	// Locked: no Select, no Apply for the pending Pet, and it can't be added.
+	result = await runWidget( {
+		applications: Object.assign( {}, BUILTIN, { pendingIds: [ 'pick-01' ], pendingSelectable: false } ),
+		limit: 0,
+		applyRespond: function () { return response( { token: 't.1' } ); },
+		respond: function () { return searchResponse( animals( 'Pick', 2 ) ); }
+	} );
+	assert.doesNotMatch( result.grid.innerHTML, /data-pm-select="pick-01"/, 'a locked pending Pet offers no Select' );
+	assert.doesNotMatch( result.grid.innerHTML, /data-pm-id="pick-01"/, 'nor Apply' );
+	assert.match( result.grid.innerHTML, /data-pm-select="pick-02"/, 'other Pets still do' );
+	result.root.dispatch( 'change', { target: selectBox( 'pick-01', true ) } );
+	result.root.dispatch( 'click', { target: petAction( 'apply-pet', 'pick-01' ) } );
+	assert.equal( shortlistIn( result.storage ).length, 0, 'a locked pending Pet can\'t be added another way' );
+
+	// Link mode: a locked pending Pet offers no Apply link either.
+	result = await runWidget( {
+		applications: Object.assign( {}, APPS, { pendingIds: [ 'pick-01' ], pendingSelectable: false } ),
+		adoptionFormUrl: 'https://rescue.example.org/apply/',
+		limit: 0,
+		respond: function () { return searchResponse( animals( 'Pick', 2 ) ); }
+	} );
+	assert.doesNotMatch( cardOf( result.grid.innerHTML, 'pick-01' ), /pm-cta-adopt/, 'in Link mode a locked pending Pet has no Apply link' );
+	assert.match( cardOf( result.grid.innerHTML, 'pick-02' ), /pm-cta-adopt/, 'other Pets keep theirs' );
+
+	// A Pet selected before it was locked leaves the Shortlist, with a notice.
+	const storage = new MemoryStorage();
+	storage.setItem( SHORTLIST_KEY, JSON.stringify( { v: 1, pets: [ { id: 'pick-01', name: 'Pick 01', photo: '', breed: '', age: '', org: organizationId, t: Date.now() }, { id: 'pick-02', name: 'Pick 02', photo: '', breed: '', age: '', org: organizationId, t: Date.now() } ] } ) );
+	result = await runWidget( {
+		storage: storage,
+		applications: Object.assign( {}, APPS, { pendingIds: [ 'pick-01' ], pendingSelectable: false } ),
+		respond: function () { return searchResponse( animals( 'Pick', 2 ) ); }
+	} );
+	assert.deepEqual( shortlistIn( storage ).map( function ( p ) { return p.id; } ), [ 'pick-02' ], 'a locked pending Pet is dropped from a saved Shortlist' );
+	assert.match( result.shortlist.innerHTML, /Pick 01 already has an approved application/, 'and the strip says why' );
+
+	// Storage that refuses writes must not loop the drop forever.
+	const readOnly = new MemoryStorage();
+	readOnly.setItem( SHORTLIST_KEY, storage.getItem( SHORTLIST_KEY ).replace( '"pets":[', '"pets":[{"id":"pick-01","name":"Pick 01","photo":"","breed":"","age":"","org":"' + organizationId + '","t":' + Date.now() + '},' ) );
+	readOnly.setItem = function () { throw new Error( 'quota' ); };
+	result = await runWidget( {
+		storage: readOnly,
+		applications: Object.assign( {}, APPS, { pendingIds: [ 'pick-01' ], pendingSelectable: false } ),
+		respond: function () { return searchResponse( animals( 'Pick', 2 ) ); }
+	} );
+	assert.match( result.shortlist.innerHTML, /Selected:/, 'with storage refusing writes, the strip still renders' );
+
+	// Ids are matched as text, and a malformed list is ignored.
+	result = await runWidget( {
+		applications: Object.assign( {}, APPS, { pendingIds: 'pick-01', pendingSelectable: true } ),
+		respond: function () { return searchResponse( animals( 'Pick', 1 ) ); }
+	} );
+	assert.doesNotMatch( result.grid.innerHTML, /pm-pending/, 'a malformed pending list marks nothing' );
+}
+
 async function main() {
 	assertEs5ProductionSyntax();
 	await testAllowListAndDefaultParity();
@@ -1317,6 +1396,7 @@ async function main() {
 	await testBuiltinApplication();
 	await testBuiltinApplicationServerErrors();
 	await testBuiltinOpensFromHashAndCancels();
+	await testAdoptionPending();
 	console.log( 'JAVASCRIPT SORT CONTRACT VERIFICATION PASSED' );
 }
 

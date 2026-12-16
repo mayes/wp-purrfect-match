@@ -7,6 +7,7 @@
  * Add ?shortlist=1 for the Shortlist strip with two Pets selected (Applications module on);
  * ?paused=1 also turns the module on, with the Adoption form Off.
  * Add ?apply=1 for the built-in application's About you step with an error.
+ * Add ?pending=1 for an "Adoption pending" badge on the first pet.
  */
 
 $allowed_states = array( 'ready', 'loading', 'empty', 'error', 'story' );
@@ -16,6 +17,7 @@ $paused         = ! empty( $_GET['paused'] ); // Applications module on, Adoptio
 $hide_breed     = ! empty( $_GET['hide_breed'] );
 $teaser         = ! empty( $_GET['teaser'] );
 $apply          = ! empty( $_GET['apply'] ); // Built-in mode, form open at step 2.
+$pending        = ! empty( $_GET['pending'] ); // The first pet has an approved application.
 $shortlist      = $paused || ! empty( $_GET['shortlist'] ); // Applications module on.
 
 if ( ! in_array( $state, $allowed_states, true ) ) {
@@ -128,7 +130,7 @@ function preview_state_panel( $icon, $title, $text, $actions = '' ) {
 								<div class="pm-card-inner">
 									<div class="pm-card-front">
 										<a class="pm-media-link" href="#" tabindex="-1" aria-hidden="true"><div class="pm-card-media"><img class="pm-card-img" src="<?php echo htmlspecialchars( $pet[5], ENT_QUOTES ); ?>" alt="Photo of <?php echo htmlspecialchars( $pet[0] ); ?>"><div class="pm-badge"><?php echo htmlspecialchars( $pet[2] . ' / ' . $pet[3] ); ?></div></div></a>
-										<div class="pm-card-body"><div class="pm-card-head"><div><h4 class="pm-name"><a class="pm-name-link" href="#"><?php echo htmlspecialchars( $pet[0] ); ?></a></h4><div class="pm-breed"><?php echo htmlspecialchars( $pet[1] ); ?></div><div class="pm-loc"><?php echo htmlspecialchars( $pet[4] ); ?></div></div><div class="pm-card-mark pm-paw" aria-hidden="true"><?php echo preview_icon( 'paw' ); ?></div></div>
+										<div class="pm-card-body"><div class="pm-card-head"><div><h4 class="pm-name"><a class="pm-name-link" href="#"><?php echo htmlspecialchars( $pet[0] ); ?></a></h4><div class="pm-breed"><?php echo htmlspecialchars( $pet[1] ); ?></div><div class="pm-loc"><?php echo htmlspecialchars( $pet[4] ); ?></div><?php if ( $pending && 0 === $index ) : ?><div class="pm-pending-row"><span class="pm-pending">Adoption pending</span></div><?php endif; ?></div><div class="pm-card-mark pm-paw" aria-hidden="true"><?php echo preview_icon( 'paw' ); ?></div></div>
 											<button class="pm-flip-btn" type="button"><?php echo preview_icon( 'book' ); ?><span>Read story</span></button>
 											<?php if ( $shortlist ) : ?><label class="pm-select-pet"><input type="checkbox" data-pm-select="preview-<?php echo (int) $index; ?>"<?php echo $index < 2 ? ' checked' : ''; ?>> <span>Select</span><span class="pm-sr-only"> <?php echo htmlspecialchars( $pet[0] ); ?></span></label><?php endif; ?>
 											<div class="pm-cta-row"><?php if ( ! $paused ) : ?><a class="pm-cta pm-cta-adopt" href="#"><?php echo preview_icon( 'mail' ); ?><span>Apply to adopt</span></a><?php endif; ?><a class="pm-cta-view" href="#">View profile</a></div>

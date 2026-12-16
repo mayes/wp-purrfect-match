@@ -52,6 +52,8 @@ pm_apps_same( 3, $off['shortlist_cap'], 'the most Pets per Application must defa
 pm_apps_same( 'Applications are paused right now. Please check back soon.', $off['applications_paused_message'], 'an empty paused message must save the default' );
 pm_apps_same( '', $off['adoption_recipients'], 'no Adoption recipients are set by default' );
 pm_apps_same( 180, $off['application_retention_days'], 'closed Applications are kept 180 days by default' );
+pm_apps_same( 0, $off['pending_locked'], 'pets with an approved Application stay selectable by default' );
+pm_apps_same( 1, $settings->sanitize( array( 'pending_locked' => '1' ) )['pending_locked'], 'a ticked "stop selecting pending pets" box saves as 1' );
 foreach ( array( '5' => 30, '365' => 365, '99999' => 3650, 'abc' => 30 ) as $submitted => $expected ) {
 	pm_apps_same( $expected, $settings->sanitize( array( 'application_retention_days' => (string) $submitted ) )['application_retention_days'], 'retention "' . $submitted . '" must save as ' . $expected );
 }
@@ -96,7 +98,7 @@ pm_apps_true( false === strpos( $html, 'pm-paused' ), 'with the module off, no p
 
 pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => 'link', 'shortlist_cap' => '2' ) );
 list( $html, $config ) = pm_apps_render();
-pm_apps_same( array( 'adoptionFormMode' => 'link', 'shortlistCap' => 2, 'pausedMessage' => 'Applications are paused right now. Please check back soon.' ), $config['applications'], 'the Widget must receive the Adoption form mode, Shortlist cap and paused message' );
+pm_apps_same( array( 'adoptionFormMode' => 'link', 'shortlistCap' => 2, 'pausedMessage' => 'Applications are paused right now. Please check back soon.', 'pendingIds' => array(), 'pendingSelectable' => true ), $config['applications'], 'the Widget must receive the Adoption form mode, Shortlist cap, paused message, and the (empty) pending Pets' );
 pm_apps_same( 'https://rescue.example.org/apply/', $config['adoptionFormUrl'], 'Link mode must keep the Adoption form link' );
 pm_apps_true( false === strpos( $html, 'pm-paused' ), 'Link mode must not show the paused message' );
 
@@ -264,6 +266,12 @@ function pm_apps_submission( $age = 30, array $override = array() ) {
 		),
 		$override
 	);
+}
+
+/** Fresh rate limit and mail, keeping stored Applications. */
+function pm_apps_reset_store_keep_posts() {
+	$GLOBALS['pm_wp']['transients'] = array();
+	$GLOBALS['pm_wp']['mail']       = array();
 }
 
 function pm_apps_reset_store() {
@@ -647,6 +655,82 @@ $GLOBALS['pm_wp']['policy'] = array();
 $privacy->add_policy_text();
 $policy = reset( $GLOBALS['pm_wp']['policy'] );
 pm_apps_true( false !== strpos( $policy, '180 days' ) && false !== strpos( $policy, 'email' ) && false !== stripos( $policy, 'Petfinder' ), 'the suggested policy text names what is kept, for how long, and who receives it' );
+
+/* ---- Adoption pending (ticket 10) --------------------------------------- */
+
+pm_wp_save_settings( $mail_settings );
+pm_apps_reset_store();
+$GLOBALS['pm_wp']['meta'] = array();
+$apps = new Purrfect_Match_Applications();
+$approve = function ( $id, $status ) use ( $apps ) {
+	update_post_meta( $id, '_pm_status', $status );
+	$apps->refresh_pending();
+};
+pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'pets' => array( array( 'id' => '101', 'name' => 'Mochi' ), array( 'id' => '102', 'name' => 'Juniper' ) ) ) ) );
+$app_a = max( array_keys( $GLOBALS['pm_wp']['posts'] ) );
+pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'pets' => array( array( 'id' => '101', 'name' => 'Mochi' ) ) ) ) );
+$app_b = max( array_keys( $GLOBALS['pm_wp']['posts'] ) );
+pm_apps_same( array(), Purrfect_Match_Applications::pending_pet_ids(), 'nothing is pending until an Application is approved' );
+$approve( $app_a, 'approved' );
+pm_apps_same( array( '101', '102' ), Purrfect_Match_Applications::pending_pet_ids(), 'approving an Application marks its Pets pending' );
+$approve( $app_b, 'approved' );
+$approve( $app_a, 'withdrawn' );
+pm_apps_same( array( '101' ), Purrfect_Match_Applications::pending_pet_ids(), 'withdrawing clears a Pet unless another approved Application names it' );
+$GLOBALS['pm_wp']['posts'][ $app_b ]['post_status'] = 'trash';
+$apps->refresh_pending();
+pm_apps_same( array(), Purrfect_Match_Applications::pending_pet_ids(), 'a trashed Application no longer counts' );
+$GLOBALS['pm_wp']['posts'][ $app_b ]['post_status'] = 'private';
+$apps->refresh_pending();
+
+// The status change itself refreshes the list (staff never need a manual step).
+$GLOBALS['pm_wp']['options']['purrfect_match_pending_pets'] = array();
+$apps->on_status_change( $app_b, 'approved', 'in_review' );
+pm_apps_same( array( '101' ), Purrfect_Match_Applications::pending_pet_ids(), 'the status-change action refreshes pending Pets' );
+$GLOBALS['pm_wp']['options']['purrfect_match_pending_pets'] = array( 'stale' );
+$apps->on_post_change( $app_b, (object) array( 'post_type' => 'page' ) );
+pm_apps_same( array( 'stale' ), Purrfect_Match_Applications::pending_pet_ids(), 'other posts changing don\'t trigger a refresh' );
+$apps->on_post_change( $app_b, (object) array( 'post_type' => Purrfect_Match_Applications::POST_TYPE ) );
+pm_apps_same( array( '101' ), Purrfect_Match_Applications::pending_pet_ids(), 'an Application trashed, restored or deleted does' );
+update_post_meta( $app_b, '_pm_status', 'declined' );
+$apps->on_status_change( $app_b, 'declined', 'approved' );
+pm_apps_same( array(), Purrfect_Match_Applications::pending_pet_ids(), 'leaving Approved refreshes too' );
+update_post_meta( $app_b, '_pm_status', 'approved' );
+$apps->refresh_pending();
+
+// Wired to WordPress: a staff status change through the review box refreshes the list.
+$GLOBALS['pm_wp']['hooks'] = array();
+$apps->hooks();
+foreach ( array( 'purrfect_match_application_status' => 3, 'trashed_post' => 1, 'untrashed_post' => 1, 'after_delete_post' => 2 ) as $hook => $args ) {
+	pm_apps_same( $args, $GLOBALS['pm_wp']['hooks'][ $hook ][0][1], $hook . ' must be hooked, taking ' . $args . ' argument(s)' );
+}
+$GLOBALS['pm_wp']['caps'] = array( Purrfect_Match_Application_Admin::CAP );
+$_POST = array( 'pm_review_nonce' => 'nonce:pm_review_' . $app_b, 'pm_status' => 'withdrawn' );
+( new Purrfect_Match_Application_Admin() )->save_review( $app_b );
+pm_apps_same( array(), Purrfect_Match_Applications::pending_pet_ids(), 'withdrawing in the review box clears the badge' );
+$_POST = array( 'pm_review_nonce' => 'nonce:pm_review_' . $app_b, 'pm_status' => 'approved' );
+( new Purrfect_Match_Application_Admin() )->save_review( $app_b );
+$_POST = array();
+$GLOBALS['pm_wp']['caps'] = array();
+pm_apps_same( array( '101' ), Purrfect_Match_Applications::pending_pet_ids(), 'approving in the review box sets it' );
+$GLOBALS['pm_wp']['hooks'] = array();
+
+// The Widget gets the pending ids and the setting, nothing else about Applications.
+list( , $pending_config ) = pm_apps_render();
+pm_apps_same( array( '101' ), $pending_config['applications']['pendingIds'], 'the Widget learns which Pets are pending' );
+pm_apps_same( true, $pending_config['applications']['pendingSelectable'], 'and whether they can still be selected' );
+pm_apps_true( false === strpos( json_encode( $pending_config ), 'Rivera' ) && false === strpos( json_encode( $pending_config ), 'sam@example.test' ), 'the Widget config carries nothing about applicants' );
+
+// Pending Pets not selectable: the server refuses Applications naming them.
+pm_apps_same( 200, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'pets' => array( array( 'id' => '101', 'name' => 'Mochi' ) ) ) ) ) ), 'while pending Pets stay selectable, Applications for them are taken' );
+pm_wp_save_settings( $mail_settings + array( 'pending_locked' => '1' ) );
+pm_apps_reset_store_keep_posts();
+$refused = pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'pets' => array( array( 'id' => '102', 'name' => 'Juniper' ), array( 'id' => '101', 'name' => 'Mochi <3' ) ) ) ) );
+pm_apps_same( 400, pm_apps_status( $refused ), 'with pending Pets unselectable, an Application naming one is refused' );
+pm_apps_same( 'Mochi <3 already has an approved application.', $refused->data['errors']['pets'], 'and says which Pet (plain text; the form escapes it)' );
+pm_apps_same( 200, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'pets' => array( array( 'id' => '102', 'name' => 'Juniper' ) ) ) ) ) ), 'Pets that are not pending are still taken' );
+list( , $pending_config ) = pm_apps_render();
+pm_apps_same( false, $pending_config['applications']['pendingSelectable'], 'the Widget learns pending Pets can\'t be selected' );
+pm_wp_save_settings( $mail_settings );
 
 /* ---- Staff review (ticket 05) -------------------------------------------- */
 

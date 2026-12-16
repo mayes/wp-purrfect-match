@@ -44,6 +44,9 @@ class Purrfect_Match_Applications {
 	const META_NOTES      = '_pm_notes';      // list of { text, author, time }.
 	const META_EMAIL      = '_pm_email';      // applicant email, lower case, for privacy requests.
 
+	/** Option holding the ids of Pets named on an approved Application. */
+	const PENDING_OPTION = 'purrfect_match_pending_pets';
+
 	/** Seconds a person needs, at least, to fill the form in. */
 	const MIN_FILL_SECONDS = 5;
 
@@ -65,6 +68,82 @@ class Purrfect_Match_Applications {
 	public function hooks() {
 		add_action( 'init', array( $this, 'register_post_type' ) );
 		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
+		add_action( Purrfect_Match_Application_Admin::STATUS_ACTION, array( $this, 'on_status_change' ), 10, 3 );
+		add_action( 'trashed_post', array( $this, 'on_post_change' ) );
+		add_action( 'untrashed_post', array( $this, 'on_post_change' ) );
+		add_action( 'after_delete_post', array( $this, 'on_post_change' ), 10, 2 );
+	}
+
+	/**
+	 * Ids of Pets with an approved Application ("Adoption pending").
+	 * Public facts only: no Application or applicant data.
+	 *
+	 * @return string[]
+	 */
+	public static function pending_pet_ids() {
+		$ids = get_option( self::PENDING_OPTION, array() );
+		return is_array( $ids ) ? array_values( array_map( 'strval', $ids ) ) : array();
+	}
+
+	/**
+	 * Recompute the pending Pets from approved, untrashed Applications.
+	 *
+	 * @return void
+	 */
+	public function refresh_pending() {
+		$approved = get_posts(
+			array(
+				'post_type'      => self::POST_TYPE,
+				'post_status'    => array_diff( self::all_statuses(), array( 'trash', 'auto-draft' ) ),
+				'fields'         => 'ids',
+				'posts_per_page' => -1,
+				'no_found_rows'  => true,
+				'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- runs on status changes only.
+					array(
+						'key'   => self::META_STATUS,
+						'value' => self::STATUS_APPROVED,
+					),
+				),
+			)
+		);
+		$ids = array();
+		foreach ( $approved as $id ) {
+			foreach ( get_post_meta( $id, self::META_PET_ID ) as $pet_id ) {
+				$ids[ (string) $pet_id ] = true;
+			}
+		}
+		$ids = array_map( 'strval', array_keys( $ids ) ); // Numeric-looking keys come back as ints.
+		sort( $ids, SORT_STRING );
+		update_option( self::PENDING_OPTION, $ids );
+	}
+
+	/**
+	 * Staff changed a status: refresh the pending Pets.
+	 *
+	 * @param int    $post_id Application.
+	 * @param string $status  New status.
+	 * @param string $old     Previous status.
+	 * @return void
+	 */
+	public function on_status_change( $post_id, $status, $old ) {
+		unset( $post_id );
+		if ( self::STATUS_APPROVED === $status || self::STATUS_APPROVED === $old ) {
+			$this->refresh_pending();
+		}
+	}
+
+	/**
+	 * An Application was trashed, restored or deleted: refresh.
+	 *
+	 * @param int          $post_id Post.
+	 * @param WP_Post|null $post    Post (after_delete_post passes it).
+	 * @return void
+	 */
+	public function on_post_change( $post_id, $post = null ) {
+		$type = $post ? $post->post_type : get_post_type( $post_id );
+		if ( self::POST_TYPE === $type ) {
+			$this->refresh_pending();
+		}
 	}
 
 	/**
@@ -395,6 +474,16 @@ class Purrfect_Match_Applications {
 					break;
 				}
 				$out[] = array( 'id' => $id, 'name' => $name );
+			}
+		}
+		if ( ! empty( $options['pending_locked'] ) ) {
+			$pending = self::pending_pet_ids();
+			foreach ( $out as $pet ) {
+				if ( in_array( $pet['id'], $pending, true ) ) {
+					/* translators: %s: pet name. */
+					$errors['pets'] = sprintf( __( '%s already has an approved application.', 'purrfect-match' ), $pet['name'] );
+					return $out;
+				}
 			}
 		}
 		if ( ! $out ) {

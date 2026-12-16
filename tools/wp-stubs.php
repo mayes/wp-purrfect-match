@@ -20,6 +20,8 @@
  *   $GLOBALS['pm_wp']['user']            current user: array( 'id' => int, 'name' => string )
  *   $GLOBALS['pm_wp']['roles'][ role ]   capabilities added to a role (get_role()->add_cap)
  *   $GLOBALS['pm_wp']['actions']         actions fired: list of array( hook, args )
+ *   $GLOBALS['pm_wp']['hooks'][ hook ]   callbacks added (add_action/add_filter): array( callback, accepted_args );
+ *                                        do_action runs them, as WordPress does
  *   $GLOBALS['pm_wp']['mail']            emails sent: list of array( to, subject, message, headers )
  *   $GLOBALS['pm_wp']['cron']            scheduled events: hook => list of array( time, recurrence ) (duplicates kept, as in WordPress)
  *   $GLOBALS['pm_wp']['policy']          privacy-policy text added: plugin name => text
@@ -63,6 +65,7 @@ $GLOBALS['pm_wp'] = array(
 	'user'         => array( 'id' => 0, 'name' => '' ),
 	'roles'        => array( 'administrator' => array() ),
 	'actions'      => array(),
+	'hooks'        => array(),
 	'mail'         => array(),
 	'mail_fails'   => array(),
 	'cron'         => array(),
@@ -282,6 +285,11 @@ if ( ! function_exists( 'get_post' ) ) {
 		);
 	}
 }
+if ( ! function_exists( 'get_post_type' ) ) {
+	function get_post_type( $id ) {
+		return isset( $GLOBALS['pm_wp']['posts'][ $id ] ) ? $GLOBALS['pm_wp']['posts'][ $id ]['post_type'] : false;
+	}
+}
 if ( ! function_exists( 'wp_next_scheduled' ) ) {
 	function wp_next_scheduled( $hook ) {
 		return ! empty( $GLOBALS['pm_wp']['cron'][ $hook ] ) ? $GLOBALS['pm_wp']['cron'][ $hook ][0][0] : false;
@@ -314,7 +322,12 @@ if ( ! function_exists( 'register_deactivation_hook' ) ) {
 }
 if ( ! function_exists( 'do_action' ) ) {
 	function do_action( $hook ) {
-		$GLOBALS['pm_wp']['actions'][] = array( $hook, array_slice( func_get_args(), 1 ) );
+		$args                          = array_slice( func_get_args(), 1 );
+		$GLOBALS['pm_wp']['actions'][] = array( $hook, $args );
+		// Run what was hooked, with as many arguments as each asked for.
+		foreach ( isset( $GLOBALS['pm_wp']['hooks'][ $hook ] ) ? $GLOBALS['pm_wp']['hooks'][ $hook ] : array() as $hooked ) {
+			call_user_func_array( $hooked[0], array_slice( $args, 0, $hooked[1] ) );
+		}
 	}
 }
 if ( ! function_exists( 'get_current_user_id' ) ) {
@@ -545,10 +558,14 @@ if ( ! function_exists( 'plugin_basename' ) ) {
 	}
 }
 if ( ! function_exists( 'add_action' ) ) {
-	function add_action() {}
+	function add_action( $hook, $callback, $priority = 10, $accepted_args = 1 ) {
+		$GLOBALS['pm_wp']['hooks'][ $hook ][] = array( $callback, (int) $accepted_args );
+	}
 }
 if ( ! function_exists( 'add_filter' ) ) {
-	function add_filter() {}
+	function add_filter( $hook, $callback, $priority = 10, $accepted_args = 1 ) {
+		$GLOBALS['pm_wp']['hooks'][ $hook ][] = array( $callback, (int) $accepted_args );
+	}
 }
 if ( ! function_exists( 'add_shortcode' ) ) {
 	function add_shortcode() {}

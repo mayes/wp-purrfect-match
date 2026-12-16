@@ -711,6 +711,20 @@
 		// can prove one of its Pets is gone.
 		var orgKey = Array.isArray( cfg.organization ) ? cfg.organization.slice().sort().join( ',' ) : '';
 		var shortlistNotice = ''; // Last cap / unavailable notice, shown in the strip.
+		// Adoption pending: ids of Pets with an approved Application (public
+		// facts only), and whether visitors may still select them.
+		var pendingIds = apps && Array.isArray( apps.pendingIds ) ? apps.pendingIds.map( String ) : [];
+		var pendingLocked = !! apps && apps.pendingSelectable === false;
+
+		function isPending( id ) {
+			return pendingIds.indexOf( String( id ) ) !== -1;
+		}
+
+		var droppingLocked = false; // Re-entry guard: a failed storage write must not loop.
+
+		function isLocked( id ) {
+			return pendingLocked && isPending( id );
+		}
 
 		/* ---- value helpers ---- */
 
@@ -812,7 +826,7 @@
 		}
 
 		function selectHtml( cat ) {
-			if ( ! apps || ! cat.id ) {
+			if ( ! apps || ! cat.id || isLocked( cat.id ) ) {
 				return '';
 			}
 			return '<label class="pm-select-pet"><input type="checkbox" data-pm-select="' + escapeHtml( cat.id ) + '"' + ( isSelected( cat.id ) ? ' checked' : '' ) + '> ' +
@@ -825,6 +839,10 @@
 				return String( c.id ) === String( id );
 			} )[ 0 ];
 			var gone = findPet( pets, id );
+			if ( on && ! gone && cat && isLocked( cat.id ) ) {
+				renderShortlist();
+				return;
+			}
 			if ( on && ! gone && cat ) {
 				if ( pets.length >= shortlistCap ) {
 					notify( message( 'shortlistFull', 'You can select up to {max} pets. Unselect one to add {name}.', { max: shortlistCap, name: cat.name } ) );
@@ -895,6 +913,24 @@
 				return;
 			}
 			var pets = readShortlist();
+			// Pets locked by an approved application since they were selected leave the Shortlist.
+			var locked = pets.filter( function ( pet ) {
+				return isLocked( pet.id );
+			} );
+			if ( locked.length && ! droppingLocked ) {
+				var lockedNames = locked.map( function ( pet ) {
+					return pet.name;
+				} );
+				notify( locked.length === 1
+					? message( 'petPendingLocked', '{name} already has an approved application', { name: lockedNames[ 0 ] } )
+					: message( 'petsPendingLocked', '{names} already have an approved application', { names: lockedNames.join( ', ' ) } ) );
+				droppingLocked = true;
+				writeShortlist( pets.filter( function ( pet ) {
+					return ! isLocked( pet.id );
+				} ) ); // Re-renders through the listeners.
+				droppingLocked = false;
+				return;
+			}
 			each( root.querySelectorAll( '[data-pm-select]' ), function ( box ) {
 				box.checked = !! findPet( pets, box.getAttribute( 'data-pm-select' ) );
 			} );
@@ -1066,7 +1102,9 @@
 				var pets = readShortlist();
 				body = pets.length
 					? '<ul class="pm-apply-pets">' + pets.map( function ( pet ) {
-						return '<li><span class="pm-apply-pet">' + escapeHtml( pet.name ) + '</span> ' +
+						return '<li><span class="pm-apply-pet">' + escapeHtml( pet.name ) +
+							( isPending( pet.id ) ? ' <span class="pm-apply-pending">' + escapeHtml( message( 'applyPendingNote', '(an application is already approved)' ) ) + '</span>' : '' ) +
+							'</span> ' +
 							'<button type="button" class="pm-link-btn" data-pm-action="apply-remove" data-pm-id="' + escapeHtml( pet.id ) + '">' + escapeHtml( message( 'applyRemove', 'Remove' ) ) + '<span class="pm-sr-only"> ' + escapeHtml( pet.name ) + '</span></button></li>';
 					} ).join( '' ) + '</ul>'
 					: '';
@@ -1382,7 +1420,11 @@
 				: '';
 
 			var ctas;
-			if ( applyEl && cat.id ) {
+			var viewLink = '<a class="pm-cta-view" href="' + url + '" target="_blank" rel="noopener noreferrer"><span>' + escapeHtml( message( 'viewProfile', 'View profile' ) ) + '</span>' + newTab + '</a>';
+			if ( cat.id && isLocked( cat.id ) && ( applyEl || cfg.adoptionFormUrl ) ) {
+				// An approved application holds this Pet: no Apply, in any mode.
+				ctas = viewLink;
+			} else if ( applyEl && cat.id ) {
 				ctas =
 					'<button type="button" class="pm-cta pm-cta-adopt" data-pm-action="apply-pet" data-pm-id="' + escapeHtml( cat.id ) + '">' + icon( 'mail' ) + '<span>' + escapeHtml( message( 'apply', 'Apply to adopt' ) ) + '</span><span class="pm-sr-only"> ' + name + '</span></button>' +
 					'<a class="pm-cta-view" href="' + url + '" target="_blank" rel="noopener noreferrer"><span>' + escapeHtml( message( 'viewProfile', 'View profile' ) ) + '</span>' + newTab + '</a>';
@@ -1405,6 +1447,8 @@
 				'<div class="pm-card-head"><div>' +
 				'<h4 class="pm-name" id="' + nameId + '"><a class="pm-name-link" href="' + url + '" target="_blank" rel="noopener noreferrer">' + name + newTab + '</a></h4>' +
 				breedHtml + locHtml +
+				// In the body, not the photo link: that link is hidden from screen readers.
+				( cat.id && isPending( cat.id ) ? '<div class="pm-pending-row"><span class="pm-pending">' + escapeHtml( message( 'adoptionPending', 'Adoption pending' ) ) + '</span></div>' : '' ) +
 				'</div><div class="pm-card-mark pm-paw" aria-hidden="true">' + icon( 'paw' ) + '</div></div>' +
 				storyBtn +
 				selectHtml( cat ) +

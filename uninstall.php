@@ -25,6 +25,7 @@ function purrfect_match_delete_site_data() {
 
 	delete_option( 'purrfect_match_options' );
 	delete_option( 'purrfect_match_caps_granted' );
+	delete_option( 'purrfect_match_pending_pets' ); // Purrfect_Match_Applications::PENDING_OPTION.
 	wp_clear_scheduled_hook( 'purrfect_match_application_retention' );
 
 	// Every Application, trash included, with its meta (applicants' personal

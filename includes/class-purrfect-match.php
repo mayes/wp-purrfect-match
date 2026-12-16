@@ -438,6 +438,13 @@ class Purrfect_Match {
 			'petUnavailable'     => __( '{name} is no longer available', 'purrfect-match' ),
 			/* translators: {names} is a comma-separated list of two or more pet names; keep the token unchanged. Never say why. */
 			'petsUnavailable'    => __( '{names} are no longer available', 'purrfect-match' ),
+			// Adoption pending (a pet with an approved application).
+			'adoptionPending'    => _x( 'Adoption pending', 'badge on a pet with an approved application', 'purrfect-match' ),
+			'applyPendingNote'   => __( '(an application is already approved)', 'purrfect-match' ),
+			/* translators: {name} is a pet's name; keep the token unchanged. */
+			'petPendingLocked'   => __( '{name} already has an approved application', 'purrfect-match' ),
+			/* translators: {names} is a comma-separated list of two or more pet names; keep the token unchanged. */
+			'petsPendingLocked'  => __( '{names} already have an approved application', 'purrfect-match' ),
 			// Built-in application form.
 			'applyPetsStep'      => _x( 'Pets', 'first step of the application form', 'purrfect-match' ),
 			/* translators: {n} and {total} are step numbers; keep the tokens unchanged. */
@@ -515,6 +522,9 @@ class Purrfect_Match {
 				'adoptionFormMode' => $adoption_mode,
 				'shortlistCap'     => (int) $options['shortlist_cap'],
 				'pausedMessage'    => (string) $options['applications_paused_message'],
+				// Public facts only: which Pets have an approved Application.
+				'pendingIds'        => Purrfect_Match_Applications::pending_pet_ids(),
+				'pendingSelectable' => empty( $options['pending_locked'] ),
 			);
 			if ( Purrfect_Match_Settings::FORM_MODE_BUILTIN === $adoption_mode ) {
 				// No form token here: page caches would serve a stale one. The
