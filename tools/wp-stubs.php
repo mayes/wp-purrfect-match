@@ -30,6 +30,7 @@
  *                                        do_action runs them, as WordPress does
  *   $GLOBALS['pm_wp']['mail']            emails sent: list of array( to, subject, message, headers )
  *   $GLOBALS['pm_wp']['cron']            scheduled events: hook => list of array( time, recurrence ) (duplicates kept, as in WordPress)
+ *   $GLOBALS['pm_wp']['query']           the request: array( 'singular' => post type|'', 'id' => int, 'loop' => bool ) for is_singular/get_the_ID
  *   $GLOBALS['pm_wp']['policy']          privacy-policy text added: plugin name => text
  *   get_posts() understands post_type, post_status ('any' leaves out trash and
  *   auto-draft, as WordPress does; or a list), fields ids, posts_per_page, paged,
@@ -480,6 +481,42 @@ if ( ! function_exists( 'wp_unslash' ) ) {
 if ( ! function_exists( 'sanitize_title' ) ) {
 	function sanitize_title( $title ) {
 		return trim( (string) preg_replace( '/[^a-z0-9]+/', '-', strtolower( strip_tags( (string) $title ) ) ), '-' );
+	}
+}
+if ( ! function_exists( 'get_permalink' ) ) {
+	function get_permalink( $id ) {
+		$post = isset( $GLOBALS['pm_wp']['posts'][ $id ] ) ? $GLOBALS['pm_wp']['posts'][ $id ] : array();
+		return 'https://example.test/pets/' . ( isset( $post['post_name'] ) ? $post['post_name'] : $id ) . '/';
+	}
+}
+if ( ! function_exists( 'get_the_title' ) ) {
+	function get_the_title( $id ) {
+		return isset( $GLOBALS['pm_wp']['posts'][ $id ]['post_title'] ) ? $GLOBALS['pm_wp']['posts'][ $id ]['post_title'] : '';
+	}
+}
+if ( ! function_exists( 'wp_strip_all_tags' ) ) {
+	function wp_strip_all_tags( $text ) {
+		return trim( strip_tags( preg_replace( '@<(script|style)[^>]*?>.*?</\\1>@si', '', (string) $text ) ) );
+	}
+}
+if ( ! function_exists( 'is_singular' ) ) {
+	function is_singular( $type = '' ) {
+		return ! empty( $GLOBALS['pm_wp']['query']['singular'] ) && ( '' === $type || $type === $GLOBALS['pm_wp']['query']['singular'] );
+	}
+}
+if ( ! function_exists( 'in_the_loop' ) ) {
+	function in_the_loop() {
+		return ! empty( $GLOBALS['pm_wp']['query']['loop'] );
+	}
+}
+if ( ! function_exists( 'is_main_query' ) ) {
+	function is_main_query() {
+		return true;
+	}
+}
+if ( ! function_exists( 'get_the_ID' ) ) {
+	function get_the_ID() {
+		return isset( $GLOBALS['pm_wp']['query']['id'] ) ? $GLOBALS['pm_wp']['query']['id'] : 0;
 	}
 }
 if ( ! function_exists( 'human_time_diff' ) ) {

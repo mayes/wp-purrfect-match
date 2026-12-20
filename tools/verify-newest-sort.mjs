@@ -186,6 +186,7 @@ function widgetDom( config ) {
 	const status = element();
 	const more = element();
 	const shortlist = element();
+	const petIndex = element();
 	const apply = element();
 	apply.hidden = true;
 	const controlsSection = element();
@@ -220,6 +221,9 @@ function widgetDom( config ) {
 		if ( selector === '[data-pm-filter]' ) {
 			return filters;
 		}
+		if ( selector === '[data-pm-index]' ) {
+			return config.pets ? [ petIndex ] : [];
+		}
 		if ( selector === '[data-pm-action="clear"]' ) {
 			return [ clear ];
 		}
@@ -249,6 +253,7 @@ function widgetDom( config ) {
 		grid: grid,
 		more: more,
 		shortlist: shortlist,
+		petIndex: petIndex,
 		apply: apply,
 		controlsSection: controlsSection,
 		root: root,
@@ -299,6 +304,11 @@ async function runWidget( options ) {
 	};
 	if ( options.applications ) {
 		config.applications = options.applications;
+	}
+	if ( options.pets ) {
+		config.source = 'pawlytics';
+		config.pets = options.pets;
+		config.organization = [];
 	}
 	if ( Object.prototype.hasOwnProperty.call( options, 'sort' ) ) {
 		config.sort = options.sort;
@@ -386,6 +396,7 @@ async function runWidget( options ) {
 		initial: initial,
 		more: dom.more,
 		shortlist: dom.shortlist,
+		petIndex: dom.petIndex,
 		apply: dom.apply,
 		controlsSection: dom.controlsSection,
 		root: dom.root,
@@ -1414,6 +1425,49 @@ async function testHostedFormPrefill() {
 	assert.doesNotMatch( result.grid.innerHTML, /prefill_/, 'and Cards add nothing' );
 }
 
+const PAWLYTICS_PETS = [
+	{ id: 'pl-0001', name: 'Fixture One', breed: 'Domestic Shorthair', size: '', age: '', city: '', state: '', bio: '', photo: 'https://img.example.test/1-640.jpg', url: 'https://rescue.example.org/pets/fixture-one-a1b2c3/', internal: true, sex: 'female' },
+	{ id: 'pl-0002', name: 'Fixture Two', breed: 'Tabby', size: '', age: '', city: '', state: '', bio: '', photo: '', url: 'https://rescue.example.org/pets/fixture-two-b2c3d4/', internal: true, sex: 'male' }
+];
+
+async function testPawlytics() {
+	// The server prints the Pets: nothing is fetched, resolved or cached, and Cards are painted.
+	const result = await runWidget( {
+		pets: PAWLYTICS_PETS,
+		applications: APPS,
+		adoptionFormUrl: 'https://rescue.example.org/apply/',
+		respond: function () { throw new Error( 'a Pawlytics Widget must not query Petfinder' ); }
+	} );
+	assert.deepEqual( result.calls, [], 'a Pawlytics Widget makes no request at all (no Petfinder, no cache)' );
+	assert.equal( result.errors.length, 0, 'and reports no error' );
+	assert.match( result.grid.innerHTML, /Fixture One/, 'the Cards are painted from the page\'s own data' );
+	assert.match( result.grid.innerHTML, /Fixture Two/, 'every Pet is painted' );
+	assert.equal( result.petIndex.hidden, true, 'the plain Pet links give way to the Cards' );
+	assert.equal( result.storage.getItem( 'pmcache:v2:' ), null, 'nothing is written to the visitor cache' );
+
+	// A Pet page is on this site: same tab, no "opens in a new tab".
+	assert.match( result.grid.innerHTML, /href="https:\/\/rescue\.example\.org\/pets\/fixture-one-a1b2c3\/"(?![^>]*target=)/, 'a Card links to its Pet page in the same tab' );
+	assert.doesNotMatch( result.grid.innerHTML, /pets\/fixture-one-a1b2c3\/"[^>]*target="_blank"/, 'never in a new tab' );
+	assert.doesNotMatch( result.grid.innerHTML, /View profile<\/span><span class="pm-sr-only"> \(opens in a new tab\)/, 'and doesn\'t claim to' );
+	// The hosted Apply still opens elsewhere, and says so.
+	assert.match( result.grid.innerHTML, /pm-cta-adopt"[^>]*target="_blank"[^>]*>[\s\S]*?opens in a new tab/, 'an Apply link to a hosted form still opens a new tab' );
+
+	// The Shortlist is per source: a pick made on Petfinder is not seen here, and the other way round.
+	const storage = new MemoryStorage();
+	seedShortlist( storage, [ { id: 'pl-0001', name: 'Fixture One', photo: '', url: '' } ] );
+	const other = await runWidget( { pets: PAWLYTICS_PETS, applications: APPS, storage: storage, respond: function () { throw new Error( 'no fetch' ); } } );
+	assert.doesNotMatch( other.shortlist.innerHTML, /Selected: Fixture One/, 'picks saved under the Petfinder key are not carried into a Pawlytics site' );
+	assert.equal( storage.getItem( 'pmshortlist:v1:pawlytics' ), null, 'the Pawlytics site keeps its own, empty, list' );
+	assert.notEqual( storage.getItem( SHORTLIST_KEY ), null, 'and the old list is left where it was' );
+	other.root.dispatch( 'change', { target: selectBox( 'pl-0002', true ) } );
+	assert.notEqual( storage.getItem( 'pmshortlist:v1:pawlytics' ), null, 'a pick on a Pawlytics site is saved under its own key' );
+
+	// A Petfinder Widget is untouched by all this: it still fetches, and its links open a new tab.
+	const pf = await runWidget( { respond: function () { return searchResponse( animals( 'Plain', 2 ) ); } } );
+	assert.ok( pf.calls.length > 0, 'a Petfinder Widget still fetches from Petfinder' );
+	assert.match( pf.grid.innerHTML, /pm-name-link" href="[^"]*" target="_blank" rel="noopener noreferrer"/, 'and its Cards still open Petfinder in a new tab' );
+}
+
 async function main() {
 	assertEs5ProductionSyntax();
 	await testAllowListAndDefaultParity();
@@ -1438,6 +1492,7 @@ async function main() {
 	await testBuiltinOpensFromHashAndCancels();
 	await testAdoptionPending();
 	await testHostedFormPrefill();
+	await testPawlytics();
 	console.log( 'JAVASCRIPT SORT CONTRACT VERIFICATION PASSED' );
 }
 

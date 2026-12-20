@@ -212,7 +212,12 @@ class Purrfect_Match_Application_Admin {
 			/* translators: %s: pet name. */
 			$link = '<a href="' . esc_url( $url ) . '" title="' . esc_attr( sprintf( __( 'Every application for %s', 'purrfect-match' ), $pet['name'] ) ) . '">' . esc_html( $pet['name'] ) . '</a>';
 			if ( $listings ) {
-				$listing = trailingslashit( $options['petfinder_url'] ) . 'petdetail/' . rawurlencode( $pet['id'] );
+				// Pawlytics: the Pet's page on this site; Petfinder: its listing there.
+				$listing = Purrfect_Match_Pawlytics_Sync::source_is_pawlytics() ? Purrfect_Match_Pet_Pages::url_for( $pet['id'] ) : trailingslashit( $options['petfinder_url'] ) . 'petdetail/' . rawurlencode( $pet['id'] );
+				if ( '' === $listing ) {
+					$links[] = $link;
+					continue;
+				}
 				/* translators: %s: pet name. */
 				$link .= ' (<a href="' . esc_url( $listing ) . '" target="_blank" rel="noopener noreferrer">' . esc_html__( 'listing', 'purrfect-match' ) . '<span class="screen-reader-text"> ' . esc_html( sprintf( __( 'for %s (opens in a new tab)', 'purrfect-match' ), $pet['name'] ) ) . '</span></a>)';
 			}

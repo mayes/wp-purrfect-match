@@ -167,6 +167,7 @@ class Purrfect_Match_REST {
 }
 
 require $root . '/includes/class-settings.php';
+require $root . '/includes/class-pawlytics-sync.php';
 require $root . '/includes/class-purrfect-match.php';
 
 $defaults = Purrfect_Match_Settings::defaults();

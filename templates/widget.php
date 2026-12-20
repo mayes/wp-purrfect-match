@@ -172,10 +172,10 @@ if ( $pm_show_org_website ) {
 			<?php endif; ?><?php if ( isset( $config['applications'] ) ) : ?><div class="pm-shortlist" data-pm-shortlist></div>
 			<?php endif; ?><?php if ( isset( $config['applications']['applyUrl'] ) ) : ?><div class="pm-apply" data-pm-apply hidden></div>
 			<?php endif; ?><div class="pm-grid" data-pm-grid role="list" aria-labelledby="<?php echo esc_attr( $pm_results_id ); ?>" aria-busy="false"></div>
-			<noscript>
+			<?php if ( isset( $config['source'] ) ) : echo Purrfect_Match_Pet_Pages::index_html(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- each value escaped in index_html(). ?><?php endif; ?><noscript>
 				<div class="pm-state">
 					<h4 class="pm-state-title"><?php esc_html_e( 'Turn on JavaScript to see our adoptable pets', 'purrfect-match' ); ?></h4>
-					<p class="pm-state-text"><?php esc_html_e( 'The live listings load in your browser.', 'purrfect-match' ); ?></p>
+					<p class="pm-state-text"><?php echo isset( $config['source'] ) ? esc_html__( 'Every pet is listed above.', 'purrfect-match' ) : esc_html__( 'The live listings load in your browser.', 'purrfect-match' ); ?></p>
 					<?php
 					$pm_noscript_links = array_filter(
 						array(

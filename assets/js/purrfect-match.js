@@ -652,6 +652,11 @@
 			cfg = {};
 		}
 		cfg.sort = normalizeSortMode( cfg.sort );
+		// One Shortlist per Listing source, so a source switch starts picks empty and
+		// ids from one source never meet the other's.
+		if ( cfg.source ) {
+			SHORTLIST_KEY = 'pmshortlist:v1:' + String( cfg.source );
+		}
 
 		var strings = cfg.strings || {};
 		function message( key, fallback, values ) {
@@ -1424,6 +1429,9 @@
 			var storyId = cardId + '-story';
 			var storyNameId = cardId + '-story-name';
 			var newTab = '<span class="pm-sr-only"> ' + escapeHtml( message( 'newTab', '(opens in a new tab)' ) ) + '</span>';
+			// A Pet page on this site opens in the same tab; Petfinder listings open a new one.
+			var ext = cat.internal ? '' : ' target="_blank" rel="noopener noreferrer"';
+			var viewTab = cat.internal ? '' : newTab;
 
 			var media = photo
 				? '<img class="pm-card-img" src="' + photo + '" alt="' + escapeHtml( message( 'photoOf', 'Photo of {name}', { name: rawName } ) ) + '" loading="lazy" decoding="async" />'
@@ -1439,32 +1447,32 @@
 				: '';
 
 			var ctas;
-			var viewLink = '<a class="pm-cta-view" href="' + url + '" target="_blank" rel="noopener noreferrer"><span>' + escapeHtml( message( 'viewProfile', 'View profile' ) ) + '</span>' + newTab + '</a>';
+			var viewLink = '<a class="pm-cta-view" href="' + url + '"' + ext + '><span>' + escapeHtml( message( 'viewProfile', 'View profile' ) ) + '</span>' + viewTab + '</a>';
 			if ( cat.id && isLocked( cat.id ) && ( applyEl || cfg.adoptionFormUrl ) ) {
 				// An approved application holds this Pet: no Apply, in any mode.
 				ctas = viewLink;
 			} else if ( applyEl && cat.id ) {
 				ctas =
 					'<button type="button" class="pm-cta pm-cta-adopt" data-pm-action="apply-pet" data-pm-id="' + escapeHtml( cat.id ) + '">' + icon( 'mail' ) + '<span>' + escapeHtml( message( 'apply', 'Apply to adopt' ) ) + '</span><span class="pm-sr-only"> ' + name + '</span></button>' +
-					'<a class="pm-cta-view" href="' + url + '" target="_blank" rel="noopener noreferrer"><span>' + escapeHtml( message( 'viewProfile', 'View profile' ) ) + '</span>' + newTab + '</a>';
+					'<a class="pm-cta-view" href="' + url + '"' + ext + '><span>' + escapeHtml( message( 'viewProfile', 'View profile' ) ) + '</span>' + viewTab + '</a>';
 			} else if ( cfg.adoptionFormUrl ) {
 				ctas =
 					'<a class="pm-cta pm-cta-adopt" href="' + escapeHtml( safeUrl( adoptionLink( cat ) ) ) + '" target="_blank" rel="noopener noreferrer">' + icon( 'mail' ) + '<span>' + escapeHtml( message( 'apply', 'Apply to adopt' ) ) + '</span>' + newTab + '</a>' +
-					'<a class="pm-cta-view" href="' + url + '" target="_blank" rel="noopener noreferrer"><span>' + escapeHtml( message( 'viewProfile', 'View profile' ) ) + '</span>' + newTab + '</a>';
+					'<a class="pm-cta-view" href="' + url + '"' + ext + '><span>' + escapeHtml( message( 'viewProfile', 'View profile' ) ) + '</span>' + viewTab + '</a>';
 			} else {
 				ctas =
-					'<a class="pm-cta" href="' + url + '" target="_blank" rel="noopener noreferrer"><span>' + escapeHtml( message( 'meetPet', 'Meet {name}', { name: rawName } ) ) + '</span>' + icon( 'arrow' ) + newTab + '</a>';
+					'<a class="pm-cta" href="' + url + '"' + ext + '><span>' + escapeHtml( message( 'meetPet', 'Meet {name}', { name: rawName } ) ) + '</span>' + icon( 'arrow' ) + viewTab + '</a>';
 			}
 
 			var front =
 				'<div class="pm-card-front">' +
 				// Same destination as the name link, so keep it out of the tab
 				// order and the accessibility tree (one link per pet for AT).
-				'<a class="pm-media-link" href="' + url + '" target="_blank" rel="noopener noreferrer" tabindex="-1" aria-hidden="true">' +
+				'<a class="pm-media-link" href="' + url + '"' + ext + ' tabindex="-1" aria-hidden="true">' +
 				'<div class="pm-card-media">' + media + badgeHtml + '</div></a>' +
 				'<div class="pm-card-body">' +
 				'<div class="pm-card-head"><div>' +
-				'<h4 class="pm-name" id="' + nameId + '"><a class="pm-name-link" href="' + url + '" target="_blank" rel="noopener noreferrer">' + name + newTab + '</a></h4>' +
+				'<h4 class="pm-name" id="' + nameId + '"><a class="pm-name-link" href="' + url + '"' + ext + '>' + name + viewTab + '</a></h4>' +
 				breedHtml + locHtml +
 				// In the body, not the photo link: that link is hidden from screen readers.
 				( cat.id && isPending( cat.id ) ? '<div class="pm-pending-row"><span class="pm-pending">' + escapeHtml( message( 'adoptionPending', 'Adoption pending' ) ) + '</span></div>' : '' ) +
@@ -1813,6 +1821,10 @@
 			hydrateFilterOptions();
 			injectSchema( cats );
 			resetAndPaint();
+			// The plain Pet links (for visitors without JavaScript) give way to the Cards.
+			each( root.querySelectorAll( '[data-pm-index]' ), function ( el ) {
+				el.hidden = true;
+			} );
 			if ( shortlistEl ) {
 				if ( fresh ) {
 					pruneShortlist();
@@ -1859,6 +1871,14 @@
 		function load() {
 			var orgs = Array.isArray( cfg.organization ) ? cfg.organization : [];
 			if ( loading ) {
+				return;
+			}
+
+			// Pawlytics: the server already printed the Pets (ADR 0010), so
+			// there is nothing to fetch, resolve or cache.
+			if ( cfg.source === 'pawlytics' ) {
+				setBusy( true );
+				useCats( Array.isArray( cfg.pets ) ? cfg.pets : [], true );
 				return;
 			}
 

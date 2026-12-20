@@ -215,9 +215,9 @@ pm_pl_true( false === strpos( $empty_field, 'pawlytics_key_clear' ) && false ===
 // The new settings add nothing to the Widget, whatever the source, until the sync feeds it.
 pm_wp_save_settings( $base + array( 'pawlytics_key_clear' => '1' ) );
 list( $baseline_html, $baseline_config ) = pm_pl_render();
-foreach ( array( 'petfinder', 'pawlytics' ) as $source ) {
+foreach ( array( 'petfinder' ) as $source ) {
 	pm_wp_save_settings( $base + array( 'listing_source' => $source, 'pawlytics_key' => $KEY ) );
-		list( $html, $config ) = pm_pl_render();
+	list( $html, $config ) = pm_pl_render();
 	pm_pl_same( pm_pl_output( $baseline_html ), pm_pl_output( $html ), 'with ' . $source . ' chosen and a key saved, the Widget\'s HTML and config are unchanged' );
 	pm_pl_same( $baseline_config, $config, 'and its config' );
 	pm_pl_true( false === strpos( json_encode( $config ), 'ABCDEF' ) && false === stripos( $html, 'pawlytics' ), 'the key and the source never reach the page' );
@@ -302,6 +302,7 @@ $PET_A = 'a1b2c3d4-0000-4000-8000-000000000001';
 $PET_B = 'b2c3d4e5-0000-4000-8000-000000000002';
 $PET_C = 'c3d4e5f6-0000-4000-8000-000000000003';
 $PET_D = 'd4e5f607-0000-4000-8000-000000000004';
+$GLOBALS['PET_A_ID'] = $PET_A;
 
 /* ---- The mapper ----------------------------------------------------------- */
 
@@ -715,12 +716,119 @@ $settings->render_field( array( 'key' => 'pawlytics_key', 'type' => 'secret', 'd
 $field = ob_get_clean();
 pm_pl_true( false === strpos( $field, 'Sync now' ), 'with Petfinder chosen there is no Sync now' );
 
-/* ---- Nothing about Pet posts reaches the Widget yet ---------------------------- */
+/* ---- Ticket 03: the Widget is served from Pet posts ---------------------------- */
 
+// Petfinder: the Widget is byte-identical with or without synced Pet posts around.
+pm_wp_save_settings( $base + array( 'listing_source' => 'petfinder', 'pawlytics_key' => $KEY ) );
+list( $html_pf, $config_pf ) = pm_pl_render();
+pm_pl_same( pm_pl_output( $baseline_html ), pm_pl_output( $html_pf ), 'on Petfinder, synced Pet posts change nothing in the Widget HTML' );
+pm_pl_true( ! isset( $config_pf['pets'] ) && ! isset( $config_pf['source'] ), 'and the config carries no Pet data and no source' );
+pm_pl_true( false === strpos( $html_pf, 'data-pm-index' ), 'nor any Pet links' );
+
+// Pawlytics: the server prints the Cards' data; Petfinder is not in the picture.
+$GLOBALS['pm_wp']['posts'][ pm_pl_post_for( $PET_C ) ]['post_status'] = 'publish';
+pm_pl_serve( $full );
+Purrfect_Match_Pawlytics_Sync::run();
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY, 'type' => 'cat' ) );
+list( $html_pl, $config_pl ) = pm_pl_render();
+pm_pl_same( 'pawlytics', $config_pl['source'], 'with Pawlytics, the config names the source' );
+$by_name = array();
+foreach ( $config_pl['pets'] as $card ) {
+	$by_name[ $card['name'] ] = $card;
+}
+pm_pl_same( array( 'Fixture Cat Four', 'Fixture Cat One', 'Fixture Cat Two' ), ( function () use ( $by_name ) {
+	$names = array_keys( $by_name );
+	sort( $names );
+	return $names;
+} )(), 'the Animal type setting (cat) lists the cats and leaves the dog out' );
+$cat_a = $by_name['Fixture Cat One'];
+pm_pl_same( array( $PET_A, true, 'https://img.example.test/1-640.jpg', 'female', 'Domestic Shorthair Mix', 'https://example.test/pets/fixture-cat-one-a1b2c3/' ), array( $cat_a['id'], $cat_a['internal'], $cat_a['photo'], $cat_a['sex'], $cat_a['breed'], $cat_a['url'] ), 'a Card carries its id, the first photo, sex, breed and the Pet page link, marked as a page on this site' );
+pm_pl_true( 'Staff rewrote this story.' === $cat_a['bio'] && false === strpos( $cat_a['bio'], '<' ), 'its bio is the Story as plain text' );
+pm_pl_true( false === strpos( $html_pl . json_encode( $config_pl ), 'SENTINEL' ) && false === strpos( $html_pl, 'ABCDEF' ), 'no sensitive field and not the key reach the page' );
+pm_pl_true( false === strpos( json_encode( $config_pl ), 'api.pawlytics.com' ), 'and the Pawlytics address is not in the page either' );
+pm_pl_same( '', $config_pl['petfinderMemberUrl'], 'the Petfinder member link is not offered on a Pawlytics site' );
+pm_pl_same( 3, preg_match_all( '#<li><a href="https://example\.test/pets/[a-z0-9-]+/">Fixture Cat#', $html_pl ), 'every Pet page is linked in plain HTML, no script needed' );
+pm_pl_true( false !== strpos( $html_pl, 'data-pm-index' ), 'in a list the script hides once it has painted the Cards' );
+
+// The plain links cover every Pet page, whatever the Animal type; adopted Pets are links but not Cards.
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY, 'type' => 'dog' ) );
+list( $html_dogs, $config_dogs ) = pm_pl_render();
+pm_pl_true( 1 === preg_match( '#<li><a href="[^"]*fixture-cat-one-a1b2c3/">#', $html_dogs ) && 1 === preg_match( '#<li><a href="[^"]*fixture-dog-three-c3d4e5/">#', $html_dogs ), 'with the Animal type set to dogs, the plain links still reach every Pet page' );
+pm_pl_true( false !== strpos( $html_dogs, 'Every pet is listed above.' ), 'and the no-script note says so' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY, 'type' => 'cat' ) );
+update_post_meta( pm_pl_post_for( $PET_B ), '_pm_pl_status', 'adopted' );
+list( $html_ad, $config_ad ) = pm_pl_render();
+pm_pl_true( ! in_array( 'Fixture Cat Two', array_column( $config_ad['pets'], 'name' ), true ) && 1 === preg_match( '#<li><a href="[^"]*fixture-cat-two-b2c3d4/">#', $html_ad ), 'an adopted Pet is not a Card, but its page is still linked' );
+update_post_meta( pm_pl_post_for( $PET_B ), '_pm_pl_status', 'adoptable' );
+
+// Staff may put HTML in a Story and markup in a name: Cards get plain text, the link list is escaped.
+$post_a_row = $GLOBALS['pm_wp']['posts'][ pm_pl_post_for( $PET_A ) ];
+$GLOBALS['pm_wp']['posts'][ pm_pl_post_for( $PET_A ) ]['post_content'] = '<p>Hello <b>there</b> &amp; welcome<script>alert(1)</script></p>';
+$GLOBALS['pm_wp']['posts'][ pm_pl_post_for( $PET_A ) ]['post_title']   = 'Odd <i>Name</i> & Co';
+list( $html_x, $config_x ) = pm_pl_render();
+$odd = array_values( array_filter( $config_x['pets'], function ( $c ) { return $c['id'] === $GLOBALS['PET_A_ID']; } ) );
+pm_pl_same( 'Hello there & welcome', $odd[0]['bio'], 'a Story with HTML becomes plain text on the Card' );
+pm_pl_true( false !== strpos( $html_x, '>Odd &lt;i&gt;Name&lt;/i&gt; &amp; Co</a>' ) && false === strpos( $html_x, '<i>Name</i>' ), 'a name with markup is escaped in the plain Pet links' );
+$GLOBALS['pm_wp']['posts'][ pm_pl_post_for( $PET_A ) ] = $post_a_row;
+
+// Dogs when asked; drafts and trash never show.
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY, 'type' => 'dog' ) );
+list( , $config_dog ) = pm_pl_render();
+pm_pl_same( array( 'Fixture Dog Three' ), array_column( $config_dog['pets'], 'name' ), 'the Animal type setting can choose dogs' );
+$post_a_now = pm_pl_post_for( $PET_A );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY, 'type' => 'cat' ) );
+foreach ( array( 'draft', 'trash' ) as $hidden ) {
+	$GLOBALS['pm_wp']['posts'][ $post_a_now ]['post_status'] = $hidden;
+	list( $html_h, $config_h ) = pm_pl_render();
+	pm_pl_true( ! in_array( 'Fixture Cat One', array_column( $config_h['pets'], 'name' ), true ) && false === strpos( $html_h, 'fixture-cat-one-a1b2c3' ), 'a ' . $hidden . ' Pet is in neither the Cards nor the plain links' );
+}
+$GLOBALS['pm_wp']['posts'][ $post_a_now ]['post_status'] = 'publish';
+
+// No Pets yet: nothing to list, and no empty link list.
+$saved_posts = $GLOBALS['pm_wp']['posts'];
+$saved_meta  = $GLOBALS['pm_wp']['meta'];
+$GLOBALS['pm_wp']['posts'] = array();
+list( $html_none, $config_none ) = pm_pl_render();
+pm_pl_same( array( array(), false ), array( $config_none['pets'], false !== strpos( $html_none, 'data-pm-index' ) ), 'with no Pets synced the Widget has an empty list and no link list' );
+$GLOBALS['pm_wp']['posts'] = $saved_posts;
+$GLOBALS['pm_wp']['meta']  = $saved_meta;
+
+// The Pet page panel.
+$GLOBALS['pm_wp']['query'] = array( 'singular' => '', 'id' => 0, 'loop' => false );
+$hooks = new Purrfect_Match_Pet_Pages();
+pm_pl_same( '<p>x</p>', $hooks->add_details( '<p>x</p>' ), 'outside a Pet page the content is untouched' );
+pm_pl_true( isset( $GLOBALS['pm_wp']['hooks']['the_content'] ), 'the details panel is registered on the_content' );
+$GLOBALS['pm_wp']['query'] = array( 'singular' => 'post', 'id' => $post_a_now, 'loop' => true );
+pm_pl_same( '<p>x</p>', $hooks->add_details( '<p>x</p>' ), 'nor on another kind of page' );
+$GLOBALS['pm_wp']['query'] = array( 'singular' => 'pm_pet', 'id' => $post_a_now, 'loop' => false );
+pm_pl_same( '<p>x</p>', $hooks->add_details( '<p>x</p>' ), 'nor outside the main loop (excerpts, widgets)' );
+$GLOBALS['pm_wp']['query'] = array( 'singular' => 'pm_pet', 'id' => $post_a_now, 'loop' => true );
+$page = $hooks->add_details( '<p>x</p>' );
+pm_pl_true( 0 === strpos( $page, '<p>x</p>' ), 'on a Pet page the Story stays first' );
+pm_pl_true( 1 === preg_match( '#<dt>Sex</dt><dd>Female</dd>#', $page ) && 1 === preg_match( '#<dt>Good with dogs</dt><dd>Yes</dd>#', $page ) && 1 === preg_match( '#<dt>Good with cats</dt><dd>No</dd>#', $page ) && 1 === preg_match( '#<dt>House-trained</dt><dd>Yes</dd>#', $page ), 'the panel shows sex and the flags that are known' );
+pm_pl_true( false === strpos( $page, 'children' ), 'and leaves out a flag Pawlytics doesn\'t know' );
+pm_pl_true( false === strpos( $page, 'Adoption pending' ) && false === strpos( $page, 'Apply to adopt' ), 'with no pending Application and no hosted form, neither a badge nor Apply' );
+update_option( Purrfect_Match_Applications::PENDING_OPTION, array( $PET_A ) );
+pm_pl_true( false !== strpos( $hooks->add_details( '' ), 'Adoption pending' ), 'an approved Application shows the Adoption pending badge' );
+update_option( Purrfect_Match_Applications::PENDING_OPTION, array() );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY, 'applications' => 1, 'adoption_form_mode' => 'link', 'adoption_form_url' => 'https://forms.example.test/adopt' ) );
+pm_pl_true( 1 === preg_match( '#href="https://forms\.example\.test/adopt\?pet=Fixture(\+|%20)Cat(\+|%20)One&(amp;|\#038;)?pet_id=' . $PET_A . '"[^>]*>Apply to adopt#', $hooks->add_details( '' ) ), 'in hosted-form mode the panel offers Apply, naming the Pet' );
+update_option( Purrfect_Match_Applications::PENDING_OPTION, array( $PET_A ) );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY, 'applications' => 1, 'adoption_form_mode' => 'link', 'pending_locked' => 1, 'adoption_form_url' => 'https://forms.example.test/adopt' ) );
+pm_pl_true( false === strpos( $hooks->add_details( '' ), 'Apply to adopt' ) && false !== strpos( $hooks->add_details( '' ), 'Adoption pending' ), 'a Pet held by an approved Application shows the badge and no Apply, as on its Card' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY, 'applications' => 1, 'adoption_form_mode' => 'link', 'adoption_form_url' => 'https://forms.example.test/adopt' ) );
+pm_pl_true( false !== strpos( $hooks->add_details( '' ), 'Apply to adopt' ), 'unless the site lets pending Pets still be applied for' );
+update_option( Purrfect_Match_Applications::PENDING_OPTION, array() );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY, 'applications' => 1, 'adoption_form_mode' => 'off', 'adoption_form_url' => 'https://forms.example.test/adopt' ) );
+pm_pl_true( false === strpos( $hooks->add_details( '' ), 'Apply to adopt' ), 'with the form Off there is no Apply' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY, 'adoption_form_url' => 'https://forms.example.test/adopt' ) );
+pm_pl_true( false !== strpos( $hooks->add_details( '' ), 'Apply to adopt' ), 'with Applications off, a configured hosted form still gets its Apply link, as on Cards' );
 pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) );
-list( $html_with_pets, $config_with_pets ) = pm_pl_render();
-pm_pl_same( $baseline_config, $config_with_pets, 'with Pet posts synced, the Widget config is still unchanged (the Widget switches over in ticket 03)' );
-pm_pl_true( false === strpos( $html_with_pets, 'Fixture' ), 'and no synced Pet appears in the page' );
+$GLOBALS['pm_wp']['query'] = array();
+
+// Applications link a Pet to its page.
+pm_pl_same( 'https://example.test/pets/fixture-cat-one-a1b2c3/', Purrfect_Match_Pet_Pages::url_for( $PET_A ), 'a Pet id resolves to its Pet page' );
+pm_pl_same( '', Purrfect_Match_Pet_Pages::url_for( 'unknown-id' ), 'an unknown id has no page' );
 
 /* ---- The wp-config constant overrides the option ---------------------------- */
 

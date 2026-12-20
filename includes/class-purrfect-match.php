@@ -50,6 +50,13 @@ class Purrfect_Match {
 	public $pawlytics_sync;
 
 	/**
+	 * Pet pages: the Pawlytics Widget data and the details panel.
+	 *
+	 * @var Purrfect_Match_Pet_Pages
+	 */
+	public $pet_pages;
+
+	/**
 	 * Built-in Applications (module on only).
 	 *
 	 * @var Purrfect_Match_Applications
@@ -128,6 +135,8 @@ class Purrfect_Match {
 		$this->pawlytics->hooks();
 		$this->pawlytics_sync = new Purrfect_Match_Pawlytics_Sync();
 		$this->pawlytics_sync->hooks();
+		$this->pet_pages = new Purrfect_Match_Pet_Pages();
+		$this->pet_pages->hooks();
 
 		$this->applications = new Purrfect_Match_Applications();
 		$this->applications->hooks();
@@ -546,6 +555,14 @@ class Purrfect_Match {
 			'canWrite'          => current_user_can( 'edit_pages' ),
 			'strings'           => $this->frontend_strings(),
 		);
+
+		// Pawlytics: the server prints the Pets (ADR 0010). One data path: the
+		// script renders these exactly as it renders Petfinder results.
+		if ( Purrfect_Match_Pawlytics_Sync::source_is_pawlytics() ) {
+			$config['source']             = 'pawlytics';
+			$config['pets']               = Purrfect_Match_Pet_Pages::cards( $config['type'], (string) ( $config['strings']['breedMix'] ?? '{breed} Mix' ) );
+			$config['petfinderMemberUrl'] = '';
+		}
 
 		// Only sites with the Applications module on carry its settings.
 		if ( null !== $adoption_mode ) {

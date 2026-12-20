@@ -9,6 +9,7 @@ if ( 'cli' !== PHP_SAPI ) {
 
 define( 'ABSPATH', __DIR__ . DIRECTORY_SEPARATOR );
 require dirname( __DIR__ ) . '/includes/class-settings.php';
+require dirname( __DIR__ ) . '/includes/class-pawlytics-sync.php';
 require dirname( __DIR__ ) . '/includes/class-purrfect-match.php';
 
 function pm_test_luminance( $hex ) {
