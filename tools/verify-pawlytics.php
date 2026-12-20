@@ -2140,4 +2140,77 @@ $settings->render_field( array( 'key' => 'pawlytics_key', 'type' => 'secret', 'd
 $const_field = ob_get_clean();
 pm_pl_true( false === strpos( $const_field, 'type="password"' ) && false === strpos( $const_field, 'ZZZZ9999' ) && false !== strpos( $const_field, 'wp-config' ), 'with the constant set the field is a note, with no input and no key' );
 
+/* ---- Ticket 12: privacy wording ---------------------------------------------------------- */
+
+$GLOBALS['pm_wp']['policy'] = array();
+pm_wp_save_settings( $base + array( 'listing_source' => 'petfinder' ) );
+( new Purrfect_Match_Pawlytics_Sync() )->add_policy_text();
+pm_pl_same( array(), $GLOBALS['pm_wp']['policy'], 'a Petfinder site gets no Pawlytics privacy wording' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) );
+( new Purrfect_Match_Pawlytics_Sync() )->add_policy_text();
+$policy = isset( $GLOBALS['pm_wp']['policy']['Purrfect Match (Pawlytics)'] ) ? $GLOBALS['pm_wp']['policy']['Purrfect Match (Pawlytics)'] : '';
+pm_pl_true( false !== strpos( $policy, 'nothing about you is sent to Pawlytics' ) && false !== strpos( $policy, 'image servers' ), 'a Pawlytics site gets suggested privacy wording: what is read, and that photos load from Pawlytics' );
+pm_pl_true( isset( $GLOBALS['pm_wp']['hooks']['admin_init'] ), 'added from admin_init' );
+
+/* ---- Ticket 12: uninstall leaves nothing behind -------------------------------------------- */
+
+// Seed: Pet posts in every state, with staff and sync meta; every option; the schedules.
+pm_s4_fresh( pm_o_pets( array( pm_pl_record( 'un100000-0000-4000-8000-000000000001', 'Gone One' ), pm_pl_record( 'un200000-0000-4000-8000-000000000002', 'Gone Two' ) ) ) );
+$un_posts = array_keys( pm_pl_pets() );
+$GLOBALS['pm_wp']['posts'][ $un_posts[1] ]['post_status'] = 'trash';
+$un_draft = wp_insert_post( array( 'post_type' => 'pm_pet', 'post_status' => 'draft', 'post_title' => 'Draft Pet' ) );
+update_post_meta( $un_posts[0], '_pm_success_story', 'A story.' );
+update_post_meta( $un_posts[0], '_pm_featured', '1' );
+$un_other = wp_insert_post( array( 'post_type' => 'post', 'post_status' => 'publish', 'post_title' => 'A blog post' ) );
+foreach ( array( 'purrfect_match_pawlytics_last_ok', 'purrfect_match_pawlytics_org', 'purrfect_match_pawlytics_org_error', 'purrfect_match_site_numbers', 'purrfect_match_pawlytics_cursor', 'purrfect_match_pawlytics_retry_at', 'pm_pawlytics_sync_lock', 'purrfect_match_pet_rewrite', 'purrfect_match_died_pets', Purrfect_Match_Pawlytics_Sync::RESULT_OPTION ) as $name ) {
+	update_option( $name, array( 'x' ) );
+}
+$GLOBALS['pm_wp']['options']['unrelated_option'] = 'keep';
+foreach ( array( Purrfect_Match_Pawlytics_Sync::CRON_HOOK, Purrfect_Match_Site_Numbers::CRON_HOOK ) as $hook ) {
+	wp_schedule_event( time(), 'daily', $hook );
+}
+// The plugin's own option names, as the code knows them: uninstall.php must remove each.
+$plugin_options = array( Purrfect_Match_Settings::OPTION, Purrfect_Match_Pawlytics_Sync::RESULT_OPTION, Purrfect_Match_Pawlytics_Sync::LAST_OK_OPTION, Purrfect_Match_Pawlytics_Sync::CURSOR_OPTION, Purrfect_Match_Pawlytics_Sync::RETRY_OPTION, Purrfect_Match_Pawlytics_Sync::LOCK, Purrfect_Match_Pawlytics_Sync::FLUSHED_OPTION, Purrfect_Match_Pawlytics_Org::OPTION, Purrfect_Match_Pawlytics_Org::ERROR, Purrfect_Match_Site_Numbers::OPTION, Purrfect_Match_Pet_Outcomes::DIED_OPTION, Purrfect_Match_Applications::PENDING_OPTION );
+
+// WordPress pieces uninstall.php uses.
+if ( ! function_exists( 'wp_roles' ) ) {
+	function wp_roles() {
+		return (object) array( 'role_objects' => array() );
+	}
+}
+if ( ! function_exists( 'is_multisite' ) ) {
+	function is_multisite() {
+		return false;
+	}
+}
+$GLOBALS['wpdb'] = new class() {
+	public $options = 'wp_options';
+	public $queries = array();
+	public function esc_like( $text ) {
+		return addcslashes( $text, '_%\\' );
+	}
+	public function prepare( $query, ...$args ) {
+		return vsprintf( str_replace( '%s', "'%s'", $query ), $args );
+	}
+	public function query( $sql ) {
+		$this->queries[] = $sql;
+		return 0;
+	}
+};
+define( 'WP_UNINSTALL_PLUGIN', 'purrfect-match/purrfect-match.php' );
+require dirname( __DIR__ ) . '/uninstall.php';
+
+$left = array_filter( $GLOBALS['pm_wp']['posts'], function ( $post ) { return 'pm_pet' === $post['post_type']; } );
+pm_pl_same( array(), $left, 'uninstall deletes every Pet post, published, draft or trashed' );
+foreach ( array_merge( $un_posts, array( $un_draft ) ) as $id ) {
+	pm_pl_true( ! isset( $GLOBALS['pm_wp']['meta'][ $id ] ), 'and all its meta (sync fields, Success story, staff pick)' );
+}
+pm_pl_true( isset( $GLOBALS['pm_wp']['posts'][ $un_other ] ), 'leaving other posts alone' );
+foreach ( $plugin_options as $name ) {
+	pm_pl_true( ! array_key_exists( $name, $GLOBALS['pm_wp']['options'] ), 'uninstall deletes the option ' . $name );
+}
+pm_pl_same( 'keep', $GLOBALS['pm_wp']['options']['unrelated_option'], 'and leaves other plugins\' options alone' );
+pm_pl_true( empty( $GLOBALS['pm_wp']['cron'][ Purrfect_Match_Pawlytics_Sync::CRON_HOOK ] ) && empty( $GLOBALS['pm_wp']['cron'][ Purrfect_Match_Site_Numbers::CRON_HOOK ] ), 'it stops the sync and Site numbers jobs' );
+pm_pl_true( false !== strpos( implode( "\n", $GLOBALS['wpdb']->queries ), '_transient\_pm\_pawlytics\_%' ) && false !== strpos( implode( "\n", $GLOBALS['wpdb']->queries ), '_transient\_timeout\_pm\_pawlytics\_%' ), 'and deletes the Pawlytics transients (test results), with their timeouts' );
+
 echo "PAWLYTICS VERIFICATION PASSED\n";

@@ -33,6 +33,17 @@ organization ID and drop in the shortcode.
 * Card display toggles (location, story, breed, badge) and a flip-to-read pet story.
 * Settings screen with a live style preview and built-in Help, plus a Petfinder Explorer tool (Tools → Petfinder Explorer).
 
+**Pawlytics as the Listing source (optional)**
+
+If your rescue keeps its records in Pawlytics, choose Pawlytics as the Listing
+source and add your Pawlytics API key. Your site's server then copies only the
+public details of your adoptable and in-foster pets into its own Pet pages and
+keeps them current; visitors' browsers never contact Pawlytics for listings.
+You get a page per pet (photos, story, details, Apply, structured data), Sex
+and Good with filters and real ages, an Adopted gallery of Success stories,
+a Featured pets strip, your organization's details, and live figures such as
+"adopted this year". Petfinder stays the default and is unchanged.
+
 == Installation ==
 
 1. Upload the `purrfect-match` folder to `/wp-content/plugins/`, or install the ZIP via Plugins → Add New → Upload.
@@ -73,6 +84,36 @@ Compact four-card teaser ordered by Petfinder publication time:
 * `api_base`, `s3_url`, `petfinder_url` — advanced endpoint overrides; these match Petfinder's public widget and rarely need changing.
 
 Values for `type`, `status`, and `sort` are case-insensitive.
+
+**With Pawlytics as the Listing source**
+
+1. Ask Pawlytics to turn on API access for your organization and create a key.
+2. In **Settings → Purrfect Match → Listing**, choose **Pawlytics**, paste the
+   key (or define `PURRFECT_MATCH_PAWLYTICS_KEY` in `wp-config.php`), save, and
+   press **Test connection**, then **Sync now**.
+3. Pets sync every 15 minutes through Pawlytics' change feed, with a full read
+   daily. Each gets a Pet page under the **Pet page address** (default `pets`).
+
+Extra shortcodes and attributes (Pawlytics only):
+
+* `[purrfect_match featured="newest"]` — a strip of pets: `newest`, `longest`
+  (waiting longest), `foster` (needing a foster) or `staff` (ticked **Feature
+  this Pet** on the pet's screen); `limit` sets how many (default 4).
+* `[purrfect_match_adopted]` — the Adopted gallery of Success stories (`limit`,
+  `title`, `fallback`); `show="memorial"` lists only memorials staff publish.
+* `[purrfect_match_org]` — your organization's details from Pawlytics (`show`
+  picks fields: logo, name, about, mission, phone, email, website, address;
+  `fallback`).
+* `[purrfect_match_stat show="adopted" year="2026"]` — one figure: `adopted`,
+  `taken_in` (with `year` or `since="2025-01-01"`), `available`,
+  `needing_foster` or `fee`; `round="100"` shows "500+"; `fallback` text shows
+  whenever a figure isn't available, never 0.
+
+Staff tools: a **Needs a decision** list on the Pets screen for pets that left
+Pawlytics in a way the plugin can't classify (they are unpublished until you
+decide), a **Success story** box on each pet, and a flag on open applications
+that name a pet no longer available. Pets that died in care are unpublished
+quietly; a memorial is only ever published by you.
 
 Settings also include toggles for **Show pet stories** (flip to read), **Show location**, **Show age & size badge**, and **Show plugin credit**, plus **SEO structured data**, **Shared cache**, and **Cache lifetime** under Performance.
 
@@ -130,7 +171,9 @@ probe for optional fields such as descriptions.
 Deleting the plugin removes its settings and shared-cache data on every site,
 including multisite networks. It also deletes every stored application and
 the "review applications" capability, so export any applications you need to
-keep first (Tools → Export Personal Data, per applicant).
+keep first (Tools → Export Personal Data, per applicant). With Pawlytics it
+also deletes every Pet page (with its Success story), the saved key and all
+sync state; your records in Pawlytics are untouched.
 
 == Privacy ==
 
@@ -156,6 +199,16 @@ and erase tools (by applicant email), and suggested privacy-policy wording is
 added to Settings → Privacy. Staff with the review capability can download an
 application, or a filtered list, as a CSV file; treat downloaded files as
 personal data.
+
+With Pawlytics as the Listing source, your site's server (never a visitor's
+browser) reads your records with your key and keeps only public pet details:
+name, story, species, breed, sex, estimated birth date, photo links,
+good-with flags, house-training, a YouTube link, fee, status, needs-foster, and
+the dates (only) of intake and adoption events. Foster carers', adopters' and
+surrenderers' details, medical and behaviour notes, documents, microchip and
+licence numbers are never copied. Site numbers are stored as counts only.
+Visitors' browsers load pet photos from Pawlytics' image host, which receives
+ordinary connection metadata. Suggested privacy-policy wording is added.
 
 == External services ==
 
@@ -183,6 +236,15 @@ example Airtable or Google Forms) with the pet's name and ID in the link
 also writes the selected pets' names and IDs into that field. These are public
 pet details, never anything about the visitor; your form provider receives
 them when the visitor opens the form.
+
+With **Pawlytics** as the Listing source (off by default), your **site's
+server** calls Pawlytics' API at `api.pawlytics.com/rest`, sending only your
+API key (in an Authorization header) and, for lists, the status and page
+requested. It calls `/organization` (Test connection, and with each full
+sync), `/pets` and `/pets/{id}` (Sync now, a full read daily, and Site numbers
+daily) and `/changes` (every 15 minutes). No visitor data is sent. Pet photos
+load in visitors' browsers from the image links Pawlytics provides. Use of
+Pawlytics is subject to your agreement with Pawlytics (see pawlytics.com).
 
 This plugin is **not affiliated with, endorsed by, or sponsored by Petfinder**.
 "Petfinder" is a trademark of its respective owner. Your use of Petfinder data is

@@ -48,7 +48,22 @@ class Purrfect_Match_Pawlytics_Sync {
 		add_action( 'init', array( $this, 'maybe_flush_rewrites' ), 20 );
 		add_action( 'init', array( $this, 'schedule' ) );
 		add_action( self::CRON_HOOK, array( __CLASS__, 'run_scheduled' ) );
+		add_action( 'admin_init', array( $this, 'add_policy_text' ) );
 		add_filter( 'cron_schedules', array( $this, 'add_interval' ) ); // phpcs:ignore WordPress.WP.CronInterval.ChangeDetected -- a fixed 15 minutes, only read by this plugin's own event.
+	}
+
+	/**
+	 * Suggested privacy-policy wording while Pawlytics is the source.
+	 *
+	 * @return void
+	 */
+	public function add_policy_text() {
+		if ( ! function_exists( 'wp_add_privacy_policy_content' ) || ! self::source_is_pawlytics() ) {
+			return;
+		}
+		$text = '<p>' . esc_html__( 'The pets on this site come from our records in Pawlytics, our animal-management system. This site\'s server reads only public details about each pet (such as its name, story, photos and adoption fee) and keeps them here; nothing about you is sent to Pawlytics when you visit.', 'purrfect-match' ) . '</p>'
+			. '<p>' . esc_html__( 'Pet photos load from Pawlytics\' image servers, which receive ordinary connection details such as your IP address and browser, as any image host does.', 'purrfect-match' ) . '</p>';
+		wp_add_privacy_policy_content( 'Purrfect Match (Pawlytics)', wp_kses_post( $text ) );
 	}
 
 	/**

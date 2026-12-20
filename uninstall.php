@@ -5,9 +5,11 @@
  * Removes the plugin's saved options (which hold the Pawlytics key), its
  * transients (the shared cache, pm_cache_*, the application rate limit,
  * pm_apply_*, and Pawlytics test results, pm_pawlytics_*), the "review
- * applications" capability, the retention job, and every stored
- * Application. No custom tables are created. The readme warns that deleting
- * the plugin deletes Applications.
+ * applications" capability, the retention, sync and Site numbers jobs, every
+ * stored Application, every Pet post synced from Pawlytics (with its meta:
+ * Success stories and staff picks included) and all Pawlytics sync state. No
+ * custom tables are created. The readme warns that deleting the plugin
+ * deletes Applications and Pet pages.
  *
  * @package PurrfectMatch
  */
@@ -31,8 +33,8 @@ function purrfect_match_delete_site_data() {
 	wp_clear_scheduled_hook( 'purrfect_match_pawlytics_sync' ); // Purrfect_Match_Pawlytics_Sync::CRON_HOOK.
 	wp_clear_scheduled_hook( 'purrfect_match_site_numbers' ); // Purrfect_Match_Site_Numbers::CRON_HOOK (also its option).
 	// Note: 'purrfect_match_pawlytics_sync' is both the cron hook above and the last-result option below.
-	foreach ( array( 'purrfect_match_pawlytics_sync', 'purrfect_match_pawlytics_last_ok', 'purrfect_match_pawlytics_org', 'purrfect_match_pawlytics_org_error', 'purrfect_match_site_numbers', 'purrfect_match_pawlytics_cursor', 'purrfect_match_pawlytics_retry_at', 'pm_pawlytics_sync_lock', 'purrfect_match_pet_rewrite' ) as $pm_option ) {
-		delete_option( $pm_option ); // Sync result, change cursor, retry time, lock, rewrite state.
+	foreach ( array( 'purrfect_match_pawlytics_sync', 'purrfect_match_pawlytics_last_ok', 'purrfect_match_pawlytics_org', 'purrfect_match_pawlytics_org_error', 'purrfect_match_site_numbers', 'purrfect_match_pawlytics_cursor', 'purrfect_match_pawlytics_retry_at', 'pm_pawlytics_sync_lock', 'purrfect_match_pet_rewrite', 'purrfect_match_died_pets' ) as $pm_option ) {
+		delete_option( $pm_option ); // Sync results, organization copy, Site numbers, change cursor, retry time, lock, rewrite state, Pets that died.
 	}
 
 	// Every Application, trash included, with its meta (applicants' personal
@@ -55,6 +57,27 @@ function purrfect_match_delete_site_data() {
 			}
 		}
 	} while ( $ids && $deleted ); // Stop if WordPress refuses every delete.
+
+	// Every Pet post from Pawlytics, in any status, with its meta. The name
+	// matches Purrfect_Match_Pawlytics_Sync::POST_TYPE.
+	do {
+		$ids     = get_posts(
+			array(
+				'post_type'      => 'pm_pet',
+				'post_status'    => array( 'publish', 'private', 'draft', 'pending', 'future', 'trash', 'auto-draft', 'inherit' ),
+				'fields'         => 'ids',
+				'posts_per_page' => 100,
+				'no_found_rows'  => true,
+			)
+		);
+		$deleted = 0;
+		foreach ( $ids as $id ) {
+			if ( wp_delete_post( $id, true ) ) {
+				$deleted++;
+			}
+		}
+	} while ( $ids && $deleted );
+
 	foreach ( wp_roles()->role_objects as $role ) {
 		$role->remove_cap( 'pm_review_applications' );
 	}
