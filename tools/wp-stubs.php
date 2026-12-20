@@ -12,6 +12,8 @@
  *   $GLOBALS['pm_wp']['routes']          REST routes registered (register_rest_route)
  *   $GLOBALS['pm_wp']['post_types']      post types registered (register_post_type)
  *   $GLOBALS['pm_wp']['posts']           posts inserted (wp_insert_post)
+ *   $GLOBALS['pm_wp']['kses']            true: post titles and content are filtered as wp_filter_kses does for a user
+ *                                        without unfiltered_html (tags stripped, a bare & saved as &amp;)
  *   $GLOBALS['pm_wp']['insert_fails']    true: wp_insert_post returns a WP_Error
  *   $GLOBALS['pm_wp']['meta_fails']      true: wp_insert_post saves the post but not its meta_input
  *   $GLOBALS['pm_wp']['transients']      transients (get/set/delete_transient)
@@ -137,6 +139,21 @@ if ( ! function_exists( 'register_post_type' ) ) {
 		$GLOBALS['pm_wp']['post_types'][ $type ] = $args;
 	}
 }
+if ( ! function_exists( 'pm_wp_kses_fields' ) ) {
+	/** What kses does to a post's title and content when it is on (see the header). */
+	function pm_wp_kses_fields( array $postarr ) {
+		if ( empty( $GLOBALS['pm_wp']['kses'] ) ) {
+			return $postarr;
+		}
+		foreach ( array( 'post_title', 'post_content' ) as $field ) {
+			if ( isset( $postarr[ $field ] ) ) {
+				$value              = preg_replace( '/<[^>]*>?/', '', (string) $postarr[ $field ] );
+				$postarr[ $field ] = preg_replace( '/&(?![A-Za-z][A-Za-z0-9]*;|#[0-9]+;|#x[0-9A-Fa-f]+;)/', '&amp;', $value );
+			}
+		}
+		return $postarr;
+	}
+}
 if ( ! function_exists( 'wp_insert_post' ) ) {
 	function wp_insert_post( $postarr, $wp_error = false ) {
 		if ( $GLOBALS['pm_wp']['insert_fails'] ) {
@@ -150,7 +167,7 @@ if ( ! function_exists( 'wp_insert_post' ) ) {
 		// is unslashed again by update_post_meta (so callers must wp_slash() both).
 		$meta                             = isset( $postarr['meta_input'] ) ? $postarr['meta_input'] : array();
 		unset( $postarr['meta_input'] );
-		$postarr                          = wp_unslash( $postarr );
+		$postarr                          = pm_wp_kses_fields( wp_unslash( $postarr ) );
 		$postarr['meta_input']            = $meta;
 		$GLOBALS['pm_wp']['posts'][ $id ] = $postarr;
 		$GLOBALS['pm_wp']['meta'][ $id ]  = array();
@@ -191,7 +208,7 @@ if ( ! function_exists( 'wp_update_post' ) ) {
 		if ( ! isset( $GLOBALS['pm_wp']['posts'][ $id ] ) ) {
 			return 0;
 		}
-		$GLOBALS['pm_wp']['posts'][ $id ] = array_merge( $GLOBALS['pm_wp']['posts'][ $id ], wp_unslash( $postarr ) ); // As core: callers wp_slash().
+		$GLOBALS['pm_wp']['posts'][ $id ] = array_merge( $GLOBALS['pm_wp']['posts'][ $id ], pm_wp_kses_fields( wp_unslash( $postarr ) ) ); // As core: callers wp_slash().
 		return $id;
 	}
 }

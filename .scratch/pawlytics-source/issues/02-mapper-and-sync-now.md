@@ -16,3 +16,4 @@
 - The Pawlytics client now has one `request()` used by Test connection and the sync; `message_for()` gives the fixed sentence per failure code.
 - Keyed on the record `id`, with the animal's own id kept as `_pm_pl_alt_id` until a live key shows which one the change feed uses (ticket 04).
 - A staff-drafted Pet that drops out of Pawlytics is left alone (not marked), so it never re-publishes by itself.
+- Follow-up (2026-12-20): Pet names are stored as escaped post titles (`esc_html`), like the Story, so a theme printing `the_title()` can't output markup and kses (scheduled runs, multisite) leaves them unchanged, so the sync settles; every reader decodes with `Purrfect_Match_Pet_Pages::title()` and escapes on output. Tested with a kses mode in the stand-ins.

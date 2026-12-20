@@ -132,7 +132,7 @@ class Purrfect_Match_Success_Stories {
 			}
 			$out[] = array(
 				'id'    => (int) $post_id,
-				'name'  => (string) $post->post_title,
+				'name'  => Purrfect_Match_Pet_Pages::title( $post ),
 				'url'   => (string) get_permalink( $post_id ),
 				'photo' => $photo,
 				'date'  => self::adopted_on( $post_id ),

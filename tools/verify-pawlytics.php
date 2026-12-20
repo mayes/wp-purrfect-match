@@ -2140,6 +2140,28 @@ $settings->render_field( array( 'key' => 'pawlytics_key', 'type' => 'secret', 'd
 $const_field = ob_get_clean();
 pm_pl_true( false === strpos( $const_field, 'type="password"' ) && false === strpos( $const_field, 'ZZZZ9999' ) && false !== strpos( $const_field, 'wp-config' ), 'with the constant set the field is a note, with no input and no key' );
 
+/* ---- Pet names survive WordPress's filtering, and can't inject markup --------------------- */
+
+$GLOBALS['pm_wp']['kses'] = true; // A scheduled run: no user, so kses filters titles.
+$salt = pm_pl_record( 'sa100000-0000-4000-8000-000000000001', 'Salt & Pepper <3 <b>x</b>', 'adoptable', array( 'events' => array() ) );
+pm_s4_fresh( pm_o_pets( array( $salt ) ) );
+$post_salt = pm_pl_post_for( $salt['id'] );
+pm_pl_true( false === strpos( $GLOBALS['pm_wp']['posts'][ $post_salt ]['post_title'], '<' ), 'a name is stored so no theme can print it as markup' );
+pm_pl_serve( pm_o_pets( array( $salt ) ), array(), array( 'pages' => array() ) );
+pm_pl_same( array( 0, 1 ), array( Purrfect_Match_Pawlytics_Sync::run()['updated'], Purrfect_Match_Pawlytics_Sync::run()['unchanged'] ), 'and a second sync finds it unchanged under kses' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY, 'seo' => 1 ) );
+pm_pl_same( 'Salt & Pepper <3 <b>x</b>', Purrfect_Match_Pet_Pages::cards( 'cat' )[0]['name'], 'the Card shows the name exactly as Pawlytics has it' );
+pm_pl_same( '<ul class="pm-pet-index" data-pm-index><li><a href="' . get_permalink( $post_salt ) . '">Salt &amp; Pepper &lt;3 &lt;b&gt;x&lt;/b&gt;</a></li></ul>', Purrfect_Match_Pet_Pages::index_html(), 'the plain link escapes it once' );
+pm_pl_same( 'Salt & Pepper <3 <b>x</b>', Purrfect_Match_Pet_Pages::structured_data( $post_salt )['@graph'][0]['about']['name'], 'structured data carries it as plain text' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY, 'applications' => 1, 'adoption_form_mode' => 'link', 'adoption_form_url' => 'https://forms.example.test/adopt' ) );
+pm_pl_true( false !== strpos( Purrfect_Match_Pet_Pages::panel_html( $post_salt ), 'pet=Salt+%26+Pepper+%3C3+%3Cb%3Ex%3C%2Fb%3E' ), 'the Apply link names the Pet as it is' );
+pm_pl_true( false !== strpos( Purrfect_Match_Pet_Pages::gallery_html( $post_salt ), 'aria-label="Photos of Salt &amp; Pepper &lt;3 &lt;b&gt;x&lt;/b&gt;"' ), 'and the gallery label escapes it once' );
+update_post_meta( $post_salt, '_pm_pl_outcome', 'adopted' );
+Purrfect_Match_Success_Stories::flush();
+pm_pl_same( 'Salt & Pepper <3 <b>x</b>', Purrfect_Match_Success_Stories::entries( 'adopted', 1 )[0]['name'], 'the Adopted gallery too' );
+$GLOBALS['pm_wp']['kses'] = false;
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) );
+
 /* ---- Ticket 12: privacy wording ---------------------------------------------------------- */
 
 $GLOBALS['pm_wp']['policy'] = array();

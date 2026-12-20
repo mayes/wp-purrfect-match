@@ -34,6 +34,18 @@ class Purrfect_Match_Pet_Pages {
 	}
 
 	/**
+	 * A Pet post's title as plain text (titles are stored escaped, and staff
+	 * edits may hold entities): escape it again wherever it is printed.
+	 *
+	 * @param int|WP_Post $post Pet post or its id.
+	 * @return string
+	 */
+	public static function title( $post ) {
+		$post = is_object( $post ) ? $post : get_post( $post );
+		return $post ? html_entity_decode( (string) $post->post_title, ENT_QUOTES, 'UTF-8' ) : '';
+	}
+
+	/**
 	 * Published Pet posts, newest first.
 	 *
 	 * @return int[]
@@ -224,7 +236,7 @@ class Purrfect_Match_Pet_Pages {
 			$since   = (string) get_post_meta( $post_id, '_pm_pl_since', true );
 			$card    = array(
 				'id'       => (string) get_post_meta( $post_id, '_pm_pl_id', true ),
-				'name'     => (string) $post->post_title,
+				'name'     => self::title( $post ),
 				'breed'    => $breed,
 				'size'     => '',
 				'age'      => self::age_group( $birth, $now ),
@@ -358,7 +370,7 @@ class Purrfect_Match_Pet_Pages {
 		foreach ( self::post_ids() as $post_id ) {
 			$post = get_post( $post_id );
 			if ( $post ) {
-				$html .= '<li><a href="' . esc_url( (string) get_permalink( $post_id ) ) . '">' . esc_html( (string) $post->post_title ) . '</a></li>';
+				$html .= '<li><a href="' . esc_url( (string) get_permalink( $post_id ) ) . '">' . esc_html( self::title( $post ) ) . '</a></li>';
 			}
 		}
 		return '' === $html ? '' : '<ul class="pm-pet-index" data-pm-index>' . $html . '</ul>';
@@ -435,7 +447,7 @@ class Purrfect_Match_Pet_Pages {
 		if ( ! $locked && ( null === $mode || Purrfect_Match_Settings::FORM_MODE_LINK === $mode ) && '' !== (string) $opts['adoption_form_url'] && '' !== $pl ) {
 			$apply = add_query_arg(
 				array(
-					'pet'    => get_the_title( $post_id ),
+					'pet'    => self::title( $post_id ),
 					'pet_id' => $pl,
 				),
 				$opts['adoption_form_url']
@@ -473,7 +485,7 @@ class Purrfect_Match_Pet_Pages {
 	 */
 	public static function gallery_html( $post_id ) {
 		$photos = get_post_meta( $post_id, '_pm_pl_images', true );
-		$name   = (string) get_the_title( $post_id );
+		$name   = self::title( $post_id );
 		$items  = array();
 		foreach ( is_array( $photos ) ? $photos : array() as $photo ) {
 			if ( ! is_array( $photo ) ) {
@@ -524,7 +536,7 @@ class Purrfect_Match_Pet_Pages {
 			return null; // Not public: unpublished, or behind a password.
 		}
 		$url   = (string) get_permalink( $post_id );
-		$name  = Purrfect_Match_REST::clean_text( (string) $post->post_title, 200 ); // Plain text, as on the Card.
+		$name  = Purrfect_Match_REST::clean_text( self::title( $post ), 200 ); // Plain text, as on the Card.
 		$story = self::plain_story( '' !== trim( (string) $post->post_excerpt ) ? $post->post_excerpt : $post->post_content );
 		$story = Purrfect_Match_REST::clean_text( $story, 300 );
 

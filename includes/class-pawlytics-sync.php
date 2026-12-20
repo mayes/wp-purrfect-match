@@ -847,6 +847,18 @@ class Purrfect_Match_Pawlytics_Sync {
 	}
 
 	/**
+	 * A name as a post title: escaped, so it is the same after WordPress's
+	 * filtering (kses) as before, and no theme can print it as markup.
+	 * Read it back with Purrfect_Match_Pet_Pages::title().
+	 *
+	 * @param string $name Plain text.
+	 * @return string
+	 */
+	protected static function title_html( $name ) {
+		return esc_html( $name );
+	}
+
+	/**
 	 * Create a Pet post.
 	 *
 	 * @param array $pet Mapped Pet.
@@ -859,7 +871,7 @@ class Purrfect_Match_Pawlytics_Sync {
 				array(
 					'post_type'    => self::POST_TYPE,
 					'post_status'  => 'publish',
-					'post_title'   => $pet['name'],
+					'post_title'   => self::title_html( $pet['name'] ),
 					'post_content' => self::story_html( $pet['story'] ),
 					'post_name'    => sanitize_title( $pet['name'] ) . '-' . $suffix,
 				)
@@ -893,8 +905,8 @@ class Purrfect_Match_Pawlytics_Sync {
 		$changed = false;
 		$fields  = array( 'ID' => $post_id );
 
-		if ( $post->post_title !== $pet['name'] ) {
-			$fields['post_title'] = $pet['name'];
+		if ( $post->post_title !== self::title_html( $pet['name'] ) ) {
+			$fields['post_title'] = self::title_html( $pet['name'] );
 		}
 		$unpublished = get_post_meta( $post_id, '_pm_pl_unpublished', true );
 		if ( 'draft' === $post->post_status && 'removed' === $unpublished ) {
