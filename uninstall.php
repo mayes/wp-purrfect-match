@@ -28,6 +28,11 @@ function purrfect_match_delete_site_data() {
 	delete_option( 'purrfect_match_caps_granted' );
 	delete_option( 'purrfect_match_pending_pets' ); // Purrfect_Match_Applications::PENDING_OPTION.
 	wp_clear_scheduled_hook( 'purrfect_match_application_retention' );
+	wp_clear_scheduled_hook( 'purrfect_match_pawlytics_sync' ); // Purrfect_Match_Pawlytics_Sync::CRON_HOOK.
+	// Note: 'purrfect_match_pawlytics_sync' is both the cron hook above and the last-result option below.
+	foreach ( array( 'purrfect_match_pawlytics_sync', 'purrfect_match_pawlytics_last_ok', 'purrfect_match_pawlytics_cursor', 'purrfect_match_pawlytics_retry_at', 'pm_pawlytics_sync_lock', 'purrfect_match_pet_rewrite' ) as $pm_option ) {
+		delete_option( $pm_option ); // Sync result, change cursor, retry time, lock, rewrite state.
+	}
 
 	// Every Application, trash included, with its meta (applicants' personal
 	// data). Names match Purrfect_Match_Applications::POST_TYPE / all_statuses()

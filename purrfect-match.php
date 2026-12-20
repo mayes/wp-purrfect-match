@@ -49,11 +49,12 @@ function purrfect_match() {
 
 purrfect_match();
 
-// Deactivating stops the daily Application retention job; activating the
-// module again reschedules it.
+// Deactivating stops the daily Application retention job and the Pawlytics
+// sync; both reschedule themselves when the plugin is active again.
 register_deactivation_hook(
 	__FILE__,
 	function () {
 		wp_clear_scheduled_hook( Purrfect_Match_Application_Privacy::CRON_HOOK );
+		wp_clear_scheduled_hook( Purrfect_Match_Pawlytics_Sync::CRON_HOOK );
 	}
 );

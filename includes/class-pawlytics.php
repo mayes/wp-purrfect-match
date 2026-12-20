@@ -97,7 +97,7 @@ class Purrfect_Match_Pawlytics {
 	 * @param string $path  Path under BASE, e.g. '/organization'.
 	 * @param array  $query Query parameters.
 	 * @return array { code: string, data: array|null, retry_after: int } code is 'ok', 'no_key',
-	 *               'rejected', 'forbidden', 'rate_limited', 'unreachable' or 'unexpected'.
+	 *               'rejected', 'forbidden', 'not_found', 'rate_limited', 'unreachable' or 'unexpected'.
 	 */
 	public static function request( $path, array $query = array() ) {
 		$result = array(
@@ -129,9 +129,13 @@ class Purrfect_Match_Pawlytics {
 			$result['code'] = 'rejected';
 		} elseif ( 403 === $status ) {
 			$result['code'] = 'forbidden';
+		} elseif ( 404 === $status ) {
+			$result['code'] = 'not_found';
 		} elseif ( 429 === $status ) {
 			$result['code']        = 'rate_limited';
-			$result['retry_after'] = (int) wp_remote_retrieve_header( $response, 'retry-after' );
+			$header                = trim( (string) wp_remote_retrieve_header( $response, 'retry-after' ) );
+			// Seconds, or an HTTP date.
+			$result['retry_after'] = ctype_digit( $header ) ? (int) $header : max( 0, (int) strtotime( $header ) - time() );
 		} elseif ( 200 === $status ) {
 			$data = json_decode( wp_remote_retrieve_body( $response ), true );
 			if ( is_array( $data ) ) {

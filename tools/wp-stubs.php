@@ -29,7 +29,8 @@
  *   $GLOBALS['pm_wp']['hooks'][ hook ]   callbacks added (add_action/add_filter): array( callback, accepted_args );
  *                                        do_action runs them, as WordPress does
  *   $GLOBALS['pm_wp']['mail']            emails sent: list of array( to, subject, message, headers )
- *   $GLOBALS['pm_wp']['cron']            scheduled events: hook => list of array( time, recurrence ) (duplicates kept, as in WordPress)
+ *   $GLOBALS['pm_wp']['cron']            scheduled events: hook => list of array( time, recurrence ) (duplicates kept, as in WordPress);
+ *                                        a single event has recurrence 'single'
  *   $GLOBALS['pm_wp']['query']           the request: array( 'singular' => post type|'', 'id' => int, 'loop' => bool ) for is_singular/get_the_ID
  *   $GLOBALS['pm_wp']['policy']          privacy-policy text added: plugin name => text
  *   get_posts() understands post_type, post_status ('any' leaves out trash and
@@ -394,6 +395,27 @@ if ( ! function_exists( 'wp_next_scheduled' ) ) {
 if ( ! function_exists( 'wp_schedule_event' ) ) {
 	function wp_schedule_event( $time, $recurrence, $hook ) {
 		$GLOBALS['pm_wp']['cron'][ $hook ][] = array( $time, $recurrence );
+		return true;
+	}
+}
+if ( ! function_exists( 'wp_schedule_single_event' ) ) {
+	function wp_schedule_single_event( $time, $hook ) {
+		$GLOBALS['pm_wp']['cron'][ $hook ][] = array( $time, 'single' );
+		return true;
+	}
+}
+if ( ! function_exists( 'add_option' ) ) {
+	function add_option( $name, $value = '', $deprecated = '', $autoload = 'yes' ) {
+		if ( array_key_exists( $name, $GLOBALS['pm_wp']['options'] ) ) {
+			return false; // As core: add_option never overwrites.
+		}
+		$GLOBALS['pm_wp']['options'][ $name ] = $value;
+		return true;
+	}
+}
+if ( ! function_exists( 'delete_option' ) ) {
+	function delete_option( $name ) {
+		unset( $GLOBALS['pm_wp']['options'][ $name ] );
 		return true;
 	}
 }

@@ -27,6 +27,15 @@ class Purrfect_Match_Pawlytics_Sync {
 	const STATUSES      = array( 'adoptable', 'in-foster' );
 	const PAGE_SIZE     = 100;
 	const MAX_PAGES     = 50;
+	const CURSOR_OPTION = 'purrfect_match_pawlytics_cursor';
+	const RETRY_OPTION  = 'purrfect_match_pawlytics_retry_at';
+	const CRON_HOOK     = 'purrfect_match_pawlytics_sync';
+	const LAST_OK_OPTION = 'purrfect_match_pawlytics_last_ok';
+	const INTERVAL      = 'pm_pawlytics_quarter_hour';
+	const MAX_CHANGE_PAGES = 5;
+	const MAX_FETCH     = 25;
+	const FULL_EVERY    = 86400;
+	const LOCK_STALE    = 600;
 
 	/**
 	 * Register the Sync now action and the post type.
@@ -37,6 +46,44 @@ class Purrfect_Match_Pawlytics_Sync {
 		add_action( 'admin_post_' . self::ACTION, array( $this, 'handle' ) );
 		add_action( 'init', array( $this, 'register_post_type' ) );
 		add_action( 'init', array( $this, 'maybe_flush_rewrites' ), 20 );
+		add_action( 'init', array( $this, 'schedule' ) );
+		add_action( self::CRON_HOOK, array( __CLASS__, 'run_scheduled' ) );
+		add_filter( 'cron_schedules', array( $this, 'add_interval' ) ); // phpcs:ignore WordPress.WP.CronInterval.ChangeDetected -- a fixed 15 minutes, only read by this plugin's own event.
+	}
+
+	/**
+	 * A 15-minute interval for the change feed.
+	 *
+	 * @param array $schedules Existing intervals.
+	 * @return array
+	 */
+	public function add_interval( $schedules ) {
+		$schedules[ self::INTERVAL ] = array(
+			'interval' => 15 * MINUTE_IN_SECONDS,
+			'display'  => __( 'Every 15 minutes', 'purrfect-match' ),
+		);
+		return $schedules;
+	}
+
+	/**
+	 * Keep the scheduled sync running only while Pawlytics is the source and
+	 * a key is set; stop it otherwise.
+	 *
+	 * @return void
+	 */
+	public function schedule() {
+		if ( ! self::source_is_pawlytics() || '' === Purrfect_Match_Pawlytics::key() ) {
+			if ( wp_next_scheduled( self::CRON_HOOK ) ) {
+				wp_clear_scheduled_hook( self::CRON_HOOK );
+			}
+			// A later return to Pawlytics starts from a full read, not an old cursor.
+			delete_option( self::CURSOR_OPTION );
+			delete_option( self::RETRY_OPTION );
+			return;
+		}
+		if ( ! wp_next_scheduled( self::CRON_HOOK ) ) {
+			wp_schedule_event( time() + MINUTE_IN_SECONDS, self::INTERVAL, self::CRON_HOOK );
+		}
 	}
 
 	/**
@@ -242,56 +289,264 @@ class Purrfect_Match_Pawlytics_Sync {
 	/* ---- The sync -------------------------------------------------------- */
 
 	/**
-	 * Read every adoptable and in-foster Pet, then write them.
+	 * A blank result, for the guards that stop a run before it starts.
 	 *
-	 * Nothing is written unless every request succeeded, so a rate limit or
-	 * an outage never unpublishes a Pet, and the last-synced Pets stay up.
-	 *
-	 * @return array { ok, code, message, created, updated, unchanged, unpublished, retry_after, time }
+	 * @param string $code    Code.
+	 * @param string $message Fixed sentence.
+	 * @return array
 	 */
-	public static function run() {
-		$result = array(
+	protected static function result( $code, $message ) {
+		return array(
 			'ok'          => false,
-			'code'        => 'wrong_source',
+			'code'        => $code,
 			'created'     => 0,
 			'updated'     => 0,
 			'unchanged'   => 0,
 			'unpublished' => 0,
 			'retry_after' => 0,
 			'time'        => time(),
+			'message'     => $message,
 		);
+	}
+
+	/**
+	 * Why a run can't start now, or null.
+	 *
+	 * @return array|null A result.
+	 */
+	protected static function cannot_run() {
 		if ( ! self::source_is_pawlytics() ) {
-			$result['message'] = __( 'Choose Pawlytics as the Listing source and save first.', 'purrfect-match' );
-			return $result;
+			return self::result( 'wrong_source', __( 'Choose Pawlytics as the Listing source and save first.', 'purrfect-match' ) );
 		}
 		if ( '' === Purrfect_Match_Pawlytics::key() ) {
-			$result['code']    = 'no_key';
-			$result['message'] = Purrfect_Match_Pawlytics::message_for( 'no_key' );
-			return $result;
+			return self::result( 'no_key', Purrfect_Match_Pawlytics::message_for( 'no_key' ) );
 		}
-		if ( get_transient( self::LOCK ) ) {
-			$result['code']    = 'busy';
-			$result['message'] = __( 'A sync is already running. Try again in a minute.', 'purrfect-match' );
-			return $result;
+		return null;
+	}
+
+	/**
+	 * Run $work holding the lock, so two runs (cron and Sync now) never
+	 * overlap. add_option() fails if the option exists, so taking it is
+	 * atomic; a lock older than LOCK_STALE is a crashed run and is taken over.
+	 *
+	 * @param callable $work Returns a result.
+	 * @return array
+	 */
+	protected static function with_lock( $work ) {
+		// "time:token": the token is this run's, so it only ever releases its own lock.
+		$mine  = time() . ':' . uniqid( '', true );
+		$taken = add_option( self::LOCK, $mine, '', 'no' );
+		if ( ! $taken ) {
+			$since = (int) get_option( self::LOCK );
+			if ( $since && time() - $since < self::LOCK_STALE ) {
+				return self::result( 'busy', __( 'A sync is already running. Try again in a minute.', 'purrfect-match' ) );
+			}
+			// A crashed run's lock: take it over, then check nobody else did at the same moment.
+			update_option( self::LOCK, $mine, false );
+			if ( get_option( self::LOCK ) !== $mine ) {
+				return self::result( 'busy', __( 'A sync is already running. Try again in a minute.', 'purrfect-match' ) );
+			}
 		}
-		set_transient( self::LOCK, time(), 5 * MINUTE_IN_SECONDS );
+		try {
+			$result = call_user_func( $work );
+		} finally {
+			if ( get_option( self::LOCK ) === $mine ) {
+				delete_option( self::LOCK );
+			}
+		}
+		update_option( self::RESULT_OPTION, $result, false );
+		if ( ! empty( $result['ok'] ) ) {
+			update_option( self::LAST_OK_OPTION, $result, false );
+		}
+		return $result;
+	}
+
+	/**
+	 * A full sync: the starting cursor, then every adoptable and in-foster
+	 * Pet. This is the only run that may unpublish a Pet that has gone, and
+	 * it runs on Sync now, when there is no saved cursor, and daily.
+	 *
+	 * @return array { ok, code, message, created, updated, unchanged, unpublished, retry_after, time }
+	 */
+	public static function run() {
+		$stop = self::cannot_run();
+		if ( $stop ) {
+			return $stop;
+		}
+		if ( time() < (int) get_option( self::RETRY_OPTION, 0 ) ) {
+			return self::result( 'waiting', __( 'Pawlytics asked us to wait a little. Try again in a few minutes.', 'purrfect-match' ) );
+		}
+		return self::with_lock( array( __CLASS__, 'full' ) );
+	}
+
+	/**
+	 * The scheduled run: the change feed when there is a saved cursor, a full
+	 * sync when there is none or the last one is a day old. Waits out a
+	 * rate limit.
+	 *
+	 * @return array
+	 */
+	public static function run_scheduled() {
+		$stop = self::cannot_run();
+		if ( $stop ) {
+			return $stop;
+		}
+		if ( time() < (int) get_option( self::RETRY_OPTION, 0 ) ) {
+			return self::result( 'waiting', __( 'Waiting out a Pawlytics rate limit.', 'purrfect-match' ) );
+		}
+		$state = get_option( self::CURSOR_OPTION );
+		if ( ! is_array( $state ) || time() - ( isset( $state['full'] ) ? (int) $state['full'] : 0 ) >= self::FULL_EVERY ) {
+			return self::with_lock( array( __CLASS__, 'full' ) );
+		}
+		return self::with_lock( array( __CLASS__, 'incremental' ) );
+	}
+
+	/**
+	 * The change feed's cursor from a response, or ''.
+	 *
+	 * @param array $data Decoded response.
+	 * @return string
+	 */
+	protected static function cursor_in( $data ) {
+		foreach ( array( 'next_cursor', 'cursor' ) as $key ) {
+			if ( isset( $data[ $key ] ) && is_string( $data[ $key ] ) && '' !== $data[ $key ] && strlen( $data[ $key ] ) <= 500 ) {
+				return $data[ $key ];
+			}
+		}
+		return '';
+	}
+
+	/**
+	 * Fail a run: record it, set the retry for a rate limit, write nothing.
+	 *
+	 * @param string $code        Failure code.
+	 * @param int    $retry_after Seconds from Pawlytics, if any.
+	 * @return array
+	 */
+	protected static function failed( $code, $retry_after ) {
+		$result                = self::result( $code, Purrfect_Match_Pawlytics::message_for( $code ) );
+		$result['retry_after'] = (int) $retry_after;
+		if ( 'rate_limited' === $code ) {
+			$wait = min( 3600, max( 60, (int) $retry_after ) );
+			update_option( self::RETRY_OPTION, time() + $wait, false );
+			wp_schedule_single_event( time() + $wait, self::CRON_HOOK );
+		}
+		return $result;
+	}
+
+	/**
+	 * The body of a full sync (see run()).
+	 *
+	 * @return array
+	 */
+	public static function full() {
+		// The starting cursor is taken before the full read, so a change made
+		// while it runs is seen next time. It is saved only after the read is
+		// applied. If the feed can't give one, there is none and the next run is full.
+		$start    = Purrfect_Match_Pawlytics::request( '/changes' );
+		$cursor   = '';
+		if ( 'ok' === $start['code'] ) {
+			$cursor = self::cursor_in( $start['data'] );
+		} elseif ( in_array( $start['code'], array( 'rate_limited', 'rejected', 'forbidden' ), true ) ) {
+			return self::failed( $start['code'], $start['retry_after'] );
+		}
 
 		$read = self::read_all();
 		if ( 'ok' !== $read['code'] ) {
-			$result['code']        = $read['code'];
-			$result['retry_after'] = $read['retry_after'];
-			$result['message']     = Purrfect_Match_Pawlytics::message_for( $read['code'] );
-			delete_transient( self::LOCK );
-			update_option( self::RESULT_OPTION, $result, false );
-			return $result;
+			return self::failed( $read['code'], $read['retry_after'] );
 		}
 
-		$result = array_merge( $result, self::apply( $read['pets'] ) );
-		$result['ok']      = true;
-		$result['code']    = 'ok';
-		$result['message'] = '';
-		delete_transient( self::LOCK );
-		update_option( self::RESULT_OPTION, $result, false );
+		$result       = self::result( 'ok', '' );
+		$result       = array_merge( $result, self::apply( $read['pets'] ) );
+		$result['ok'] = true;
+		if ( '' !== $cursor ) {
+			update_option( self::CURSOR_OPTION, array( 'cursor' => $cursor, 'full' => time() ), false );
+		} else {
+			delete_option( self::CURSOR_OPTION );
+		}
+		delete_option( self::RETRY_OPTION );
+		return $result;
+	}
+
+	/**
+	 * The body of a change-feed run: read a few pages of changes, fetch only
+	 * the Pets that changed, apply them, and only then move the cursor.
+	 * Never infers that a Pet is gone: a failed or missing fetch changes
+	 * nothing, and only a Pet Pawlytics now reports as not adoptable is
+	 * unpublished.
+	 *
+	 * @return array
+	 */
+	public static function incremental() {
+		$state  = get_option( self::CURSOR_OPTION );
+		$cursor = is_array( $state ) && ! empty( $state['cursor'] ) ? (string) $state['cursor'] : '';
+		if ( '' === $cursor ) {
+			return self::full();
+		}
+
+		$ids  = array();
+		$more = true;
+		for ( $page = 0; $more && $page < self::MAX_CHANGE_PAGES; $page++ ) {
+			$response = Purrfect_Match_Pawlytics::request( '/changes', array( 'cursor' => $cursor ) );
+			if ( 'ok' !== $response['code'] ) {
+				return self::failed( $response['code'], $response['retry_after'] );
+			}
+			$data = $response['data'];
+			if ( ! isset( $data['data'] ) || ! is_array( $data['data'] ) ) {
+				return self::failed( 'unexpected', 0 );
+			}
+			foreach ( $data['data'] as $change ) {
+				if ( is_array( $change ) && isset( $change['id'], $change['resource'] ) && is_string( $change['id'] ) && is_string( $change['resource'] )
+					&& 1 === preg_match( '/pet/i', $change['resource'] ) && '' !== $change['id'] && strlen( $change['id'] ) <= 100 ) {
+					$ids[ $change['id'] ] = true;
+				}
+			}
+			$next = self::cursor_in( $data );
+			$more = ! empty( $data['has_more'] ) && '' !== $next;
+			if ( '' !== $next ) {
+				$cursor = $next;
+			} elseif ( ! empty( $data['has_more'] ) ) {
+				return self::failed( 'unexpected', 0 );
+			}
+		}
+		$ids = array_keys( $ids );
+
+		// Too many changes to fetch one by one: a full read is cheaper.
+		if ( count( $ids ) > self::MAX_FETCH ) {
+			return self::full();
+		}
+
+		// Match each id to a post by either id the post knows.
+		$known = array();
+		foreach ( self::existing() as $pl => $post_id ) {
+			$known[ $pl ] = $pl;
+			$alt          = get_post_meta( $post_id, '_pm_pl_alt_id', true );
+			if ( is_string( $alt ) && '' !== $alt ) {
+				$known[ $alt ] = $pl;
+			}
+		}
+		$pets = array();
+		foreach ( $ids as $id ) {
+			$fetch    = isset( $known[ $id ] ) ? $known[ $id ] : $id;
+			$response = Purrfect_Match_Pawlytics::request( '/pets/' . rawurlencode( $fetch ) );
+			if ( 'ok' !== $response['code'] ) {
+				if ( 'not_found' === $response['code'] ) {
+					continue; // Deleted, or an id this endpoint doesn't know: the daily full read settles it.
+				}
+				return self::failed( $response['code'], $response['retry_after'] );
+			}
+			$record = isset( $response['data']['data'] ) && is_array( $response['data']['data'] ) ? $response['data']['data'] : $response['data'];
+			$mapped = self::map_pet( $record );
+			if ( null !== $mapped ) {
+				$pets[ $mapped['id'] ] = $mapped;
+			}
+		}
+
+		$result       = self::result( 'ok', '' );
+		$result       = array_merge( $result, self::apply_changes( $pets ) );
+		$result['ok'] = true;
+		update_option( self::CURSOR_OPTION, array( 'cursor' => $cursor, 'full' => isset( $state['full'] ) ? (int) $state['full'] : 0 ), false );
+		delete_option( self::RETRY_OPTION );
 		return $result;
 	}
 
@@ -378,7 +633,49 @@ class Purrfect_Match_Pawlytics_Sync {
 	}
 
 	/**
-	 * Write the Pets read from Pawlytics.
+	 * Create or update one Pet post.
+	 *
+	 * @param array $pet      Mapped Pet.
+	 * @param array $existing Pawlytics id => post id, updated when a post is created.
+	 * @param array $counts   Counts, updated.
+	 * @return void
+	 */
+	protected static function write_pet( array $pet, array &$existing, array &$counts ) {
+		if ( '' === $pet['name'] ) {
+			return; // Returned, but nothing to show: leave any post as it is.
+		}
+		$id = $pet['id'];
+		if ( ! isset( $existing[ $id ] ) ) {
+			$post_id = self::create( $pet );
+			if ( $post_id ) {
+				$existing[ $id ] = $post_id;
+				$counts['created']++;
+			}
+			return;
+		}
+		$counts[ self::update( $existing[ $id ], $pet ) ? 'updated' : 'unchanged' ]++;
+	}
+
+	/**
+	 * Take a published Pet post down because Pawlytics no longer lists it as
+	 * adoptable (never deleted). A staff draft or trashed page is left alone.
+	 *
+	 * @param int $post_id Post.
+	 * @return bool Whether it was unpublished.
+	 */
+	protected static function unpublish( $post_id ) {
+		$post = get_post( $post_id );
+		if ( ! $post || 'publish' !== $post->post_status ) {
+			return false;
+		}
+		wp_update_post( wp_slash( array( 'ID' => $post_id, 'post_status' => 'draft' ) ) );
+		update_post_meta( $post_id, '_pm_pl_unpublished', 'removed' );
+		return true;
+	}
+
+	/**
+	 * Write a complete read: every Pet returned, and take down any Pet post
+	 * that was not returned.
 	 *
 	 * @param array $pets Mapped Pets keyed by Pawlytics id.
 	 * @return array Counts.
@@ -386,27 +683,31 @@ class Purrfect_Match_Pawlytics_Sync {
 	protected static function apply( array $pets ) {
 		$counts   = array( 'created' => 0, 'updated' => 0, 'unchanged' => 0, 'unpublished' => 0 );
 		$existing = self::existing();
-
-		foreach ( $pets as $id => $pet ) {
-			if ( '' === $pet['name'] ) {
-				continue;
-			}
-			if ( ! isset( $existing[ $id ] ) ) {
-				if ( self::create( $pet ) ) {
-					$counts['created']++;
-				}
-				continue;
-			}
-			$counts[ self::update( $existing[ $id ], $pet ) ? 'updated' : 'unchanged' ]++;
+		foreach ( $pets as $pet ) {
+			self::write_pet( $pet, $existing, $counts );
 		}
 		foreach ( $existing as $id => $post_id ) {
-			if ( isset( $pets[ $id ] ) ) {
-				continue;
+			if ( ! isset( $pets[ $id ] ) && self::unpublish( $post_id ) ) {
+				$counts['unpublished']++;
 			}
-			$post = get_post( $post_id );
-			if ( $post && 'publish' === $post->post_status ) {
-				wp_update_post( wp_slash( array( 'ID' => $post_id, 'post_status' => 'draft' ) ) );
-				update_post_meta( $post_id, '_pm_pl_unpublished', 'removed' );
+		}
+		return $counts;
+	}
+
+	/**
+	 * Write the Pets the change feed named. A Pet Pawlytics now reports as
+	 * anything but adoptable or in foster comes down; one it lists is written.
+	 *
+	 * @param array $pets Mapped Pets keyed by Pawlytics id.
+	 * @return array Counts.
+	 */
+	protected static function apply_changes( array $pets ) {
+		$counts   = array( 'created' => 0, 'updated' => 0, 'unchanged' => 0, 'unpublished' => 0 );
+		$existing = self::existing();
+		foreach ( $pets as $id => $pet ) {
+			if ( in_array( $pet['status'], self::STATUSES, true ) ) {
+				self::write_pet( $pet, $existing, $counts );
+			} elseif ( '' !== $pet['status'] && isset( $existing[ $id ] ) && self::unpublish( $existing[ $id ] ) ) {
 				$counts['unpublished']++;
 			}
 		}
@@ -450,7 +751,7 @@ class Purrfect_Match_Pawlytics_Sync {
 	 * Create a Pet post.
 	 *
 	 * @param array $pet Mapped Pet.
-	 * @return bool
+	 * @return int Post id, 0 when it couldn't be created.
 	 */
 	protected static function create( array $pet ) {
 		$suffix  = substr( strtolower( preg_replace( '/[^A-Za-z0-9]/', '', $pet['id'] ) ), 0, 6 );
@@ -466,14 +767,14 @@ class Purrfect_Match_Pawlytics_Sync {
 			)
 		);
 		if ( ! $post_id || is_wp_error( $post_id ) ) {
-			return false;
+			return 0;
 		}
 		foreach ( self::meta_for( $pet ) as $key => $value ) {
 			update_post_meta( $post_id, $key, wp_slash( $value ) );
 		}
 		$stored = get_post( $post_id );
 		update_post_meta( $post_id, '_pm_pl_content_hash', md5( $stored ? $stored->post_content : '' ) );
-		return true;
+		return (int) $post_id;
 	}
 
 	/**
@@ -567,10 +868,23 @@ class Purrfect_Match_Pawlytics_Sync {
 		echo '<p><a class="button" href="' . esc_url( $url ) . '">' . esc_html__( 'Sync now', 'purrfect-match' ) . '</a> ';
 		echo '<span class="description">' . esc_html__( 'Reads your Pets from Pawlytics now.', 'purrfect-match' ) . '</span></p>';
 
-		$last = get_option( self::RESULT_OPTION );
-		if ( ! is_array( $last ) || ! isset( $last['time'] ) ) {
-			return;
+		$ok = get_option( self::LAST_OK_OPTION );
+		if ( is_array( $ok ) && isset( $ok['time'] ) ) {
+			self::print_result_line( $ok );
 		}
+		$last = get_option( self::RESULT_OPTION );
+		if ( is_array( $last ) && isset( $last['time'] ) && empty( $last['ok'] ) ) {
+			self::print_result_line( $last );
+		}
+	}
+
+	/**
+	 * One line about a sync result: what it did, or why it failed.
+	 *
+	 * @param array $last A stored result.
+	 * @return void
+	 */
+	protected static function print_result_line( array $last ) {
 		$when = human_time_diff( (int) $last['time'], time() );
 		if ( ! empty( $last['ok'] ) ) {
 			$line = sprintf(

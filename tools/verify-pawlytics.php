@@ -388,11 +388,37 @@ pm_pl_same( 20000, strlen( Purrfect_Match_Pawlytics_Sync::map_pet( pm_pl_record(
  * Serve a fake Pawlytics /pets list. $pages: status => list of pages (each a list of records).
  * $fail: "status|page" => array( code, body, headers ) answered instead of that page.
  */
-function pm_pl_serve( array $pages, array $fail = array() ) {
+function pm_pl_serve( array $pages, array $fail = array(), array $feed = array() ) {
 	$GLOBALS['pm_wp']['http_calls'] = array();
-	$GLOBALS['pm_wp']['http']       = function ( $url ) use ( $pages, $fail ) {
+	$GLOBALS['pm_wp']['http']       = function ( $url ) use ( $pages, $fail, $feed ) {
 		$parts = wp_parse_url( $url );
 		parse_str( isset( $parts['query'] ) ? $parts['query'] : '', $q );
+		// The change feed: no cursor gives the starting cursor; "f<n>" reads page n of $feed['pages'].
+		if ( '/rest/changes' === $parts['path'] ) {
+			$n   = isset( $q['cursor'] ) ? (int) substr( $q['cursor'], 1 ) : -1;
+			$key = 'changes|' . ( $n < 0 ? 'start' : $n );
+			if ( isset( $fail[ $key ] ) ) {
+				return array( 'code' => $fail[ $key ][0], 'body' => isset( $fail[ $key ][1] ) ? $fail[ $key ][1] : '', 'headers' => isset( $fail[ $key ][2] ) ? $fail[ $key ][2] : array() );
+			}
+			if ( ! isset( $feed['pages'] ) ) {
+				return array( 'code' => 404, 'body' => '', 'headers' => array() );
+			}
+			if ( $n < 0 ) {
+				return array( 'code' => 200, 'body' => json_encode( array( 'data' => array(), 'has_more' => false, 'next_cursor' => 'f0' ) ), 'headers' => array() );
+			}
+			$items = isset( $feed['pages'][ $n ] ) ? $feed['pages'][ $n ] : array();
+			return array( 'code' => 200, 'body' => json_encode( array( 'data' => $items, 'has_more' => isset( $feed['pages'][ $n + 1 ] ), 'next_cursor' => 'f' . ( $n + 1 ) ) ), 'headers' => array() );
+		}
+		if ( 0 === strpos( $parts['path'], '/rest/pets/' ) ) {
+			$id = rawurldecode( substr( $parts['path'], strlen( '/rest/pets/' ) ) );
+			if ( isset( $fail[ 'pet:' . $id ] ) ) {
+				return array( 'code' => $fail[ 'pet:' . $id ][0], 'body' => '', 'headers' => isset( $fail[ 'pet:' . $id ][2] ) ? $fail[ 'pet:' . $id ][2] : array() );
+			}
+			if ( isset( $feed['pets'][ $id ] ) ) {
+				return array( 'code' => 200, 'body' => json_encode( $feed['pets'][ $id ] ), 'headers' => array() );
+			}
+			return array( 'code' => 404, 'body' => '', 'headers' => array() );
+		}
 		$status = isset( $q['status'] ) ? $q['status'] : '';
 		$page   = isset( $q['cursor'] ) ? (int) substr( $q['cursor'], 1 ) : 0;
 		if ( '/rest/pets' !== $parts['path'] ) {
@@ -458,12 +484,13 @@ pm_pl_same( true, $run['ok'], 'the first sync succeeds' );
 pm_pl_same( array( 'created' => 4, 'updated' => 0, 'unchanged' => 0, 'unpublished' => 0 ), array_intersect_key( $run, array_flip( array( 'created', 'updated', 'unchanged', 'unpublished' ) ) ), 'four Pets are created' );
 pm_pl_same(
 	array(
+		'https://api.pawlytics.com/rest/changes',
 		'https://api.pawlytics.com/rest/pets?status=adoptable&limit=100',
 		'https://api.pawlytics.com/rest/pets?status=adoptable&limit=100&cursor=c1',
 		'https://api.pawlytics.com/rest/pets?status=in-foster&limit=100',
 	),
 	array_column( $GLOBALS['pm_wp']['http_calls'], 0 ),
-	'it reads adoptable then in-foster, page by page by cursor'
+	'it takes the change feed\'s starting cursor first, then reads adoptable then in-foster, page by page by cursor'
 );
 pm_pl_same( 4, count( pm_pl_pets() ), 'one post per Pet (every species: filtering by Animal type belongs to the Widget)' );
 $post_a = pm_pl_post_for( $PET_A );
@@ -583,6 +610,7 @@ foreach ( array(
 	'API access off'                     => array( 'adoptable|0' => array( 403, 'SENTINEL-BODY' ) ),
 	'an unreadable answer'               => array( 'adoptable|0' => array( 200, 'not json SENTINEL-BODY' ) ),
 ) as $case => $fail ) {
+	unset( $GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::RETRY_OPTION ] );
 	$pages = $partial;
 	$pages['adoptable'][] = array( $rec_b2 ); // …so that a later page exists to fail.
 	pm_pl_serve( $pages, $fail );
@@ -590,6 +618,7 @@ foreach ( array(
 	pm_pl_same( false, $run['ok'], $case . ' fails the sync' );
 	pm_pl_same( $snapshot, array( $GLOBALS['pm_wp']['posts'], $GLOBALS['pm_wp']['meta'] ), $case . ' leaves every post and meta untouched' );
 }
+unset( $GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::RETRY_OPTION ] );
 pm_pl_same( 45, ( function () use ( $partial, $rec_b2 ) {
 	$pages                = $partial;
 	$pages['adoptable'][] = array( $rec_b2 );
@@ -615,16 +644,17 @@ pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_
 pm_pl_same( 'no_key', Purrfect_Match_Pawlytics_Sync::run()['code'], 'with no key the sync says so' );
 pm_pl_same( array(), $GLOBALS['pm_wp']['http_calls'], 'without calling Pawlytics' );
 pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) );
-$GLOBALS['pm_wp']['transients'][ Purrfect_Match_Pawlytics_Sync::LOCK ] = time();
+unset( $GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::RETRY_OPTION ] );
+$GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::LOCK ] = time();
 pm_pl_serve( $full );
 pm_pl_same( 'busy', Purrfect_Match_Pawlytics_Sync::run()['code'], 'while another sync is running, a second does nothing' );
 pm_pl_same( array(), $GLOBALS['pm_wp']['http_calls'], 'and calls nothing' );
-unset( $GLOBALS['pm_wp']['transients'][ Purrfect_Match_Pawlytics_Sync::LOCK ] );
+unset( $GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::LOCK ] );
 Purrfect_Match_Pawlytics_Sync::run();
-pm_pl_true( ! isset( $GLOBALS['pm_wp']['transients'][ Purrfect_Match_Pawlytics_Sync::LOCK ] ), 'the lock is released after a sync' );
+pm_pl_true( ! isset( $GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::LOCK ] ), 'the lock is released after a sync' );
 pm_pl_serve( $full, array( 'adoptable|0' => array( 500 ) ) );
 Purrfect_Match_Pawlytics_Sync::run();
-pm_pl_true( ! isset( $GLOBALS['pm_wp']['transients'][ Purrfect_Match_Pawlytics_Sync::LOCK ] ), 'and after a failed one' );
+pm_pl_true( ! isset( $GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::LOCK ] ), 'and after a failed one' );
 
 // The last result is kept for the settings page.
 pm_pl_serve( $full );
@@ -829,6 +859,292 @@ $GLOBALS['pm_wp']['query'] = array();
 // Applications link a Pet to its page.
 pm_pl_same( 'https://example.test/pets/fixture-cat-one-a1b2c3/', Purrfect_Match_Pet_Pages::url_for( $PET_A ), 'a Pet id resolves to its Pet page' );
 pm_pl_same( '', Purrfect_Match_Pet_Pages::url_for( 'unknown-id' ), 'an unknown id has no page' );
+
+/* ---- Ticket 04: change feed, schedule, lock, 429 ------------------------------- */
+
+const PM_S4_CURSOR = Purrfect_Match_Pawlytics_Sync::CURSOR_OPTION;
+function pm_s4_urls() {
+	return array_map( function ( $call ) { return preg_replace( '#^https://api\.pawlytics\.com/rest#', '', $call[0] ); }, $GLOBALS['pm_wp']['http_calls'] );
+}
+function pm_s4_state() {
+	return array( $GLOBALS['pm_wp']['posts'], $GLOBALS['pm_wp']['meta'] );
+}
+function pm_s4_fresh( array $full_pages ) {
+	global $KEY, $base;
+	pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) );
+	$GLOBALS['pm_wp']['posts'] = array();
+	$GLOBALS['pm_wp']['meta']  = array();
+	$GLOBALS['pm_wp']['cron']  = array();
+	foreach ( array( Purrfect_Match_Pawlytics_Sync::RESULT_OPTION, PM_S4_CURSOR, Purrfect_Match_Pawlytics_Sync::RETRY_OPTION, Purrfect_Match_Pawlytics_Sync::LOCK ) as $name ) {
+		unset( $GLOBALS['pm_wp']['options'][ $name ] );
+	}
+	pm_pl_serve( $full_pages, array(), array( 'pages' => array() ) );
+	return Purrfect_Match_Pawlytics_Sync::run();
+}
+
+$s4_a  = pm_pl_record( $PET_A, 'Feed Cat A' );
+$s4_b  = pm_pl_record( $PET_B, 'Feed Cat B' );
+$s4_c  = pm_pl_record( $PET_C, 'Feed Cat C' );
+$s4_list = array( 'adoptable' => array( array( $s4_a, $s4_b, $s4_c ) ), 'in-foster' => array() );
+$ALT_A = 'b1b2c3d4-0000-4000-8000-000000000001';
+
+// A full run takes the starting cursor first and saves it last.
+$run = pm_s4_fresh( $s4_list );
+pm_pl_same( array( '/changes', '/pets?status=adoptable&limit=100', '/pets?status=in-foster&limit=100' ), pm_s4_urls(), 'a full sync asks for the change feed\'s starting cursor before it reads any Pets' );
+$state = get_option( PM_S4_CURSOR );
+pm_pl_same( 'f0', $state['cursor'], 'and, once the Pets are written, saves that cursor' );
+pm_pl_true( $state['full'] >= time() - 5, 'with the time of the full read' );
+$GLOBALS['pm_wp']['options'][ PM_S4_CURSOR ] = array( 'cursor' => 'old', 'full' => 1 );
+pm_pl_serve( $s4_list, array( 'adoptable|0' => array( 500 ) ), array( 'pages' => array() ) );
+Purrfect_Match_Pawlytics_Sync::run();
+pm_pl_same( array( 'cursor' => 'old', 'full' => 1 ), get_option( PM_S4_CURSOR ), 'a failed full read saves no new cursor (the changes since the last good one are not skipped)' );
+unset( $GLOBALS['pm_wp']['options'][ PM_S4_CURSOR ] );
+
+// A feed that can't give a cursor (unknown shape, or not there) means no cursor, and the Pets still sync.
+foreach ( array( 'not found' => array( 404, '' ), 'no cursor in it' => array( 200, '{"data":[]}' ), 'cursor of the wrong type' => array( 200, '{"next_cursor":123}' ), 'an empty cursor' => array( 200, '{"next_cursor":""}' ) ) as $why => $answer ) {
+	pm_pl_serve( $s4_list, array( 'changes|start' => $answer ), array( 'pages' => array() ) );
+	$run = Purrfect_Match_Pawlytics_Sync::run();
+	pm_pl_true( $run['ok'] && false === get_option( PM_S4_CURSOR ), 'a starting cursor that is ' . $why . ': the sync still succeeds and saves no cursor (so the next scheduled run is a full one)' );
+}
+$old_http = $GLOBALS['pm_wp']['http'];
+$GLOBALS['pm_wp']['http'] = function ( $url ) use ( $old_http ) {
+	return false !== strpos( $url, '/changes' ) ? array( 'code' => 200, 'body' => '{"cursor":"alt-shape"}', 'headers' => array() ) : $old_http( $url );
+};
+Purrfect_Match_Pawlytics_Sync::run();
+pm_pl_same( 'alt-shape', get_option( PM_S4_CURSOR )['cursor'], 'a starting cursor under the key "cursor" is accepted too' );
+foreach ( array( 'a rejected key' => 401, 'API access off' => 403, 'a rate limit' => 429 ) as $why => $code ) {
+	$before = pm_s4_state();
+	pm_pl_serve( $s4_list, array( 'changes|start' => array( $code, '', array( 'Retry-After' => '30' ) ) ), array( 'pages' => array() ) );
+	$run = Purrfect_Match_Pawlytics_Sync::run();
+	pm_pl_true( ! $run['ok'] && $before === pm_s4_state() && array( '/changes' ) === pm_s4_urls(), $why . ' on the starting cursor stops the sync at once, with nothing written' );
+}
+
+// Scheduled runs: no cursor means a full read; a recent cursor means only the feed.
+$mk_feed = function ( array $pages, array $pets = array() ) { return array( 'pages' => $pages, 'pets' => $pets ); };
+pm_s4_fresh( $s4_list );
+$post_a4 = pm_pl_post_for( $PET_A );
+$post_b4 = pm_pl_post_for( $PET_B );
+$post_c4 = pm_pl_post_for( $PET_C );
+unset( $GLOBALS['pm_wp']['options'][ PM_S4_CURSOR ] );
+pm_pl_serve( $s4_list, array(), $mk_feed( array() ) );
+$run = Purrfect_Match_Pawlytics_Sync::run_scheduled();
+pm_pl_true( in_array( '/pets?status=adoptable&limit=100', pm_s4_urls(), true ) && $run['ok'], 'with no saved cursor a scheduled run is a full sync' );
+pm_pl_same( 'f0', get_option( PM_S4_CURSOR )['cursor'], 'and saves a cursor' );
+
+$b_new = pm_pl_record( $PET_B, 'Feed Cat B Renamed', 'adoptable', array( 'adoption_fee' => array( 'amount' => 200, 'currency' => 'USD' ) ) );
+$feed  = $mk_feed(
+	array( array( array( 'resource' => 'pet', 'id' => $PET_B ), array( 'resource' => 'person', 'id' => 'person-1' ), array( 'resource' => 'partner', 'id' => 'partner-1' ) ) ),
+	array( $PET_B => $b_new )
+);
+pm_pl_serve( $s4_list, array(), $feed );
+$run = Purrfect_Match_Pawlytics_Sync::run_scheduled();
+pm_pl_same( array( '/changes?cursor=f0', '/pets/' . $PET_B ), pm_s4_urls(), 'a scheduled run with a cursor reads the feed and fetches only the Pet that changed (never a person, never the whole list)' );
+pm_pl_same( array( true, 1, 0, 'Feed Cat B Renamed', array( 'amount' => 200, 'currency' => 'USD' ) ), array( $run['ok'], $run['updated'], $run['created'], $GLOBALS['pm_wp']['posts'][ $post_b4 ]['post_title'], get_post_meta( $post_b4, '_pm_pl_fee', true ) ), 'and applies it' );
+pm_pl_same( 'f1', get_option( PM_S4_CURSOR )['cursor'], 'then moves the cursor on' );
+pm_pl_same( 'Feed Cat A', $GLOBALS['pm_wp']['posts'][ $post_a4 ]['post_title'], 'the others are untouched' );
+
+// The feed may name the animal's own id instead of the record id: the post is found by either, and fetched by the record id.
+$a_new = pm_pl_record( $PET_A, 'Feed Cat A Renamed' );
+pm_pl_serve( $s4_list, array(), $mk_feed( array( array( array( 'resource' => 'pets', 'id' => $ALT_A ) ) ), array( $PET_A => $a_new ) ) );
+$GLOBALS['pm_wp']['options'][ PM_S4_CURSOR ] = array( 'cursor' => 'f0', 'full' => time() );
+Purrfect_Match_Pawlytics_Sync::run_scheduled();
+pm_pl_same( array( '/changes?cursor=f0', '/pets/' . $PET_A ), pm_s4_urls(), 'a change naming the animal\'s own id is fetched by the record id the list gave us' );
+pm_pl_same( 'Feed Cat A Renamed', $GLOBALS['pm_wp']['posts'][ $post_a4 ]['post_title'], 'and updates the right post' );
+
+// A Pet that is no longer adoptable comes down; one that was never listed is not created.
+$c_adopted = pm_pl_record( $PET_C, 'Feed Cat C', 'adopted' );
+$e_adopted = pm_pl_record( 'e5f60718-0000-4000-8000-000000000005', 'Feed Never Listed', 'adopted' );
+pm_pl_serve( $s4_list, array(), $mk_feed( array( array( array( 'resource' => 'pet', 'id' => $PET_C ), array( 'resource' => 'pet', 'id' => $e_adopted['id'] ) ) ), array( $PET_C => $c_adopted, $e_adopted['id'] => $e_adopted ) ) );
+$GLOBALS['pm_wp']['options'][ PM_S4_CURSOR ] = array( 'cursor' => 'f0', 'full' => time() );
+$run = Purrfect_Match_Pawlytics_Sync::run_scheduled();
+pm_pl_same( array( 'draft', 'removed', 1, 0 ), array( $GLOBALS['pm_wp']['posts'][ $post_c4 ]['post_status'], get_post_meta( $post_c4, '_pm_pl_unpublished', true ), $run['unpublished'], $run['created'] ), 'a Pet Pawlytics now reports as adopted is unpublished, and an adopted Pet we never listed is not created' );
+$GLOBALS['pm_wp']['posts'][ $post_c4 ]['post_status'] = 'publish';
+delete_post_meta( $post_c4, '_pm_pl_unpublished' );
+
+// A new adoptable Pet is created.
+$d_new = pm_pl_record( $PET_D, 'Feed Cat D', 'adoptable' );
+pm_pl_serve( $s4_list, array(), $mk_feed( array( array( array( 'resource' => 'pet', 'id' => $PET_D ) ) ), array( $PET_D => $d_new ) ) );
+$GLOBALS['pm_wp']['options'][ PM_S4_CURSOR ] = array( 'cursor' => 'f0', 'full' => time() );
+$run = Purrfect_Match_Pawlytics_Sync::run_scheduled();
+pm_pl_same( array( 1, 'Feed Cat D' ), array( $run['created'], $GLOBALS['pm_wp']['posts'][ pm_pl_post_for( $PET_D ) ]['post_title'] ), 'a new adoptable Pet in the feed gets a post' );
+
+// Nothing is unpublished, updated or advanced on a failure or an unreadable answer.
+$before = pm_s4_state();
+foreach ( array(
+	'a server error fetching a Pet'      => array( array( 'pet:' . $PET_B => array( 500 ) ), $PET_B ),
+	'a rate limit fetching a Pet'        => array( array( 'pet:' . $PET_B => array( 429, '', array( 'Retry-After' => '120' ) ) ), $PET_B ),
+	'a rejected key fetching a Pet'      => array( array( 'pet:' . $PET_B => array( 401 ) ), $PET_B ),
+	'a server error on the feed'         => array( array( 'changes|0' => array( 500 ) ), $PET_B ),
+	'an unreadable feed page'            => array( array( 'changes|0' => array( 200, 'not json' ) ), $PET_B ),
+	'a feed page without a list'         => array( array( 'changes|0' => array( 200, '{"next_cursor":"f9"}' ) ), $PET_B ),
+) as $why => $case ) {
+	pm_pl_serve( $s4_list, $case[0], $mk_feed( array( array( array( 'resource' => 'pet', 'id' => $case[1] ) ) ), array( $case[1] => pm_pl_record( $case[1], 'Should Not Apply', 'adopted' ) ) ) );
+	$GLOBALS['pm_wp']['options'][ PM_S4_CURSOR ] = array( 'cursor' => 'f0', 'full' => time() );
+	unset( $GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::RETRY_OPTION ] );
+	$run = Purrfect_Match_Pawlytics_Sync::run_scheduled();
+	pm_pl_true( ! $run['ok'] && pm_s4_state() === $before && 'f0' === get_option( PM_S4_CURSOR )['cursor'], $why . ': the run fails, every post is as it was and the cursor stays where it was' );
+}
+// A Pet the feed names but Pawlytics doesn't know (404) is skipped, not unpublished; the cursor moves on.
+pm_pl_serve( $s4_list, array(), $mk_feed( array( array( array( 'resource' => 'pet', 'id' => 'unknown-id' ) ) ) ) );
+$GLOBALS['pm_wp']['options'][ PM_S4_CURSOR ] = array( 'cursor' => 'f0', 'full' => time() );
+$run = Purrfect_Match_Pawlytics_Sync::run_scheduled();
+pm_pl_true( $run['ok'] && pm_s4_state() === $before && 'f1' === get_option( PM_S4_CURSOR )['cursor'], 'a Pet the feed names but the API doesn\'t know (404) is skipped, never unpublished, and the cursor moves on' );
+pm_pl_same( array( '/changes?cursor=f0', '/pets/unknown-id' ), pm_s4_urls(), 'and an unknown id is fetched as given' );
+
+// Only a few pages a run; the cursor is saved at the last page read.
+$many = array();
+for ( $i = 0; $i < 8; $i++ ) {
+	$many[] = array();
+}
+pm_pl_serve( $s4_list, array(), $mk_feed( $many ) );
+$GLOBALS['pm_wp']['options'][ PM_S4_CURSOR ] = array( 'cursor' => 'f0', 'full' => time() );
+Purrfect_Match_Pawlytics_Sync::run_scheduled();
+pm_pl_same( 5, count( $GLOBALS['pm_wp']['http_calls'] ), 'a run reads at most five pages of changes' );
+pm_pl_same( 'f5', get_option( PM_S4_CURSOR )['cursor'], 'and saves the cursor after the last one it read, so the next run carries on' );
+
+// Too many changes to fetch one by one: a full read instead.
+$bulk = array();
+for ( $i = 0; $i < 30; $i++ ) {
+	$bulk[] = array( 'resource' => 'pet', 'id' => 'bulk-' . $i );
+}
+pm_pl_serve( $s4_list, array(), $mk_feed( array( $bulk ) ) );
+$GLOBALS['pm_wp']['options'][ PM_S4_CURSOR ] = array( 'cursor' => 'f0', 'full' => time() );
+Purrfect_Match_Pawlytics_Sync::run_scheduled();
+pm_pl_true( in_array( '/pets?status=adoptable&limit=100', pm_s4_urls(), true ) && ! in_array( '/pets/bulk-0', pm_s4_urls(), true ), 'more changes than a run fetches turns into one full read' );
+
+// A day after the last full read, the scheduled run is a full one (the only way a removed Pet is noticed).
+pm_pl_serve( $s4_list, array(), $mk_feed( array() ) );
+$GLOBALS['pm_wp']['options'][ PM_S4_CURSOR ] = array( 'cursor' => 'f0', 'full' => time() - 90000 );
+Purrfect_Match_Pawlytics_Sync::run_scheduled();
+pm_pl_true( in_array( '/pets?status=adoptable&limit=100', pm_s4_urls(), true ), 'a full sync runs once a day' );
+pm_pl_serve( $s4_list, array(), $mk_feed( array() ) );
+$GLOBALS['pm_wp']['options'][ PM_S4_CURSOR ] = array( 'cursor' => 'f0', 'full' => time() - 3600 );
+Purrfect_Match_Pawlytics_Sync::run_scheduled();
+pm_pl_true( ! in_array( '/pets?status=adoptable&limit=100', pm_s4_urls(), true ), 'but not within the day' );
+// Sync now is always a full read.
+pm_pl_serve( $s4_list, array(), $mk_feed( array() ) );
+Purrfect_Match_Pawlytics_Sync::run();
+pm_pl_true( in_array( '/pets?status=adoptable&limit=100', pm_s4_urls(), true ), 'Sync now is always a full read' );
+
+// A rate limit stops the run, sets the next run from Retry-After, and later runs wait.
+$GLOBALS['pm_wp']['cron'] = array();
+unset( $GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::RETRY_OPTION ] );
+pm_pl_serve( $s4_list, array( 'changes|0' => array( 429, '', array( 'Retry-After' => '300' ) ) ), $mk_feed( array( array() ) ) );
+$GLOBALS['pm_wp']['options'][ PM_S4_CURSOR ] = array( 'cursor' => 'f0', 'full' => time() );
+$run = Purrfect_Match_Pawlytics_Sync::run_scheduled();
+pm_pl_same( array( false, 'rate_limited', 300, 1 ), array( $run['ok'], $run['code'], $run['retry_after'], count( $GLOBALS['pm_wp']['http_calls'] ) ), 'a 429 stops the run at once (no further requests)' );
+$event = $GLOBALS['pm_wp']['cron'][ Purrfect_Match_Pawlytics_Sync::CRON_HOOK ][0];
+pm_pl_true( 'single' === $event[1] && $event[0] >= time() + 299 && $event[0] <= time() + 301, 'and schedules the next run from Retry-After' );
+pm_pl_true( get_option( Purrfect_Match_Pawlytics_Sync::RETRY_OPTION ) >= time() + 299, 'and holds the recurring runs until then' );
+pm_pl_serve( $s4_list, array(), $mk_feed( array() ) );
+pm_pl_same( array( 'waiting', array() ), array( Purrfect_Match_Pawlytics_Sync::run_scheduled()['code'], $GLOBALS['pm_wp']['http_calls'] ), 'a scheduled run inside the wait makes no request' );
+pm_pl_same( 'f0', get_option( PM_S4_CURSOR )['cursor'], 'and the cursor is where it was' );
+foreach ( array( '' => 60, '0' => 60, '5' => 60, '999999' => 3600, 'Wed, 21 Oct 2026 07:28:00 GMT' => 60 ) as $given => $wait ) {
+	unset( $GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::RETRY_OPTION ] );
+	$GLOBALS['pm_wp']['cron'] = array();
+	pm_pl_serve( $s4_list, array( 'changes|0' => array( 429, '', array( 'Retry-After' => $given ) ) ), $mk_feed( array( array() ) ) );
+	Purrfect_Match_Pawlytics_Sync::run_scheduled();
+	$when = get_option( Purrfect_Match_Pawlytics_Sync::RETRY_OPTION );
+	pm_pl_true( $when >= time() + $wait - 1 && $when <= time() + $wait + 1, 'Retry-After "' . $given . '" waits ' . $wait . ' seconds (never less than a minute, never more than an hour)' );
+}
+foreach ( array( 'a change-feed run' => time(), 'a full run' => time() - 90000 ) as $kind => $full_at ) {
+	$GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::RETRY_OPTION ] = time() - 1;
+	$GLOBALS['pm_wp']['options'][ PM_S4_CURSOR ] = array( 'cursor' => 'f0', 'full' => $full_at );
+	pm_pl_serve( $s4_list, array(), $mk_feed( array() ) );
+	pm_pl_true( Purrfect_Match_Pawlytics_Sync::run_scheduled()['ok'], 'once the wait is over the next run goes ahead (' . $kind . ')' );
+	pm_pl_same( false, get_option( Purrfect_Match_Pawlytics_Sync::RETRY_OPTION ), 'and ' . $kind . ' that succeeds clears the wait' );
+}
+
+// Overlap: a second run does nothing while one holds the lock; a crashed run's old lock is taken over.
+$GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::LOCK ] = time() - 30;
+pm_pl_serve( $s4_list, array(), $mk_feed( array() ) );
+$before = pm_s4_state();
+pm_pl_same( array( 'busy', 'busy', array() ), array( Purrfect_Match_Pawlytics_Sync::run()['code'], Purrfect_Match_Pawlytics_Sync::run_scheduled()['code'], $GLOBALS['pm_wp']['http_calls'] ), 'while a run holds the lock, Sync now and the schedule both do nothing' );
+pm_pl_same( $before, pm_s4_state(), 'and change nothing' );
+pm_pl_true( time() - 40 <= $GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::LOCK ], 'and a refused run leaves the holder\'s lock alone' );
+$GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::LOCK ] = time() - 700;
+pm_pl_true( Purrfect_Match_Pawlytics_Sync::run()['ok'], 'a lock older than ten minutes is a crashed run and is taken over' );
+pm_pl_true( ! array_key_exists( Purrfect_Match_Pawlytics_Sync::LOCK, $GLOBALS['pm_wp']['options'] ), 'and released afterwards' );
+
+// Retry-After as an HTTP date; Sync now honours a wait too.
+unset( $GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::RETRY_OPTION ] );
+$GLOBALS['pm_wp']['cron'] = array();
+pm_pl_serve( $s4_list, array( 'changes|0' => array( 429, '', array( 'Retry-After' => gmdate( 'D, d M Y H:i:s', time() + 400 ) . ' GMT' ) ) ), $mk_feed( array( array() ) ) );
+$GLOBALS['pm_wp']['options'][ PM_S4_CURSOR ] = array( 'cursor' => 'f0', 'full' => time() );
+Purrfect_Match_Pawlytics_Sync::run_scheduled();
+$when = get_option( Purrfect_Match_Pawlytics_Sync::RETRY_OPTION );
+pm_pl_true( $when >= time() + 398 && $when <= time() + 402, 'a Retry-After given as an HTTP date is honoured' );
+pm_pl_serve( $s4_list, array(), $mk_feed( array() ) );
+pm_pl_same( array( 'waiting', array() ), array( Purrfect_Match_Pawlytics_Sync::run()['code'], $GLOBALS['pm_wp']['http_calls'] ), 'Sync now waits out a rate limit too, making no request' );
+unset( $GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::RETRY_OPTION ] );
+
+// A record with no usable status never takes a Pet down.
+$no_status = $s4_c;
+$no_status['status'] = '';
+unset( $no_status['pet']['status'] );
+foreach ( array( '', null, 7 ) as $odd_status ) {
+	$no_status['status'] = $odd_status;
+	pm_pl_serve( $s4_list, array(), $mk_feed( array( array( array( 'resource' => 'pet', 'id' => $PET_C ) ) ), array( $PET_C => $no_status ) ) );
+	$GLOBALS['pm_wp']['options'][ PM_S4_CURSOR ] = array( 'cursor' => 'f0', 'full' => time() );
+	$before = pm_s4_state();
+	Purrfect_Match_Pawlytics_Sync::run_scheduled();
+	pm_pl_same( 'publish', $GLOBALS['pm_wp']['posts'][ $post_c4 ]['post_status'], 'a record whose status is ' . json_encode( $odd_status ) . ' does not unpublish a Pet' );
+}
+
+// A run only releases its own lock.
+$GLOBALS['pm_wp']['http'] = function ( $url ) {
+	$GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::LOCK ] = time() . ':someone-else';
+	return array( 'code' => 404, 'body' => '', 'headers' => array() );
+};
+Purrfect_Match_Pawlytics_Sync::run();
+pm_pl_same( time() . ':someone-else', $GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::LOCK ] ?? null, 'a run that outlived its lock does not delete the one a newer run holds' );
+unset( $GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::LOCK ] );
+
+// The settings page keeps the last success beside a later failure.
+pm_pl_serve( $s4_list, array(), $mk_feed( array() ) );
+pm_pl_true( Purrfect_Match_Pawlytics_Sync::run()['ok'], 'a good sync' );
+pm_pl_serve( $s4_list, array( 'adoptable|0' => array( 500 ) ), $mk_feed( array() ) );
+Purrfect_Match_Pawlytics_Sync::run();
+ob_start();
+$settings->render_field( array( 'key' => 'pawlytics_key', 'type' => 'secret', 'desc' => '' ) );
+$field = ob_get_clean();
+pm_pl_true( 1 === preg_match( '/Last synced[^<]*: \d+ added/', $field ) && 1 === preg_match( '/Last sync failed[^<]*: Couldn/', $field ), 'after a failed sync the page shows both the last good sync and the failure' );
+
+// Switching the source away forgets the cursor and any wait.
+$GLOBALS['pm_wp']['options'][ PM_S4_CURSOR ] = array( 'cursor' => 'f0', 'full' => time() );
+$GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::RETRY_OPTION ] = time() + 100;
+pm_wp_save_settings( $base + array( 'listing_source' => 'petfinder', 'pawlytics_key' => $KEY ) );
+( new Purrfect_Match_Pawlytics_Sync() )->schedule();
+pm_pl_same( array( false, false ), array( get_option( PM_S4_CURSOR ), get_option( Purrfect_Match_Pawlytics_Sync::RETRY_OPTION ) ), 'switching away from Pawlytics forgets the change cursor and any rate-limit wait' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) );
+
+// An outage leaves the Pets as they are and never falls back to Petfinder.
+$before = pm_s4_state();
+pm_pl_serve( $s4_list, array( 'adoptable|0' => array( 503 ) ), $mk_feed( array() ) );
+$run = Purrfect_Match_Pawlytics_Sync::run();
+list( $html_out, $config_out ) = pm_pl_render();
+pm_pl_true( ! $run['ok'] && $before === pm_s4_state() && 'pawlytics' === $config_out['source'] && count( $config_out['pets'] ) > 0 && false === strpos( json_encode( $GLOBALS['pm_wp']['http_calls'] ), 'petfinder' ), 'a Pawlytics outage keeps the last-synced Pets on the page and makes no Petfinder request' );
+pm_pl_same( false, $run['ok'], 'and records the failure for the settings page' );
+pm_pl_same( 'unreachable', get_option( Purrfect_Match_Pawlytics_Sync::RESULT_OPTION )['code'], 'with its code' );
+
+// The schedule: only while Pawlytics is the source and a key is set.
+$GLOBALS['pm_wp']['cron'] = array();
+$sched = new Purrfect_Match_Pawlytics_Sync();
+$sched->schedule();
+$sched->schedule();
+pm_pl_same( array( 1, Purrfect_Match_Pawlytics_Sync::INTERVAL ), array( count( $GLOBALS['pm_wp']['cron'][ Purrfect_Match_Pawlytics_Sync::CRON_HOOK ] ), $GLOBALS['pm_wp']['cron'][ Purrfect_Match_Pawlytics_Sync::CRON_HOOK ][0][1] ), 'with Pawlytics and a key, one recurring sync is scheduled (once, however often init runs)' );
+pm_pl_same( 900, $sched->add_interval( array() )[ Purrfect_Match_Pawlytics_Sync::INTERVAL ]['interval'], 'every fifteen minutes' );
+pm_pl_true( isset( $GLOBALS['pm_wp']['hooks'][ Purrfect_Match_Pawlytics_Sync::CRON_HOOK ] ) && isset( $GLOBALS['pm_wp']['hooks']['cron_schedules'] ) && isset( $GLOBALS['pm_wp']['hooks']['init'] ), 'the plugin hooks the job, the interval and init' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'petfinder', 'pawlytics_key' => $KEY ) );
+$sched->schedule();
+pm_pl_same( array(), $GLOBALS['pm_wp']['cron'], 'switching to Petfinder stops it' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) );
+$sched->schedule();
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key_clear' => '1' ) );
+$sched->schedule();
+pm_pl_same( array(), $GLOBALS['pm_wp']['cron'], 'removing the key stops it too' );
+pm_pl_same( 'wrong_source', ( function () use ( $base ) { pm_wp_save_settings( $base + array( 'listing_source' => 'petfinder' ) ); return Purrfect_Match_Pawlytics_Sync::run_scheduled()['code']; } )(), 'a scheduled run on a Petfinder site does nothing' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) );
 
 /* ---- The wp-config constant overrides the option ---------------------------- */
 
