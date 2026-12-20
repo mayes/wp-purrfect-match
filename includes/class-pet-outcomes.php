@@ -181,6 +181,7 @@ class Purrfect_Match_Pet_Outcomes {
 		}
 		if ( 'adopted' === $outcome ) {
 			update_post_meta( $post_id, self::META_HELD, '1' );
+			Purrfect_Match_Success_Stories::hold( $post_id );
 			$history   = get_post_meta( $post_id, self::META_HISTORY, true );
 			$history   = is_array( $history ) ? $history : array();
 			$history[] = array( 'event' => 'returned', 'time' => time() );

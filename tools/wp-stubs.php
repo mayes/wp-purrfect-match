@@ -538,6 +538,11 @@ if ( ! function_exists( 'number_format_i18n' ) ) {
 		return number_format( (float) $number, (int) $decimals );
 	}
 }
+if ( ! function_exists( 'esc_textarea' ) ) {
+	function esc_textarea( $text ) {
+		return htmlspecialchars( (string) $text, ENT_QUOTES, 'UTF-8' );
+	}
+}
 if ( ! function_exists( '_n' ) ) {
 	function _n( $single, $plural, $number, $domain = 'default' ) {
 		unset( $domain );

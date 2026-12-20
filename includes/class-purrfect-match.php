@@ -78,6 +78,13 @@ class Purrfect_Match {
 	public $site_numbers;
 
 	/**
+	 * Success stories and the Adopted gallery.
+	 *
+	 * @var Purrfect_Match_Success_Stories
+	 */
+	public $success_stories;
+
+	/**
 	 * Built-in Applications (module on only).
 	 *
 	 * @var Purrfect_Match_Applications
@@ -164,6 +171,8 @@ class Purrfect_Match {
 		$this->pawlytics_org->hooks();
 		$this->site_numbers = new Purrfect_Match_Site_Numbers();
 		$this->site_numbers->hooks();
+		$this->success_stories = new Purrfect_Match_Success_Stories();
+		$this->success_stories->hooks();
 
 		$this->applications = new Purrfect_Match_Applications();
 		$this->applications->hooks();

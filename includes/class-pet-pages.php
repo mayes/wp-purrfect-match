@@ -409,19 +409,26 @@ class Purrfect_Match_Pet_Pages {
 			}
 		}
 
-		$html = '<div class="pm-wrap pm-pet-panel">' . self::gallery_html( $post_id );
-		$pl   = (string) get_post_meta( $post_id, '_pm_pl_id', true );
+		$html    = '<div class="pm-wrap pm-pet-panel">' . self::gallery_html( $post_id );
+		$pl      = (string) get_post_meta( $post_id, '_pm_pl_id', true );
+		$outcome = (string) get_post_meta( $post_id, Purrfect_Match_Pet_Outcomes::META_OUTCOME, true );
+		// A Success story (adopted) or a memorial staff chose to publish (died): no Apply, no badge but its own.
+		if ( 'adopted' === $outcome || 'died' === $outcome ) {
+			if ( 'adopted' === $outcome ) {
+				$html .= '<p class="pm-adopted-row"><span class="pm-adopted-badge">' . esc_html( Purrfect_Match_Success_Stories::adopted_label( $post_id ) ) . '</span></p>';
+			}
+			$story = Purrfect_Match_Success_Stories::published_story( $post_id );
+			if ( '' !== $story ) {
+				$html .= '<div class="pm-success-story"><p>' . nl2br( esc_html( $story ), false ) . '</p></div>';
+			}
+			// A memorial is its tribute only; a Success story keeps its facts.
+			return $html . ( 'adopted' === $outcome ? self::facts_html( $rows ) : '' ) . '</div>';
+		}
 		if ( '' !== $pl && in_array( $pl, Purrfect_Match_Applications::pending_pet_ids(), true ) ) {
 			$html .= '<p class="pm-pending-row"><span class="pm-pending">' . esc_html__( 'Adoption pending', 'purrfect-match' ) . '</span></p>';
 		}
-		if ( $rows ) {
-			$html .= '<dl class="pm-pet-facts">';
-			foreach ( $rows as $label => $value ) {
-				$html .= '<dt>' . esc_html( $label ) . '</dt><dd>' . esc_html( $value ) . '</dd>';
-			}
-			$html .= '</dl>';
-		}
-		$mode = Purrfect_Match_Settings::adoption_form_mode();
+		$html .= self::facts_html( $rows );
+		$mode  = Purrfect_Match_Settings::adoption_form_mode();
 		$opts = Purrfect_Match_Settings::get_options();
 		// Applications off behaves as before: a configured hosted form still gets its Apply link, as on Cards.
 		$locked = ! empty( $opts['pending_locked'] ) && '' !== $pl && in_array( $pl, Purrfect_Match_Applications::pending_pet_ids(), true );
@@ -435,7 +442,26 @@ class Purrfect_Match_Pet_Pages {
 			);
 			$html .= '<p><a class="pm-cta pm-cta-adopt" href="' . esc_url( $apply ) . '" target="_blank" rel="noopener noreferrer">' . esc_html__( 'Apply to adopt', 'purrfect-match' ) . '<span class="pm-sr-only"> ' . esc_html__( '(opens in a new tab)', 'purrfect-match' ) . '</span></a></p>';
 		}
+		// The rescue's results, on every listed Pet's page.
+		$html .= Purrfect_Match_Success_Stories::gallery_html( 'adopted', 4, __( 'Recently adopted', 'purrfect-match' ) );
 		return $html . '</div>';
+	}
+
+	/**
+	 * The facts list.
+	 *
+	 * @param array $rows Label => value.
+	 * @return string HTML.
+	 */
+	protected static function facts_html( array $rows ) {
+		if ( ! $rows ) {
+			return '';
+		}
+		$html = '<dl class="pm-pet-facts">';
+		foreach ( $rows as $label => $value ) {
+			$html .= '<dt>' . esc_html( $label ) . '</dt><dd>' . esc_html( $value ) . '</dd>';
+		}
+		return $html . '</dl>';
 	}
 
 	/**

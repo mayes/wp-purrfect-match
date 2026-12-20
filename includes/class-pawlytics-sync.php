@@ -218,6 +218,7 @@ class Purrfect_Match_Pawlytics_Sync {
 			'status'             => isset( $record['status'] ) && is_string( $record['status'] ) ? substr( Purrfect_Match_Pet_Outcomes::key( Purrfect_Match_REST::clean_text( $record['status'], 40 ) ), 0, 40 ) : '',
 			'needs_foster'       => isset( $record['needs_foster'] ) && true === $record['needs_foster'],
 			'since'              => self::since( $record ),
+			'adopted_on'         => self::latest_event( $record, array_keys( array_filter( Purrfect_Match_Pet_Outcomes::TABLE, function ( $outcome ) { return 'adopted' === $outcome; } ) ) ),
 		);
 	}
 
@@ -229,11 +230,22 @@ class Purrfect_Match_Pawlytics_Sync {
 	 * @return string Y-m-d, or ''.
 	 */
 	protected static function since( array $record ) {
+		return self::latest_event( $record, Purrfect_Match_Site_Numbers::INTAKE_TYPES );
+	}
+
+	/**
+	 * The date of the latest event of the given types (type and date only).
+	 *
+	 * @param array    $record Raw record.
+	 * @param string[] $types  Event types (the outcome table's wording).
+	 * @return string Y-m-d, or ''.
+	 */
+	protected static function latest_event( array $record, array $types ) {
 		$latest = '';
 		foreach ( isset( $record['events'] ) && is_array( $record['events'] ) ? $record['events'] : array() as $event ) {
 			$type = is_array( $event ) ? Purrfect_Match_Pet_Outcomes::key( isset( $event['type'] ) ? $event['type'] : null ) : '';
 			$date = is_array( $event ) && isset( $event['date'] ) && is_string( $event['date'] ) ? substr( $event['date'], 0, 10 ) : '';
-			if ( in_array( $type, Purrfect_Match_Site_Numbers::INTAKE_TYPES, true ) && 1 === preg_match( '/^(\d{4})-(\d{2})-(\d{2})$/', $date, $m ) && checkdate( (int) $m[2], (int) $m[3], (int) $m[1] ) && $date > $latest ) {
+			if ( in_array( $type, $types, true ) && 1 === preg_match( '/^(\d{4})-(\d{2})-(\d{2})$/', $date, $m ) && checkdate( (int) $m[2], (int) $m[3], (int) $m[1] ) && $date > $latest ) {
 				$latest = $date;
 			}
 		}
@@ -375,6 +387,7 @@ class Purrfect_Match_Pawlytics_Sync {
 			}
 		}
 		update_option( self::RESULT_OPTION, $result, false );
+		Purrfect_Match_Success_Stories::flush();
 		if ( ! empty( $result['ok'] ) ) {
 			update_option( self::LAST_OK_OPTION, $result, false );
 		}

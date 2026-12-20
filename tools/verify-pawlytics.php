@@ -308,7 +308,7 @@ $GLOBALS['PET_A_ID'] = $PET_A;
 
 $mapped = Purrfect_Match_Pawlytics_Sync::map_pet( pm_pl_record( $PET_A, 'Fixture <Cat> One' ) );
 pm_pl_same(
-	array( 'id', 'alt_id', 'name', 'story', 'species', 'breed', 'mixed', 'sex', 'birth', 'images', 'good_with_dogs', 'good_with_cats', 'good_with_children', 'housetrained', 'video', 'fee', 'status', 'needs_foster', 'since' ),
+	array( 'id', 'alt_id', 'name', 'story', 'species', 'breed', 'mixed', 'sex', 'birth', 'images', 'good_with_dogs', 'good_with_cats', 'good_with_children', 'housetrained', 'video', 'fee', 'status', 'needs_foster', 'since', 'adopted_on' ),
 	array_keys( $mapped ),
 	'the mapper returns exactly the allow-list and nothing else (a new field must be added here deliberately)'
 );
@@ -336,6 +336,7 @@ pm_pl_same(
 		'status'             => 'adoptable',
 		'needs_foster'       => false,
 		'since'              => '2026-01-01',
+		'adopted_on'         => '',
 	),
 	$mapped,
 	'a worked example: text as typed (escaped where shown), sex lower-cased, date only, photos in order with just the three sizes, flags kept as true/false/unknown'
@@ -2008,6 +2009,122 @@ $GLOBALS['pm_wp']['caps'] = array( 'manage_options' );
 pm_pl_serve( pm_o_pets( array_values( $fp ) ), array(), array( 'pages' => array() ) );
 Purrfect_Match_Pawlytics_Sync::run();
 pm_pl_same( '1', get_post_meta( $fpost['p1'], '_pm_featured', true ), 'a sync leaves a staff pick alone' );
+
+/* ---- Ticket 11: Adopted gallery and Success stories --------------------------------------- */
+
+pm_pl_same( '2026-04-02', Purrfect_Match_Pawlytics_Sync::map_pet( pm_pl_record( $PET_A, 'X', 'adopted', array( 'events' => array( $evt( 'Adopted', '2026-04-02' ), $evt( 'adoption', '2025-05-01' ), $evt( 'intake', '2026-09-09' ), $evt( 'transferred', '2026-10-10' ) ) ) ) )['adopted_on'], 'the adoption date is the latest adoption event (type and date only)' );
+
+$s11 = array(
+	'a' => pm_pl_record( 'ad100000-0000-4000-8000-000000000001', 'Story Listed', 'adoptable', array( 'events' => array() ) ),
+	'b' => pm_pl_record( 'ad200000-0000-4000-8000-000000000002', 'Story Bee', 'adoptable', array( 'events' => array() ) ),
+	'c' => pm_pl_record( 'ad300000-0000-4000-8000-000000000003', 'Story <Cee>', 'adoptable', array( 'events' => array() ) ),
+	'd' => pm_pl_record( 'ad400000-0000-4000-8000-000000000004', 'Story Dee', 'adoptable', array( 'events' => array() ) ),
+	'e' => pm_pl_record( 'ad500000-0000-4000-8000-000000000005', 'Story Eee', 'adoptable', array( 'events' => array() ) ),
+);
+pm_s4_fresh( pm_o_pets( array_values( $s11 ) ) );
+$sp = array();
+foreach ( $s11 as $k => $rec ) {
+	$sp[ $k ] = pm_pl_post_for( $rec['id'] );
+}
+$s11_gone = function ( array $keep, array $gone ) {
+	$pets = array();
+	foreach ( $gone as $rec ) {
+		$pets[ $rec['id'] ] = $rec;
+	}
+	unset( $GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::RETRY_OPTION ] );
+	pm_pl_serve( pm_o_pets( $keep ), array(), array( 'pages' => array(), 'pets' => $pets ) );
+	return Purrfect_Match_Pawlytics_Sync::run();
+};
+$s11_gone(
+	array( $s11['a'] ),
+	array(
+		pm_pl_record( $s11['b']['id'], 'Story Bee', 'adopted', array( 'events' => array( $evt( 'adoption', '2026-03-10' ) ) ) ),
+		pm_pl_record( $s11['c']['id'], 'Story <Cee>', 'adopted', array( 'events' => array( $evt( 'adoption', '2026-05-20' ) ) ) ),
+		pm_pl_record( $s11['d']['id'], 'Story Dee', 'deceased' ),
+		pm_pl_record( $s11['e']['id'], 'Story Eee', 'adopted', array( 'events' => array() ) ),
+	)
+);
+pm_pl_same( array( 'Story <Cee>', 'Story Bee', 'Story Eee' ), array_column( Purrfect_Match_Success_Stories::entries( 'adopted', 12 ), 'name' ), 'the gallery lists adopted Pets with a published page, newest adoption first (no adoption date: last)' );
+pm_pl_same( '2026-05-20', Purrfect_Match_Success_Stories::adopted_on( $sp['c'] ), 'with Pawlytics\' adoption date' );
+pm_pl_same( array( 'Adopted in May 2026', 'Adopted' ), array( Purrfect_Match_Success_Stories::adopted_label( $sp['c'] ), Purrfect_Match_Success_Stories::adopted_label( $sp['e'] ) ), 'shown as the month; with no date from Pawlytics, no month is made up' );
+
+$wall = Purrfect_Match_Success_Stories::gallery_html( 'adopted', 12, 'Happy <homes>' );
+pm_pl_true( 0 === strpos( $wall, '<h2 class="pm-adopted-title">Happy &lt;homes&gt;</h2><ul class="pm-adopted">' ), 'a titled photo wall (title escaped)' );
+pm_pl_true( false !== strpos( $wall, '<li><a class="pm-adopted-link" href="' . get_permalink( $sp['c'] ) . '"><img src="https://img.example.test/1-640.jpg" width="640" height="640" alt="" loading="lazy" decoding="async" /><span class="pm-adopted-name">Story &lt;Cee&gt;</span> <span class="pm-adopted-when">Adopted in May 2026</span></a></li>' ), 'each entry links to its Success story, with its photo (decorative: the link names the Pet), name and adoption month, escaped' );
+pm_pl_true( false === strpos( $wall, 'Story Listed' ) && false === strpos( $wall, 'Story Dee' ), 'never a listed Pet or one that died' );
+pm_pl_true( false === strpos( json_encode( $GLOBALS['pm_wp']['meta'] ), 'SENTINEL' ), 'and nothing about who adopted is kept anywhere' );
+
+// The shortcode.
+pm_pl_true( isset( $GLOBALS['pm_wp']['shortcodes']['purrfect_match_adopted'] ), 'the [purrfect_match_adopted] shortcode is registered' );
+$ss = new Purrfect_Match_Success_Stories();
+pm_pl_true( 0 === strpos( $ss->render_shortcode( array() ), '<div class="pm-wrap pm-adopted-wrap"><ul class="pm-adopted">' ), 'it prints the wall in the plugin\'s wrapper' );
+pm_pl_same( 1, substr_count( $ss->render_shortcode( array( 'limit' => '1' ) ), '<li>' ), 'limit picks how many' );
+pm_pl_same( '<p class="pm-adopted-fallback">Soon &amp; more</p>', $ss->render_shortcode( array( 'show' => 'memorial', 'fallback' => 'Soon & more' ) ), 'no memorial is shown unless staff publish one' );
+$GLOBALS['pm_wp']['posts'][ $sp['d'] ]['post_status'] = 'publish';
+Purrfect_Match_Success_Stories::flush();
+$mem = $ss->render_shortcode( array( 'show' => 'Memorial' ) );
+pm_pl_true( false !== strpos( $mem, 'Story Dee' ) && false !== strpos( $mem, 'In memory' ) && false === strpos( $mem, 'Adopted' ), 'a memorial staff published shows in the memorial section, quietly' );
+pm_pl_true( false === strpos( $ss->render_shortcode( array() ), 'Story Dee' ), 'and never in the Adopted gallery' );
+$GLOBALS['pm_wp']['posts'][ $sp['e'] ]['post_password'] = 'x';
+Purrfect_Match_Success_Stories::flush();
+pm_pl_true( false === strpos( $ss->render_shortcode( array() ), 'Story Eee' ), 'a password-protected page is left out' );
+unset( $GLOBALS['pm_wp']['posts'][ $sp['e'] ]['post_password'] );
+Purrfect_Match_Success_Stories::flush();
+pm_wp_save_settings( $base + array( 'listing_source' => 'petfinder' ) );
+pm_pl_same( '<p class="pm-adopted-fallback">x</p>', $ss->render_shortcode( array( 'fallback' => 'x' ) ), 'on a Petfinder site, the fallback' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY, 'applications' => 1, 'adoption_form_mode' => 'link', 'adoption_form_url' => 'https://forms.example.test/adopt' ) );
+
+// Staff add a Success story.
+pm_pl_true( isset( $GLOBALS['pm_wp']['hooks']['add_meta_boxes_pm_pet'] ) && isset( $GLOBALS['pm_wp']['hooks']['save_post_pm_pet'] ), 'the Success story box is registered and saved' );
+$save = function ( $post_id, array $post, array $caps = array( 'edit_post' ) ) use ( $ss ) {
+	$GLOBALS['pm_wp']['caps'] = $caps;
+	$_POST                    = wp_slash( $post ); // As WordPress delivers it.
+	$ss->save( $post_id );
+	$_POST                    = array();
+	$GLOBALS['pm_wp']['caps'] = array( 'manage_options' );
+};
+$save( $sp['c'], array( 'pm_success_story' => 'x', 'pm_success_publish' => '1' ) );
+$save( $sp['c'], array( 'pm_success_story' => 'x', 'pm_success_publish' => '1', 'pm_success_nonce' => 'nonce:pm_success_nonce' ), array() );
+pm_pl_same( '', get_post_meta( $sp['c'], '_pm_success_story', true ), 'without the nonce, or the right to edit, nothing is saved' );
+$save( $sp['c'], array( 'pm_success_story' => "Loves her <new> home\x07.\nSleeps a lot \\o/", 'pm_success_publish' => '1', 'pm_success_nonce' => 'nonce:pm_success_nonce' ) );
+pm_pl_same( array( "Loves her <new> home .\nSleeps a lot \\o/", 'publish' ), array( get_post_meta( $sp['c'], '_pm_success_story', true ), get_post_meta( $sp['c'], '_pm_success_status', true ) ), 'a story is kept as plain text (backslashes too), and published when ticked' );
+$save( $sp['b'], array( 'pm_success_story' => str_repeat( 'b', 3000 ), 'pm_success_nonce' => 'nonce:pm_success_nonce' ) );
+pm_pl_same( array( 2000, 'draft' ), array( strlen( get_post_meta( $sp['b'], '_pm_success_story', true ) ), get_post_meta( $sp['b'], '_pm_success_status', true ) ), 'at most 2000 characters; unticked it is a draft' );
+$save( $sp['b'], array( 'pm_success_story' => 'Bee is home.', 'pm_success_publish' => '1', 'pm_success_nonce' => 'nonce:pm_success_nonce' ) );
+
+// The Success story page.
+$GLOBALS['pm_wp']['query'] = array( 'singular' => 'pm_pet', 'id' => $sp['c'], 'loop' => true );
+$cpage = ( new Purrfect_Match_Pet_Pages() )->add_details( '' );
+pm_pl_true( false !== strpos( $cpage, '<p class="pm-adopted-row"><span class="pm-adopted-badge">Adopted in May 2026</span></p>' ) && false !== strpos( $cpage, '<div class="pm-success-story"><p>Loves her &lt;new&gt; home .<br>' . "\n" . 'Sleeps a lot \\o/</p></div>' ), 'an adopted Pet\'s page says when, with its Success story (escaped)' );
+pm_pl_true( false === strpos( $cpage, 'Apply to adopt' ) && false === strpos( $cpage, 'Recently adopted' ), 'and offers no Apply' );
+$GLOBALS['pm_wp']['query'] = array( 'singular' => 'pm_pet', 'id' => $sp['a'], 'loop' => true );
+$apage = ( new Purrfect_Match_Pet_Pages() )->add_details( '' );
+pm_pl_true( false !== strpos( $apage, '<h2 class="pm-adopted-title">Recently adopted</h2>' ) && false !== strpos( $apage, 'Story &lt;Cee&gt;' ) && 4 >= substr_count( substr( $apage, strpos( $apage, 'Recently adopted' ) ), '<li>' ), 'a listed Pet\'s page shows a "Recently adopted" strip (at most four)' );
+pm_pl_true( false !== strpos( $apage, 'Apply to adopt' ), 'and still offers Apply' );
+update_post_meta( $sp['d'], '_pm_success_story', 'Forever loved.' );
+update_post_meta( $sp['d'], '_pm_success_status', 'publish' );
+$GLOBALS['pm_wp']['query'] = array( 'singular' => 'pm_pet', 'id' => $sp['d'], 'loop' => true );
+$dpage = ( new Purrfect_Match_Pet_Pages() )->add_details( '' );
+pm_pl_true( false !== strpos( $dpage, 'Forever loved.' ) && false === strpos( $dpage, 'Adopted' ) && false === strpos( $dpage, 'Apply to adopt' ) && false === strpos( $dpage, 'pm-pet-facts' ), 'a memorial page shows its tribute only: no adoption label, no facts, no Apply' );
+pm_pl_true( false !== strpos( $cpage, 'pm-pet-facts' ), '(a Success story keeps its facts)' );
+$GLOBALS['pm_wp']['query'] = array();
+
+// Returned to the rescue: Bee leaves the gallery and its Success story goes back to a draft.
+$s11_gone( array( $s11['a'], $s11['b'] ), array() );
+pm_pl_true( ! in_array( 'Story Bee', array_column( Purrfect_Match_Success_Stories::entries( 'adopted', 12 ), 'name' ), true ), 'a returned Pet leaves the Adopted gallery (the sync refreshes what the page shows)' );
+pm_pl_same( array( 'draft', 'Bee is home.', '' ), array( get_post_meta( $sp['b'], '_pm_success_status', true ), get_post_meta( $sp['b'], '_pm_success_story', true ), '' ), 'its Success story is kept, as a draft' );
+ob_start();
+$ss->render_box( (object) array( 'ID' => $sp['b'] ) );
+$bbox = ob_get_clean();
+pm_pl_true( false !== strpos( $bbox, 'held as a draft' ) && false !== strpos( $bbox, '>Bee is home.</textarea>' ) && false === strpos( $bbox, 'value="1" checked' ) && false !== strpos( $bbox, 'nonce:pm_success_nonce' ), 'staff see it is held, with its text, unticked' );
+$s11_gone( array( $s11['a'] ), array( pm_pl_record( $s11['b']['id'], 'Story Bee', 'adopted', array( 'events' => array( $evt( 'adoption', '2026-11-01' ) ) ) ) ) );
+$GLOBALS['pm_wp']['query'] = array( 'singular' => 'pm_pet', 'id' => $sp['b'], 'loop' => true );
+$bpage = ( new Purrfect_Match_Pet_Pages() )->add_details( '' );
+$GLOBALS['pm_wp']['query'] = array();
+pm_pl_true( false !== strpos( $bpage, 'Adopted in November 2026' ) && false === strpos( $bpage, 'Bee is home.' ), 'adopted again, it is back in the gallery, but its old story stays a draft until staff publish it' );
+$save( $sp['b'], array( 'pm_success_story' => '', 'pm_success_nonce' => 'nonce:pm_success_nonce' ) );
+pm_pl_same( array( '', '' ), array( get_post_meta( $sp['b'], '_pm_success_story', true ), get_post_meta( $sp['b'], '_pm_success_status', true ) ), 'emptying the box removes the story' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) );
 
 /* ---- The wp-config constant overrides the option ---------------------------- */
 

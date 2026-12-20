@@ -49,7 +49,7 @@ A **Pet page** after the Pet is adopted: the Story and photos with the adoption 
 _Avoid_: Happy tail, alumni
 
 **Adopted gallery**:
-A **Widget** layout showing adopted **Pets** as a photo wall, newest first, each linking to its **Success story**; never shows who adopted.
+A photo wall of adopted **Pets** (the `[purrfect_match_adopted]` shortcode, and a "Recently adopted" strip on **Pet pages**), newest adoption first, each linking to its **Success story**; never shows who adopted.
 _Avoid_: Alumni wall, happy tails page
 
 **Card**:
