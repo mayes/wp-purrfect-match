@@ -1178,4 +1178,249 @@ pm_apps_true( $found, 'the privacy export lists the ticked labels' );
 
 unset( $GLOBALS['pm_wp']['hooks']['purrfect_match_questions'] );
 
+/* ---- Foster Application type (Foster ticket 02) ------------------------ */
+
+/** Answers to the Foster questions, with overrides. */
+function pm_apps_foster_answers( array $override = array() ) {
+	return array_merge(
+		array(
+			'first_name' => 'Robin',
+			'last_name'  => 'Ng',
+			'email'      => 'robin@example.test',
+			'phone'      => '555-0199',
+			'city'       => 'Springfield',
+			'home_type'  => 'apartment',
+			'own_rent'   => 'rent',
+			'landlord_ok' => 'yes',
+			'household'  => 'Just me.',
+			'space'      => 'yes',
+			'can_foster' => array( 'kittens', 'adults' ),
+			'how_long'   => '2_to_8w',
+			'transport'  => 'sometimes',
+			'agreement'  => true,
+		),
+		$override
+	);
+}
+
+/** A Foster submission, with overrides. */
+function pm_apps_foster( array $override = array() ) {
+	return pm_apps_submission(
+		30,
+		array_merge(
+			array(
+				'type'    => 'foster',
+				'pets'    => array(),
+				'answers' => pm_apps_foster_answers(),
+			),
+			$override
+		)
+	);
+}
+
+// Settings: each Foster setting saves as its Adoption counterpart does.
+$f_off = $settings->sanitize( array() );
+pm_apps_same( 'link', $f_off['foster_form_mode'], 'the Foster form mode defaults to Link, like Adoption (with no URL, nothing shows)' );
+pm_apps_same( '', $f_off['foster_form_url'], 'no Foster form URL by default' );
+pm_apps_same( '', $f_off['foster_prefill_param'], 'no Foster prefill field by default' );
+pm_apps_same( '', $f_off['foster_recipients'], 'no Foster recipients by default' );
+pm_apps_same( array(), $f_off['foster_wording'], 'no Foster wording overrides by default' );
+pm_apps_same( 'Foster applications are paused right now. Please check back soon.', $f_off['foster_paused_message'], 'an empty Foster paused message saves the default' );
+pm_apps_same( 'Full until spring.', $settings->sanitize( array( 'foster_paused_message' => ' <b>Full</b> until spring. ' ) )['foster_paused_message'], 'the Foster paused message is plain text' );
+foreach ( array( 'off', 'link', 'builtin' ) as $f_mode ) {
+	pm_apps_same( $f_mode, $settings->sanitize( array( 'foster_form_mode' => $f_mode ) )['foster_form_mode'], 'Foster form mode ' . $f_mode . ' saves' );
+}
+pm_apps_same( 'link', $settings->sanitize( array( 'adoption_form_mode' => array( 'builtin' ) ) )['adoption_form_mode'], 'a non-text Adoption form mode saves the default' );
+foreach ( array( 'hosted', '', array( 'builtin' ) ) as $f_mode ) {
+	pm_apps_same( 'link', $settings->sanitize( array( 'foster_form_mode' => $f_mode ) )['foster_form_mode'], 'an unknown Foster form mode saves the default' );
+}
+foreach ( array( 'prefill_Pets' => 'prefill_Pets', '  prefill_Cats of interest ' => 'prefill_Cats of interest', "prefill_<b>x</b>\n" => 'prefill_x' ) as $submitted => $expected ) {
+	pm_apps_same( $expected, $settings->sanitize( array( 'foster_prefill_param' => $submitted ) )['foster_prefill_param'], 'Foster prefill "' . addcslashes( $submitted, "\n" ) . '" saves as "' . $expected . '"' );
+}
+pm_apps_same( 100, strlen( $settings->sanitize( array( 'foster_prefill_param' => str_repeat( 'p', 150 ) ) )['foster_prefill_param'] ), 'the Foster prefill field is capped at 100 characters' );
+pm_apps_same( str_repeat( 'p', 99 ), $settings->sanitize( array( 'foster_prefill_param' => str_repeat( 'p', 99 ) . ' x' ) )['foster_prefill_param'], 'a cut Foster prefill field never ends in a space' );
+pm_apps_same( 'https://rescue.example.org/foster/', $settings->sanitize( array( 'foster_form_url' => 'https://rescue.example.org/foster/' ) )['foster_form_url'], 'the Foster form URL saves' );
+pm_apps_same( '', $settings->sanitize( array( 'foster_form_url' => 'javascript:alert(1)' ) )['foster_form_url'], 'a script URL never saves as the Foster form URL' );
+pm_apps_same( '', $settings->sanitize( array( 'foster_form_url' => array( 'https://x.test' ) ) )['foster_form_url'], 'a non-text Foster form URL saves as empty' );
+pm_apps_same( 'foster@rescue.example.org, b@rescue.example.org', $settings->sanitize( array( 'foster_recipients' => ' foster@rescue.example.org ;nope, b@rescue.example.org' ) )['foster_recipients'], 'Foster recipients are cleaned like Adoption\'s' );
+pm_apps_same( '', $settings->sanitize( array( 'foster_recipients' => "a@x.test\r\nBcc: evil@x.test" ) )['foster_recipients'], 'header injection never reaches the Foster recipients' );
+$f_wording = $settings->sanitize(
+	array(
+		'foster_wording'   => array(
+			'can_foster' => array( 'label' => 'Which cats could you take?', 'options' => array( 'bottle' => 'Bottle-fed kittens', 'lions' => 'Lions' ) ),
+			'why'        => array( 'label' => 'Adoption-only question' ),
+		),
+		'adoption_wording' => array( 'space' => array( 'label' => 'Foster-only question' ) ),
+	)
+);
+pm_apps_same( array( 'can_foster' => array( 'label' => 'Which cats could you take?', 'options' => array( 'bottle' => 'Bottle-fed kittens' ) ) ), $f_wording['foster_wording'], 'Foster wording keeps only Foster questions and choices' );
+pm_apps_same( array(), $f_wording['adoption_wording'], 'and Adoption wording only Adoption questions' );
+
+// The form mode is per type, and only while the module is on.
+pm_wp_save_settings( $base + array( 'foster_form_mode' => 'builtin' ) );
+pm_apps_same( null, Purrfect_Match_Settings::form_mode( 'foster' ), 'with the module off, no type has a form mode' );
+pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => 'off', 'foster_form_mode' => 'builtin' ) );
+pm_apps_same( 'builtin', Purrfect_Match_Settings::form_mode( 'foster' ), 'Foster has its own form mode' );
+pm_apps_same( 'off', Purrfect_Match_Settings::form_mode( 'adoption' ), 'independent of Adoption\'s' );
+pm_apps_same( null, Purrfect_Match_Settings::form_mode( 'volunteer' ), 'an unknown type has no form mode' );
+pm_wp_save_settings( $base + array( 'applications' => '1' ) );
+$GLOBALS['pm_wp']['options'][ Purrfect_Match_Settings::OPTION ]['foster_form_mode'] = 'sideways'; // As an old or hand-edited option might hold.
+$settings->sanitize( array() ); // Clears the options cache.
+pm_apps_same( 'link', Purrfect_Match_Settings::form_mode( 'foster' ), 'a stored Foster mode outside the list reads as the default' );
+
+// The settings screen: Foster wording fields carry their own ids and names.
+pm_wp_save_settings( $base + array( 'applications' => '1', 'foster_wording' => array( 'space' => array( 'label' => 'A spare room?' ) ) ) );
+ob_start();
+$settings->render_field( array( 'key' => 'foster_wording', 'type' => 'wording', 'desc' => '' ) );
+$f_field = ob_get_clean();
+pm_apps_true( 1 === preg_match( '#<label for="(pm_wording_foster_space_label)">[^<]*</label>\s*<input[^>]*id="\1"[^>]*name="purrfect_match_options\[foster_wording\]\[space\]\[label\]"[^>]*value="A spare room\?"#', $f_field ), 'the Foster wording field shows its own questions and saved wording' );
+pm_apps_true( false !== strpos( $f_field, 'name="purrfect_match_options[foster_wording][can_foster][options][shy]"' ), 'each Foster choice can be relabelled' );
+pm_apps_true( false === strpos( $f_field, 'id="pm_wording_first_name_label"' ) && false !== strpos( $f_field, 'id="pm_wording_foster_first_name_label"' ), 'Foster ids never clash with Adoption\'s on the same screen' );
+pm_apps_true( false === strpos( $f_field, '[foster_wording][why]' ), 'Adoption-only questions are not in the Foster field' );
+
+// Submissions: each type only while its own form is Built-in.
+$foster_settings = $base + array( 'applications' => '1', 'adoption_form_mode' => 'link', 'foster_form_mode' => 'builtin', 'foster_recipients' => 'foster@rescue.example.org', 'adoption_recipients' => 'adopt@rescue.example.org', 'pending_locked' => '1' );
+pm_wp_save_settings( $foster_settings );
+$apps = new Purrfect_Match_Applications();
+$GLOBALS['pm_wp']['routes'] = array();
+$apps->register_routes();
+pm_apps_reset_store();
+$GLOBALS['pm_wp']['mail'] = array();
+$GLOBALS['pm_wp']['meta'] = array();
+pm_apps_same( 403, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_submission() ) ), 'an Adoption form in Link mode refuses built-in adoptions, whatever Foster\'s mode' );
+pm_apps_same( 400, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_foster( array( 'type' => 'volunteer' ) ) ) ), 'an unknown type is refused' );
+pm_apps_same( 400, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_foster( array( 'type' => array( 'foster' ) ) ) ) ), 'a non-text type is refused' );
+pm_apps_same( array(), $GLOBALS['pm_wp']['posts'], 'nothing refused is stored' );
+
+$f_ok = pm_apps_call( $route, 'POST', pm_apps_foster() );
+pm_apps_same( 200, pm_apps_status( $f_ok ), 'a Foster application naming no pet is accepted (a general offer)' );
+pm_apps_same( array(), $f_ok->data['pets'], 'and confirms no pet' );
+$f_general = max( array_keys( $GLOBALS['pm_wp']['posts'] ) );
+pm_apps_same( 'foster', get_post_meta( $f_general, '_pm_type', true ), 'it is stored as a Foster application' );
+pm_apps_same( array(), get_post_meta( $f_general, '_pm_pets', true ), 'with no Pets' );
+pm_apps_same( array(), get_post_meta( $f_general, '_pm_pet_id' ), 'and no Pet rows' );
+$f_stored = get_post_meta( $f_general, '_pm_answers', true );
+pm_apps_same( array( 'adults', 'kittens' ), $f_stored['can_foster'], 'its ticked choices are stored in the options\' order' );
+pm_apps_true( ! isset( $f_stored['why'] ) && isset( $f_stored['space'] ), 'its answers follow the Foster questions' );
+
+// Emails: to the Foster recipients, in Foster words, with or without a Pet.
+$f_mail = $GLOBALS['pm_wp']['mail'];
+pm_apps_same( array( 'foster@rescue.example.org' ), $f_mail[0]['to'], 'staff email goes to the Foster recipients' );
+pm_apps_same( 'New foster application: Robin Ng', $f_mail[0]['subject'], 'a general offer\'s subject names no pet' );
+pm_apps_true( 0 === strpos( $f_mail[0]['message'], 'Robin Ng offered to foster.' ), 'and its body says so' );
+pm_apps_true( false !== strpos( $f_mail[1]['message'], 'Thank you for offering to foster. ' ), 'the applicant is thanked for the offer' );
+pm_apps_true( false === stripos( $f_mail[0]['message'] . $f_mail[1]['message'], 'adopt' ), 'Foster emails never mention adopting' );
+
+pm_apps_reset_store_keep_posts();
+$f_pet = pm_apps_call( $route, 'POST', pm_apps_foster( array( 'pets' => array( array( 'id' => '101', 'name' => 'Mochi' ) ) ) ) );
+pm_apps_same( 200, pm_apps_status( $f_pet ), 'a Foster application naming one pet is accepted' );
+$f_named = max( array_keys( $GLOBALS['pm_wp']['posts'] ) );
+pm_apps_same( array( '101' ), get_post_meta( $f_named, '_pm_pet_id' ), 'and lists under that Pet' );
+pm_apps_same( 'New foster application: Robin Ng (Mochi)', $GLOBALS['pm_wp']['mail'][0]['subject'], 'its subject names the pet' );
+pm_apps_true( 0 === strpos( $GLOBALS['pm_wp']['mail'][0]['message'], 'Robin Ng offered to foster Mochi.' ), 'and so does its body' );
+pm_apps_true( false !== strpos( $GLOBALS['pm_wp']['mail'][1]['message'], 'Thank you for offering to foster Mochi. ' ), 'and the applicant\'s thanks' );
+
+pm_apps_reset_store_keep_posts();
+$f_two = pm_apps_call( $route, 'POST', pm_apps_foster( array( 'pets' => array( array( 'id' => '101', 'name' => 'Mochi' ), array( 'id' => '102', 'name' => 'Juniper' ) ) ) ) );
+pm_apps_same( 'A foster application can name one pet at most.', $f_two->data['errors']['pets'], 'two pets on a Foster application are refused' );
+pm_apps_reset_store_keep_posts();
+$f_bad = pm_apps_call( $route, 'POST', pm_apps_foster( array( 'pets' => array( array( 'id' => '101' ) ) ) ) );
+pm_apps_same( 400, pm_apps_status( $f_bad ), 'a pet that can\'t be read is refused, never saved as a general offer' );
+pm_apps_true( isset( $f_bad->data['errors']['pets'] ), 'with a message on the pet' );
+pm_apps_reset_store_keep_posts();
+pm_apps_same( 400, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_foster( array( 'pets' => 'Mochi' ) ) ) ), 'pets sent as text are refused' );
+pm_apps_reset_store_keep_posts();
+$f_none = pm_apps_call( $route, 'POST', pm_apps_foster( array( 'answers' => pm_apps_foster_answers( array( 'can_foster' => array() ) ) ) ) );
+pm_apps_same( 'Please choose at least one.', $f_none->data['errors']['can_foster'], 'the Foster questions are validated: "which fosters" needs a tick' );
+
+// An approved foster never makes a Pet "Adoption pending", nor is blocked by it.
+pm_apps_reset_store_keep_posts();
+update_post_meta( $f_named, '_pm_status', 'approved' );
+$apps->refresh_pending();
+pm_apps_same( array(), Purrfect_Match_Applications::pending_pet_ids(), 'an approved Foster application leaves its Pet available to adopt' );
+update_option( Purrfect_Match_Applications::PENDING_OPTION, array( '101' ) );
+pm_apps_same( 200, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_foster( array( 'pets' => array( array( 'id' => '101', 'name' => 'Mochi' ) ) ) ) ) ), 'a Pet pending adoption can still be offered a foster' );
+update_option( Purrfect_Match_Applications::PENDING_OPTION, array() );
+
+// Adoption Built-in, Foster Link: the reverse.
+pm_wp_save_settings( array_merge( $foster_settings, array( 'adoption_form_mode' => 'builtin', 'foster_form_mode' => 'link' ) ) );
+pm_apps_reset_store_keep_posts();
+pm_apps_same( 403, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_foster() ) ), 'a Foster form in Link mode refuses built-in fosters' );
+pm_apps_reset_store_keep_posts();
+pm_apps_same( 200, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_submission() ) ), 'while Adoption still takes them' );
+$f_adopt = max( array_keys( $GLOBALS['pm_wp']['posts'] ) );
+pm_apps_same( array( 'adopt@rescue.example.org' ), $GLOBALS['pm_wp']['mail'][0]['to'], 'Adoption emails still go to the Adoption recipients' );
+pm_apps_same( 'New adoption application: Sam Rivera (Mochi, Juniper)', $GLOBALS['pm_wp']['mail'][0]['subject'], 'with the Adoption subject' );
+pm_apps_reset_store_keep_posts();
+$f_bot = pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'type' => '', 'website' => 'spam' ) ) );
+pm_apps_same( 200, pm_apps_status( $f_bot ), 'the honeypot still answers before the type is checked, so bots learn nothing' );
+pm_apps_same( 403, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'type' => '', 'token' => 'bad' ) ) ) ), 'and a bad token is still refused as one' );
+pm_wp_save_settings( array_merge( $foster_settings, array( 'adoption_form_mode' => 'link', 'foster_form_mode' => 'off' ) ) );
+pm_apps_reset_store_keep_posts();
+pm_apps_same( 'pm_paused', pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'token' => 'bad' ) ) )->code, 'with no form Built-in, every submission is refused as paused before anything else is checked' );
+pm_wp_save_settings( array_merge( $foster_settings, array( 'adoption_form_mode' => 'builtin', 'foster_form_mode' => 'off' ) ) );
+pm_apps_reset_store_keep_posts();
+pm_apps_same( 403, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_foster() ) ), 'a Foster form that is Off refuses fosters' );
+pm_wp_save_settings( array_merge( $foster_settings, array( 'foster_recipients' => '' ) ) );
+pm_apps_same( array( get_option( 'admin_email' ) ), Purrfect_Match_Application_Emails::recipients( 'foster' ), 'with no Foster recipients, the site admin gets Foster emails' );
+pm_apps_same( array( get_option( 'admin_email' ) ), Purrfect_Match_Application_Emails::recipients( 'volunteer' ), 'an unknown type goes to the site admin' );
+pm_wp_save_settings( $foster_settings );
+
+// Staff: the type shows, the list and its export filter by type.
+$f_admin = new Purrfect_Match_Application_Admin();
+pm_apps_same( 'Foster', trim( pm_apps_capture( array( $f_admin, 'column' ), 'pm_type', $f_general ) ), 'the type column says Foster' );
+pm_apps_same( '<span aria-hidden="true">—</span><span class="screen-reader-text">No pet named</span>', pm_apps_capture( array( $f_admin, 'column' ), 'pm_pets', $f_general ), 'a general offer\'s Pets column says no pet is named' );
+pm_apps_true( false !== strpos( pm_apps_capture( array( $f_admin, 'column' ), 'pm_pets', $f_named ), '>Mochi</a>' ), 'a Foster application naming a pet lists it' );
+$_GET = array( 'pm_type' => 'foster' );
+pm_apps_true( false !== strpos( pm_apps_capture( array( $f_admin, 'column' ), 'pm_pets', $f_named ), 'pm_pet=101&amp;pm_type=foster' ), 'following a Pet keeps the list\'s type filter' );
+$_GET = array( 'pm_type' => 'volunteer' );
+pm_apps_true( false === strpos( pm_apps_capture( array( $f_admin, 'column' ), 'pm_pets', $f_named ), 'pm_type' ), 'an unknown type is not carried' );
+$_GET = array();
+update_post_meta( $f_adopt, '_pm_pets', array() );
+pm_apps_same( '', pm_apps_capture( array( $f_admin, 'column' ), 'pm_pets', $f_adopt ), 'an Adoption application with no Pets stored shows a blank, as before' );
+update_post_meta( $f_adopt, '_pm_pets', array( array( 'id' => '101', 'name' => 'Mochi' ), array( 'id' => '102', 'name' => 'Juniper' ) ) );
+$query = pm_apps_query( Purrfect_Match_Applications::POST_TYPE, array() );
+$_GET  = array( 'pm_type' => 'foster', 'pm_status' => 'new' );
+$f_admin->filter_list( $query, true );
+pm_apps_same( array( array( 'key' => '_pm_type', 'value' => 'foster' ), array( 'key' => '_pm_status', 'value' => 'new' ) ), $query->get( 'meta_query' ), 'the list filters by type' );
+$query = pm_apps_query( Purrfect_Match_Applications::POST_TYPE, array() );
+$_GET  = array( 'pm_type' => 'volunteer' );
+$f_admin->filter_list( $query, true );
+pm_apps_same( '', $query->get( 'meta_query' ), 'an unknown type filter is ignored' );
+$_GET = array( 'pm_type' => 'foster' );
+$f_filters = pm_apps_capture( array( $f_admin, 'status_filter' ), Purrfect_Match_Applications::POST_TYPE );
+pm_apps_true( 1 === preg_match( '#<label class="screen-reader-text" for="pm-type-filter">Filter by type</label><select name="pm_type" id="pm-type-filter"><option value="">All types</option><option value="adoption">Adoption</option><option value="foster" selected=\'selected\'>Foster</option></select>#', $f_filters ), 'a labelled type dropdown offers each type, current one selected' );
+$f_export = new Purrfect_Match_Application_Export();
+$GLOBALS['pm_wp']['caps'] = array( Purrfect_Match_Application_Admin::CAP );
+pm_apps_true( false !== strpos( pm_apps_capture( array( $f_export, 'render_list_link' ), Purrfect_Match_Applications::POST_TYPE ), 'pm_type=foster' ), 'Export keeps the type filter' );
+pm_apps_true( false === strpos( Purrfect_Match_Application_Export::list_url( '', '', false, 'volunteer' ), 'pm_type' ), 'an unknown type is left off the export link' );
+$_GET = array();
+pm_apps_same( array( $f_general, $f_named ), array_values( array_intersect( $f_export->ids_for( '', '', false, 'foster' ), array( $f_general, $f_named, $f_adopt ) ) ), 'the export of the Foster list holds only Foster applications' );
+pm_apps_true( in_array( $f_adopt, $f_export->ids_for( '', '', false, 'adoption' ), true ) && ! in_array( $f_general, $f_export->ids_for( '', '', false, 'adoption' ), true ), 'and the Adoption list only Adoption ones' );
+$GLOBALS['pm_wp']['caps'] = array( Purrfect_Match_Application_Admin::CAP );
+$f_file = $f_export->export_request( array( '_wpnonce' => 'nonce:' . Purrfect_Match_Application_Export::LIST_NONCE, 'pm_type' => 'foster' ) );
+pm_apps_true( is_array( $f_file ) && false !== strpos( $f_file['body'], 'robin@example.test' ) && false === strpos( $f_file['body'], 'sam@example.test' ), 'a Foster list export holds Foster applicants only' );
+$f_rows = $f_export->rows( array( $f_general ) );
+pm_apps_true( in_array( 'Which fosters could you take?', $f_rows[0], true ) && ! in_array( 'Why these pets?', $f_rows[0], true ), 'a Foster CSV has the Foster questions as columns' );
+pm_apps_true( in_array( 'Healthy adults; Kittens', $f_rows[1], true ) && in_array( 'Foster', $f_rows[1], true ), 'with the type and the ticked choices joined by semicolons' );
+$f_mixed = $f_export->rows( array( $f_adopt, $f_general ) );
+$f_head  = $f_mixed[0];
+pm_apps_true( in_array( 'I confirm these answers are true.', $f_head, true ) && in_array( 'Foster: I understand fosters stay in the rescue\'s care and the rescue covers approved vet costs.', $f_head, true ), 'an export of both types heads each type\'s differently worded question separately' );
+pm_apps_same( 1, count( array_keys( $f_head, 'Email', true ) ), 'questions both types word the same share one column' );
+pm_apps_true( ! in_array( 'Foster: Email', $f_head, true ) && ! in_array( 'Foster: Type of home', $f_head, true ), 'and get no Foster copy' );
+$f_agree = array_search( 'I confirm these answers are true.', $f_head, true );
+$f_fagree = array_search( 'Foster: I understand fosters stay in the rescue\'s care and the rescue covers approved vet costs.', $f_head, true );
+pm_apps_same( array( 'Yes', '' ), array( $f_mixed[1][ $f_agree ], $f_mixed[1][ $f_fagree ] ), 'an Adoption row answers only under the Adoption question' );
+pm_apps_same( array( '', 'Yes' ), array( $f_mixed[2][ $f_agree ], $f_mixed[2][ $f_fagree ] ), 'a Foster row only under the Foster one' );
+$GLOBALS['pm_wp']['caps'] = array();
+
+// Privacy: a Foster applicant's data is exported like an adopter's.
+$f_privacy   = new Purrfect_Match_Application_Privacy();
+$f_exporters = $f_privacy->register_exporter( array() );
+$f_exporter  = reset( $f_exporters );
+$f_data      = call_user_func( $f_exporter['callback'], 'Robin@example.test', 1 );
+pm_apps_true( count( $f_data['data'] ) >= 2, 'a Foster applicant\'s applications are found by email' );
+$f_fields = array_column( $f_data['data'][0]['data'], 'value', 'name' );
+pm_apps_same( 'Healthy adults, Kittens', $f_fields['Which fosters could you take?'], 'and exported with their answers as labels' );
+
 echo "APPLICATIONS VERIFICATION PASSED\n";

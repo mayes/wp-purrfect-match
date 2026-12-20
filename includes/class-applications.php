@@ -103,6 +103,11 @@ class Purrfect_Match_Applications {
 						'key'   => self::META_STATUS,
 						'value' => self::STATUS_APPROVED,
 					),
+					// Only an approved adoption makes a Pet "Adoption pending"; an approved foster doesn't.
+					array(
+						'key'   => self::META_TYPE,
+						'value' => Purrfect_Match_Questions::TYPE_ADOPTION,
+					),
 				),
 			)
 		);
@@ -288,7 +293,15 @@ class Purrfect_Match_Applications {
 	 * @return WP_REST_Response|WP_Error
 	 */
 	public function submit( $request ) {
-		if ( Purrfect_Match_Settings::FORM_MODE_BUILTIN !== Purrfect_Match_Settings::adoption_form_mode() ) {
+		// Nothing is taken unless some type's form is Built-in; each type's
+		// own mode is checked after the spam checks, as the type always was.
+		$builtin = array();
+		foreach ( Purrfect_Match_Settings::application_types() as $one ) {
+			if ( Purrfect_Match_Settings::FORM_MODE_BUILTIN === Purrfect_Match_Settings::form_mode( $one ) ) {
+				$builtin[] = $one;
+			}
+		}
+		if ( ! $builtin ) {
 			return new WP_Error( 'pm_paused', __( 'Applications aren\'t open on this site right now.', 'purrfect-match' ), array( 'status' => 403 ) );
 		}
 
@@ -314,14 +327,16 @@ class Purrfect_Match_Applications {
 			return new WP_Error( 'pm_rate_limited', __( 'We\'ve received several applications from your connection. Please try again in an hour.', 'purrfect-match' ), array( 'status' => 429 ) );
 		}
 
-		// Only Adoption is taken today; Foster, Rehoming and Volunteer join later.
 		$type = $request->get_param( 'type' );
-		if ( Purrfect_Match_Questions::TYPE_ADOPTION !== $type ) {
+		if ( ! is_string( $type ) || ! in_array( $type, Purrfect_Match_Settings::application_types(), true ) ) {
 			return new WP_Error( 'pm_bad_type', __( 'This site doesn\'t take that kind of application.', 'purrfect-match' ), array( 'status' => 400 ) );
+		}
+		if ( ! in_array( $type, $builtin, true ) ) {
+			return new WP_Error( 'pm_paused', __( 'Applications aren\'t open on this site right now.', 'purrfect-match' ), array( 'status' => 403 ) );
 		}
 
 		$errors = array();
-		$pets   = $this->clean_pets( $request->get_param( 'pets' ), $errors );
+		$pets   = $this->clean_pets( $type, $request->get_param( 'pets' ), $errors );
 		$answers = $this->clean_answers( $type, $request->get_param( 'answers' ), $errors );
 		if ( $errors ) {
 			$this->count_attempt( $limit_key, $attempts );
@@ -460,15 +475,18 @@ class Purrfect_Match_Applications {
 	}
 
 	/**
-	 * The submitted Pets: 1..cap snapshots of { id, name } as plain text.
+	 * The submitted Pets as plain-text snapshots of { id, name }: 1..cap for
+	 * an Adoption, 0 or 1 for a Foster (a general offer names none).
 	 *
-	 * @param mixed $pets   Raw Pets.
-	 * @param array $errors Field errors, added to.
+	 * @param string $type   Application type.
+	 * @param mixed  $pets   Raw Pets.
+	 * @param array  $errors Field errors, added to.
 	 * @return array
 	 */
-	protected function clean_pets( $pets, array &$errors ) {
-		$options = Purrfect_Match_Settings::get_options();
-		$cap     = max( 1, (int) $options['shortlist_cap'] );
+	protected function clean_pets( $type, $pets, array &$errors ) {
+		$options  = Purrfect_Match_Settings::get_options();
+		$adoption = Purrfect_Match_Questions::TYPE_ADOPTION === $type;
+		$cap      = $adoption ? max( 1, (int) $options['shortlist_cap'] ) : 1;
 		$out     = array();
 		if ( is_array( $pets ) ) {
 			foreach ( $pets as $pet ) {
@@ -481,7 +499,8 @@ class Purrfect_Match_Applications {
 				$out[] = array( 'id' => $id, 'name' => $name );
 			}
 		}
-		if ( ! empty( $options['pending_locked'] ) ) {
+		// The pending lock guards adoptions; anyone may still offer to foster.
+		if ( $adoption && ! empty( $options['pending_locked'] ) ) {
 			$pending = self::pending_pet_ids();
 			foreach ( $out as $pet ) {
 				if ( in_array( $pet['id'], $pending, true ) ) {
@@ -491,8 +510,14 @@ class Purrfect_Match_Applications {
 				}
 			}
 		}
-		if ( ! $out ) {
+		// Something was sent but none of it reads as a Pet: never save it as "no pet".
+		$sent = null !== $pets && '' !== $pets && array() !== $pets;
+		if ( ! $out && $adoption ) {
 			$errors['pets'] = __( 'Choose at least one pet to apply for.', 'purrfect-match' );
+		} elseif ( ! $out && $sent ) {
+			$errors['pets'] = __( 'We couldn\'t read the pet you chose. Please choose it again.', 'purrfect-match' );
+		} elseif ( ! $adoption && count( $out ) > $cap ) {
+			$errors['pets'] = __( 'A foster application can name one pet at most.', 'purrfect-match' );
 		} elseif ( count( $out ) > $cap ) {
 			/* translators: %d: most pets one application may include. */
 			$errors['pets'] = sprintf( __( 'One application can include up to %d pets.', 'purrfect-match' ), $cap );

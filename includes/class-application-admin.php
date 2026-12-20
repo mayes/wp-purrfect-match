@@ -93,6 +93,7 @@ class Purrfect_Match_Application_Admin {
 	public static function types() {
 		return array(
 			Purrfect_Match_Questions::TYPE_ADOPTION => __( 'Adoption', 'purrfect-match' ),
+			Purrfect_Match_Questions::TYPE_FOSTER   => __( 'Foster', 'purrfect-match' ),
 		);
 	}
 
@@ -203,13 +204,16 @@ class Purrfect_Match_Application_Admin {
 			if ( ! is_array( $pet ) || ! isset( $pet['id'], $pet['name'] ) ) {
 				continue;
 			}
-			$url  = add_query_arg(
-				array(
-					'post_type' => Purrfect_Match_Applications::POST_TYPE,
-					'pm_pet'    => $pet['id'],
-				),
-				admin_url( 'edit.php' )
+			$args = array(
+				'post_type' => Purrfect_Match_Applications::POST_TYPE,
+				'pm_pet'    => $pet['id'],
 			);
+			// Keep the list's type filter when following a Pet.
+			$list_type = sanitize_key( self::field( $_GET, 'pm_type' ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only list state.
+			if ( array_key_exists( $list_type, self::types() ) ) {
+				$args['pm_type'] = $list_type;
+			}
+			$url = add_query_arg( $args, admin_url( 'edit.php' ) );
 			/* translators: %s: pet name. */
 			$link = '<a href="' . esc_url( $url ) . '" title="' . esc_attr( sprintf( __( 'Every application for %s', 'purrfect-match' ), $pet['name'] ) ) . '">' . esc_html( $pet['name'] ) . '</a>';
 			if ( $listings ) {
@@ -228,19 +232,31 @@ class Purrfect_Match_Application_Admin {
 			}
 			$links[] = $link;
 		}
-		echo implode( ', ', $links ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- each link escaped above.
+		// A foster application may name no Pet: say so rather than leave a blank.
+		if ( ! $links && Purrfect_Match_Questions::TYPE_ADOPTION === (string) get_post_meta( $post_id, Purrfect_Match_Applications::META_TYPE, true ) ) {
+			return;
+		}
+		echo $links ? implode( ', ', $links ) : '<span aria-hidden="true">—</span><span class="screen-reader-text">' . esc_html__( 'No pet named', 'purrfect-match' ) . '</span>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- each link escaped above.
 	}
 
 	/**
-	 * Meta-query clauses for the status and Pet filters, shared by the list
-	 * and the CSV export. An unknown status or an empty Pet adds nothing.
+	 * Meta-query clauses for the status, Pet and type filters, shared by the
+	 * list and the CSV export. An unknown status or type, or an empty Pet,
+	 * adds nothing.
 	 *
 	 * @param string $status Status key ('' for any).
 	 * @param string $pet    Pet id ('' for any).
+	 * @param string $type   Application type ('' for any).
 	 * @return array
 	 */
-	public static function filter_clauses( $status, $pet ) {
+	public static function filter_clauses( $status, $pet, $type = '' ) {
 		$meta = array();
+		if ( array_key_exists( $type, self::types() ) ) {
+			$meta[] = array(
+				'key'   => Purrfect_Match_Applications::META_TYPE,
+				'value' => $type,
+			);
+		}
 		if ( array_key_exists( $status, self::statuses() ) ) {
 			$meta[] = array(
 				'key'   => Purrfect_Match_Applications::META_STATUS,
@@ -269,7 +285,7 @@ class Purrfect_Match_Application_Admin {
 			return;
 		}
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only list filters.
-		$meta = self::filter_clauses( sanitize_key( self::field( $_GET, 'pm_status' ) ), self::field( $_GET, 'pm_pet' ) );
+		$meta = self::filter_clauses( sanitize_key( self::field( $_GET, 'pm_status' ) ), self::field( $_GET, 'pm_pet' ), sanitize_key( self::field( $_GET, 'pm_type' ) ) );
 		// phpcs:enable
 		if ( $meta ) {
 			$existing = $query->get( 'meta_query' );
@@ -278,7 +294,7 @@ class Purrfect_Match_Application_Admin {
 	}
 
 	/**
-	 * The status dropdown above the Applications list.
+	 * The type and status dropdowns above the Applications list.
 	 *
 	 * @param string $post_type Listed post type.
 	 * @return void
@@ -287,6 +303,13 @@ class Purrfect_Match_Application_Admin {
 		if ( Purrfect_Match_Applications::POST_TYPE !== $post_type ) {
 			return;
 		}
+		$type = sanitize_key( self::field( $_GET, 'pm_type' ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		echo '<label class="screen-reader-text" for="pm-type-filter">' . esc_html__( 'Filter by type', 'purrfect-match' ) . '</label>';
+		echo '<select name="pm_type" id="pm-type-filter"><option value="">' . esc_html__( 'All types', 'purrfect-match' ) . '</option>';
+		foreach ( self::types() as $key => $label ) {
+			echo '<option value="' . esc_attr( $key ) . '"' . selected( $type, $key, false ) . '>' . esc_html( $label ) . '</option>';
+		}
+		echo '</select>';
 		$current = sanitize_key( self::field( $_GET, 'pm_status' ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		echo '<label class="screen-reader-text" for="pm-status-filter">' . esc_html__( 'Filter by status', 'purrfect-match' ) . '</label>';
 		echo '<select name="pm_status" id="pm-status-filter"><option value="">' . esc_html__( 'All statuses', 'purrfect-match' ) . '</option>' . self::status_options( $current ) . '</select>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- options escaped in status_options().
