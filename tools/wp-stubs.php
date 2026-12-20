@@ -653,7 +653,11 @@ if ( ! function_exists( '__return_true' ) ) {
 	}
 }
 if ( ! function_exists( 'apply_filters' ) ) {
-	function apply_filters( $hook, $value ) {
+	function apply_filters( $hook, $value, ...$args ) {
+		// As WordPress: each filter added for the hook gets the value (and as many extra arguments as it accepts).
+		foreach ( isset( $GLOBALS['pm_wp']['hooks'][ $hook ] ) ? $GLOBALS['pm_wp']['hooks'][ $hook ] : array() as $filter ) {
+			$value = call_user_func_array( $filter[0], array_slice( array_merge( array( $value ), $args ), 0, max( 1, $filter[1] ) ) );
+		}
 		return $value;
 	}
 }

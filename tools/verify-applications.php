@@ -343,7 +343,11 @@ preg_match_all( "/message\\( '([a-zA-Z]+)'/", file_get_contents( dirname( __DIR_
 pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => 'builtin', 'shortlist_cap' => '2', 'listing_source' => 'pawlytics' ) );
 list( , $pm_pl_config ) = pm_apps_render();
 pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => 'builtin', 'shortlist_cap' => '2' ) );
-$pm_missing = array_diff( array_unique( $pm_keys[1] ), array_keys( $config['strings'] + $pm_pl_config['strings'] ) );
+// And some (choose at least one) only when the question set has a choices question.
+add_filter( 'purrfect_match_questions', 'pm_apps_add_choices', 10, 2 );
+list( , $pm_choices_config ) = pm_apps_render();
+unset( $GLOBALS['pm_wp']['hooks']['purrfect_match_questions'] );
+$pm_missing = array_diff( array_unique( $pm_keys[1] ), array_keys( $config['strings'] + $pm_pl_config['strings'] + $pm_choices_config['strings'] ) );
 pm_apps_same( array(), array_values( $pm_missing ), 'every message() key in the Widget script must have a translatable string' );
 
 // The token route hands out a fresh form token (page caches can't stale it).
@@ -1076,5 +1080,102 @@ pm_apps_same( '', pm_apps_capture( array( $export, 'render_list_link' ), 'post' 
 $_GET = array();
 $GLOBALS['pm_wp']['caps'] = array();
 pm_apps_same( '', pm_apps_capture( array( $export, 'render_list_link' ), Purrfect_Match_Applications::POST_TYPE ), 'without the review capability the list shows no export link' );
+
+/* ---- "Tick any that apply" questions (choices) ------------------------- */
+
+/** Adds a choices question to the adoption set's last step, as a site's filter would. */
+function pm_apps_add_choices( $set, $type ) {
+	if ( Purrfect_Match_Questions::TYPE_ADOPTION !== $type ) {
+		return $set;
+	}
+	$last = array_keys( $set );
+	$last = end( $last );
+	$set[ $last ]['questions'][] = array(
+		'key'      => 'times',
+		'label'    => 'When could you foster?',
+		'kind'     => 'choices',
+		'required' => true,
+		'max'      => 0,
+		'options'  => array( 'weekdays' => 'Weekdays', 'evenings' => 'Evenings & nights', 'weekends' => 'Weekends' ),
+		'help'     => '',
+		'autocomplete' => '',
+	);
+	$set[ $last ]['questions'][] = array(
+		'key'      => 'skills',
+		'label'    => 'Anything you can help with?',
+		'kind'     => 'choices',
+		'required' => false,
+		'max'      => 0,
+		'options'  => array( 'driving' => 'Driving', 'bottle' => 'Bottle feeding' ),
+		'help'     => '',
+		'autocomplete' => '',
+	);
+	return $set;
+}
+
+pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => 'builtin', 'shortlist_cap' => '2' ) );
+list( , $plain_config ) = pm_apps_render();
+pm_apps_true( ! isset( $plain_config['strings']['applyChooseOne'] ), 'a question set with no choices question sends no "choose at least one" message' );
+pm_apps_same( '1', Purrfect_Match_Questions::answer_text( array( 'kind' => 'text' ), '1' ), 'answer text: a plain answer is itself' );
+pm_apps_same( 'Yes', Purrfect_Match_Questions::answer_text( array( 'kind' => 'checkbox' ), '1' ), 'answer text: a ticked box reads Yes' );
+pm_apps_same( 'No', Purrfect_Match_Questions::answer_text( array( 'kind' => 'checkbox' ), '' ), 'answer text: an unticked box reads No' );
+pm_apps_same( 'Weekends', Purrfect_Match_Questions::answer_text( array( 'kind' => 'select', 'options' => array( 'weekends' => 'Weekends' ) ), 'weekends' ), 'answer text: a choice reads as its label' );
+pm_apps_same( 'gone', Purrfect_Match_Questions::answer_text( array( 'kind' => 'select', 'options' => array() ), 'gone' ), 'answer text: a choice no longer offered keeps its key' );
+pm_apps_same( 'House', Purrfect_Match_Questions::answer_text( array( 'kind' => 'choices', 'options' => array( 'house' => 'House' ) ), 'house' ), 'answer text: a single answer stored before the question became "choices" still shows' );
+pm_apps_same( '', Purrfect_Match_Questions::answer_text( array( 'kind' => 'choices', 'options' => array() ), '' ), 'answer text: an empty answer to a choices question shows nothing' );
+
+add_filter( 'purrfect_match_questions', 'pm_apps_add_choices', 10, 2 );
+list( , $choices_config ) = pm_apps_render();
+pm_apps_same( 'Please choose at least one.', $choices_config['strings']['applyChooseOne'], 'a question set with a choices question sends its message' );
+$times = array_values( array_filter( Purrfect_Match_Questions::flat( Purrfect_Match_Questions::TYPE_ADOPTION ), function ( $q ) { return 'times' === $q['key']; } ) );
+pm_apps_same( 'choices', $times[0]['kind'], 'the filter adds the choices question to the set the server validates' );
+
+pm_apps_reset_store();
+$GLOBALS['pm_wp']['meta'] = array();
+$ok = pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'answers' => pm_apps_answers( array( 'times' => array( 'weekends', 'weekdays' ) ) ) ) ) );
+pm_apps_same( 200, pm_apps_status( $ok ), 'ticked options are accepted' );
+$choices_id = max( array_keys( $GLOBALS['pm_wp']['posts'] ) );
+$stored     = get_post_meta( $choices_id, '_pm_answers', true );
+pm_apps_same( array( 'weekdays', 'weekends' ), $stored['times'], 'ticked options are stored as keys, in the options\' order' );
+pm_apps_same( array(), $stored['skills'], 'an optional choices question left empty is accepted, as an empty list' );
+
+pm_apps_reset_store_keep_posts();
+$bad = pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'answers' => pm_apps_answers( array( 'times' => array( 'weekdays', 'mornings' ) ) ) ) ) );
+pm_apps_same( 400, pm_apps_status( $bad ), 'an option outside the set is refused' );
+pm_apps_same( 'Please choose from the options listed.', $bad->data['errors']['times'], 'and says to choose from the options listed' );
+pm_apps_reset_store_keep_posts();
+$bad = pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'answers' => pm_apps_answers( array( 'times' => array( array( 'weekdays' ) ) ) ) ) ) );
+pm_apps_same( 'Please choose from the options listed.', $bad->data['errors']['times'], 'a nested list is refused' );
+pm_apps_reset_store_keep_posts();
+$bad = pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'answers' => pm_apps_answers( array( 'times' => array() ) ) ) ) );
+pm_apps_same( 'Please choose at least one.', $bad->data['errors']['times'], 'a required choices question with nothing ticked is refused' );
+pm_apps_reset_store_keep_posts();
+$bad = pm_apps_call( $route, 'POST', pm_apps_submission() );
+pm_apps_same( 'Please choose at least one.', $bad->data['errors']['times'], 'a required choices question left out is refused' );
+pm_apps_reset_store_keep_posts();
+$one = pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'answers' => pm_apps_answers( array( 'times' => 'evenings' ) ) ) ) );
+pm_apps_same( 200, pm_apps_status( $one ), 'a single option sent as a plain value is accepted' );
+$stored = get_post_meta( max( array_keys( $GLOBALS['pm_wp']['posts'] ) ), '_pm_answers', true );
+pm_apps_same( array( 'evenings' ), $stored['times'], 'and stored as a list of one' );
+
+// Staff see labels, not keys: the single view, the CSV and the privacy export.
+$choices_post = (object) array( 'ID' => $choices_id, 'post_title' => 'Sam Rivera', 'post_type' => Purrfect_Match_Applications::POST_TYPE, 'post_date_gmt' => '2026-12-04 12:00:00' );
+$view = pm_apps_capture( array( $admin, 'render_answers' ), $choices_post );
+pm_apps_true( false !== strpos( $view, '<th scope="row">When could you foster?</th><td>Weekdays, Weekends</td>' ), 'the single view lists the ticked labels' );
+$rows = $export->rows( array( $choices_id ) );
+pm_apps_true( in_array( 'Weekdays; Weekends', $rows[1], true ), 'the CSV joins the ticked labels with semicolons' );
+pm_apps_true( in_array( 'Rent', $rows[1], true ) && ! in_array( 'rent', $rows[1], true ), 'the CSV shows a select answer as its label' );
+$export_data = call_user_func( $exporter['callback'], 'sam@example.test', 1 );
+$found = false;
+foreach ( $export_data['data'] as $item ) {
+	$fields = array_column( $item['data'], 'value', 'name' );
+	if ( isset( $fields['When could you foster?'] ) && 'Weekdays, Weekends' === $fields['When could you foster?'] ) {
+		$found = true;
+	}
+	pm_apps_same( 'Rent', $fields['Do you own or rent?'], 'the privacy export shows a select answer as its label, not its key' );
+}
+pm_apps_true( $found, 'the privacy export lists the ticked labels' );
+
+unset( $GLOBALS['pm_wp']['hooks']['purrfect_match_questions'] );
 
 echo "APPLICATIONS VERIFICATION PASSED\n";

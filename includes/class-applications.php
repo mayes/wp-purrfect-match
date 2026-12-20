@@ -514,6 +514,28 @@ class Purrfect_Match_Applications {
 		$out     = array();
 		foreach ( Purrfect_Match_Questions::flat( $type ) as $key => $question ) {
 			$raw = array_key_exists( $key, $answers ) ? $answers[ $key ] : '';
+			if ( 'choices' === $question['kind'] ) {
+				// Tick any that apply: a list of option keys, in the options' order.
+				$given  = is_array( $raw ) ? $raw : ( '' === $raw || null === $raw ? array() : array( $raw ) );
+				$picked = array();
+				foreach ( $given as $one ) {
+					if ( ! is_scalar( $one ) || ! array_key_exists( (string) $one, $question['options'] ) ) {
+						$errors[ $key ] = __( 'Please choose from the options listed.', 'purrfect-match' );
+						continue 2;
+					}
+					$picked[ (string) $one ] = true;
+				}
+				$out[ $key ] = array();
+				foreach ( array_keys( $question['options'] ) as $option ) {
+					if ( isset( $picked[ (string) $option ] ) ) {
+						$out[ $key ][] = (string) $option;
+					}
+				}
+				if ( ! $out[ $key ] && $question['required'] ) {
+					$errors[ $key ] = __( 'Please choose at least one.', 'purrfect-match' );
+				}
+				continue;
+			}
 			if ( null !== $raw && ! is_scalar( $raw ) ) {
 				$out[ $key ]    = '';
 				$errors[ $key ] = __( 'Please answer this question.', 'purrfect-match' );

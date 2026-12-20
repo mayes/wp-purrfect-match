@@ -154,14 +154,7 @@ class Purrfect_Match_Application_Export {
 	 * @return string
 	 */
 	protected static function answer_text( $question, $value ) {
-		$value = is_scalar( $value ) ? (string) $value : '';
-		if ( $question && 'checkbox' === $question['kind'] ) {
-			return '1' === $value ? __( 'Yes', 'purrfect-match' ) : __( 'No', 'purrfect-match' );
-		}
-		if ( $question && 'select' === $question['kind'] && isset( $question['options'][ $value ] ) ) {
-			return $question['options'][ $value ];
-		}
-		return $value;
+		return Purrfect_Match_Questions::answer_text( $question, $value, '; ' );
 	}
 
 	/**

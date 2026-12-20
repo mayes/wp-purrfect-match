@@ -1047,6 +1047,12 @@
 					}
 					return;
 				}
+				if ( q.kind === 'choices' ) {
+					if ( q.required && ! ( Array.isArray( value ) && value.length ) ) {
+						errors[ q.key ] = message( 'applyChooseOne', 'Please choose at least one.' );
+					}
+					return;
+				}
 				value = String( value || '' ).replace( /^\s+|\s+$/g, '' );
 				if ( ! value ) {
 					if ( q.required ) {
@@ -1080,6 +1086,20 @@
 			var err = error ? '<p class="pm-apply-error" id="' + escapeHtml( id ) + '-err">' + escapeHtml( error ) + '</p>' : '';
 			var optional = q.required ? '' : ' <span class="pm-apply-optional">' + escapeHtml( message( 'applyOptional', '(optional)' ) ) + '</span>';
 
+			if ( q.kind === 'choices' ) {
+				// Tick any that apply: a labelled group, described by the help and error.
+				var ticked = Array.isArray( value ) ? value : [];
+				var boxes = '';
+				each( Object.keys( q.options || {} ), function ( optionValue, i ) {
+					var boxId = id + '-' + i;
+					boxes += '<label class="pm-apply-check" for="' + escapeHtml( boxId ) + '"><input type="checkbox" id="' + escapeHtml( boxId ) + '" data-pm-q="' + escapeHtml( q.key ) + '" value="' + escapeHtml( optionValue ) + '"' + ( ticked.indexOf( optionValue ) !== -1 ? ' checked' : '' ) + ( error ? ' aria-invalid="true" aria-describedby="' + escapeHtml( id ) + '-err"' : '' ) + '> <span>' + escapeHtml( q.options[ optionValue ] ) + '</span></label>';
+				} );
+				// The boxes carry aria-invalid (a group can't) and the error, so focus lands on
+				// the first box and the error is read with it.
+				return '<fieldset class="pm-apply-field pm-apply-choices" id="' + escapeHtml( id ) + '"' +
+					( described.length ? ' aria-describedby="' + escapeHtml( described.join( ' ' ) ) + '"' : '' ) + '>' +
+					'<legend class="pm-apply-label">' + escapeHtml( q.label ) + optional + '</legend>' + help + boxes + err + '</fieldset>';
+			}
 			if ( q.kind === 'checkbox' ) {
 				return '<div class="pm-apply-field pm-apply-field--check">' +
 					'<label class="pm-apply-check" for="' + escapeHtml( id ) + '"><input type="checkbox" value="1"' + attrs + ( value === true ? ' checked' : '' ) + '> <span>' + escapeHtml( q.label ) + '</span></label>' +
@@ -1105,6 +1125,12 @@
 			var value = applyState.answers[ q.key ];
 			if ( q.kind === 'checkbox' ) {
 				return value === true ? message( 'applyYes', 'Yes' ) : message( 'applyNo', 'No' );
+			}
+			if ( q.kind === 'choices' ) {
+				var labels = ( Array.isArray( value ) ? value : [] ).map( function ( one ) {
+					return q.options && Object.prototype.hasOwnProperty.call( q.options, one ) ? q.options[ one ] : one;
+				} );
+				return labels.length ? labels.join( ', ' ) : '—';
 			}
 			if ( q.kind === 'select' && q.options && Object.prototype.hasOwnProperty.call( q.options, value ) ) {
 				return q.options[ value ];
@@ -1221,7 +1247,7 @@
 			if ( ! applyState || applyState.done ) {
 				var answers = {};
 				applyQuestions().forEach( function ( q ) {
-					answers[ q.key ] = q.kind === 'checkbox' ? false : '';
+					answers[ q.key ] = q.kind === 'checkbox' ? false : ( q.kind === 'choices' ? [] : '' );
 				} );
 				applyState = { step: 0, answers: answers, errors: {}, alert: '', token: '', sending: false, done: null };
 			}
@@ -1402,7 +1428,15 @@
 				var question = applyQuestions().filter( function ( q ) {
 					return q.key === key;
 				} )[ 0 ];
-				if ( question ) {
+				if ( question && question.kind === 'choices' ) {
+					// Keep the ticked choices in the options' order.
+					var current = Array.isArray( applyState.answers[ key ] ) ? applyState.answers[ key ] : [];
+					var picked = String( input.value || '' );
+					var next = Object.keys( question.options || {} ).filter( function ( optionValue ) {
+						return optionValue === picked ? !! input.checked : current.indexOf( optionValue ) !== -1;
+					} );
+					applyState.answers[ key ] = next;
+				} else if ( question ) {
 					applyState.answers[ key ] = question.kind === 'checkbox' ? !! input.checked : String( input.value || '' );
 				}
 			};

@@ -3,7 +3,8 @@
  * Question sets: the questions each Application type asks, in one place.
  *
  * Each set is a list of steps; each step a list of questions. A question has
- * a key, a label, a kind (text, email, tel, textarea, select, checkbox),
+ * a key, a label, a kind (text, email, tel, textarea, select, checkbox, and
+ * choices: tick any that apply, stored as a list of option keys),
  * whether it's required, a length cap, an autocomplete hint, and, for
  * selects, its allowed options. The built-in form renders from this and the submission route
  * validates against it, so the two can't drift.
@@ -99,6 +100,38 @@ class Purrfect_Match_Questions {
 			}
 		}
 		return $out;
+	}
+
+	/**
+	 * An answer as staff read it: Yes / No for a checkbox, the label of a
+	 * select's option, the labels of the choices ticked. Plain text.
+	 *
+	 * @param array|null $question  The question, when its type still has it.
+	 * @param mixed      $value     Stored answer.
+	 * @param string     $separator Between choices.
+	 * @return string
+	 */
+	public static function answer_text( $question, $value, $separator = ', ' ) {
+		$kind = is_array( $question ) && isset( $question['kind'] ) ? $question['kind'] : '';
+		if ( 'choices' === $kind || is_array( $value ) ) {
+			$labels = array();
+			// An answer stored before the question became "choices" is a list of one.
+			$value = is_array( $value ) ? $value : ( is_scalar( $value ) && '' !== (string) $value ? array( $value ) : array() );
+			foreach ( $value as $one ) {
+				if ( is_scalar( $one ) ) {
+					$labels[] = is_array( $question ) && isset( $question['options'][ (string) $one ] ) ? (string) $question['options'][ (string) $one ] : (string) $one;
+				}
+			}
+			return implode( $separator, $labels );
+		}
+		$value = is_scalar( $value ) ? (string) $value : '';
+		if ( 'checkbox' === $kind ) {
+			return '1' === $value ? __( 'Yes', 'purrfect-match' ) : __( 'No', 'purrfect-match' );
+		}
+		if ( 'select' === $kind && isset( $question['options'][ $value ] ) ) {
+			return (string) $question['options'][ $value ];
+		}
+		return $value;
 	}
 
 	/**

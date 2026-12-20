@@ -639,6 +639,10 @@ class Purrfect_Match {
 				$config['applications']['applyUrl']  = esc_url_raw( rest_url( Purrfect_Match_REST::NS . '/applications' ) );
 				$config['applications']['tokenUrl']  = esc_url_raw( rest_url( Purrfect_Match_REST::NS . '/applications/token' ) );
 				$config['applications']['questions'] = Purrfect_Match_Questions::for_type( Purrfect_Match_Questions::TYPE_ADOPTION );
+				// Only a question set that asks "tick any that apply" needs its message.
+				if ( in_array( 'choices', array_column( Purrfect_Match_Questions::flat( Purrfect_Match_Questions::TYPE_ADOPTION ), 'kind' ), true ) ) {
+					$config['strings']['applyChooseOne'] = __( 'Please choose at least one.', 'purrfect-match' );
+				}
 			}
 		}
 

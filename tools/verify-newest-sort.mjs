@@ -1291,6 +1291,63 @@ async function testBuiltinApplicationServerErrors() {
 	assert.equal( shortlistIn( result.storage ).length, 2 );
 }
 
+async function testBuiltinChoicesQuestion() {
+	const posts = [];
+	const questions = {
+		when: { title: 'Availability', questions: [
+			{ key: 'times', label: 'When are you free?', kind: 'choices', required: true, max: 0, options: { weekdays: 'Weekdays', evenings: 'Evenings & nights', weekends: 'Weekends' }, help: 'Tick any that apply.' },
+			{ key: 'skills', label: 'Anything you can help with?', kind: 'choices', required: false, max: 0, options: { driving: 'Driving' }, help: '' }
+		] },
+		review: { title: 'Review', questions: [
+			{ key: 'agreement', label: 'I confirm these answers are true.', kind: 'checkbox', required: true, max: 1, options: [], help: '' }
+		] }
+	};
+	const result = await runWidget( {
+		applications: Object.assign( {}, BUILTIN, { questions: questions } ),
+		strings: { applyChooseOne: 'Tick at least one, please.' },
+		limit: 0,
+		applyRespond: function ( request ) {
+			if ( request.url === TOKEN_URL ) {
+				return response( { token: 't.1' } );
+			}
+			posts.push( request );
+			return response( { ok: true, pets: [ 'Pick 01' ] } );
+		},
+		respond: function () { return searchResponse( animals( 'Pick', 2 ) ); }
+	} );
+	result.root.dispatch( 'change', { target: selectBox( 'pick-01', true ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-open' ) } );
+	await settle();
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	const html = result.apply.innerHTML;
+	assert.match( html, /<fieldset class="pm-apply-field pm-apply-choices" id="([^"]+)" aria-describedby="\1-help"><legend class="pm-apply-label">When are you free\?<\/legend>/, 'a choices question is a fieldset named by its legend, described by its help' );
+	assert.equal( ( html.match( /<input type="checkbox"[^>]*data-pm-q="times"/g ) || [] ).length, 3, 'one checkbox per option' );
+	assert.match( html, /<label class="pm-apply-check" for="([^"]+)"><input type="checkbox" id="\1" data-pm-q="times" value="evenings"> <span>Evenings &amp; nights<\/span><\/label>/, 'each checkbox has its own label, escaped' );
+
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	assert.match( result.apply.innerHTML, /<fieldset class="pm-apply-field pm-apply-choices" id="([^"]+)" aria-describedby="\1-err \1-help">[\s\S]*id="\1-err">Tick at least one, please\./, 'nothing ticked keeps the visitor on the step, with the error read with the group' );
+	assert.equal( ( result.apply.innerHTML.match( /data-pm-q="times" value="[a-z]+" aria-invalid="true" aria-describedby="pm-apply-times-err">/g ) || [] ).length, 3, 'every box in the group is marked invalid and carries the error, so focus lands on the first and hears why' );
+	assert.match( result.apply.innerHTML, /Step 2 of 3/ );
+
+	result.root.dispatch( 'change', { target: field( 'times', 'weekends', true ) } );
+	result.root.dispatch( 'change', { target: field( 'times', 'evenings', true ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	assert.match( result.apply.innerHTML, /Step 3 of 3[\s\S]*When are you free\?<\/dt><dd>Evenings &amp; nights, Weekends</, 'Review lists only the ticked labels, in the options\' order' );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-back' ) } );
+	assert.match( result.apply.innerHTML, /value="evenings" checked>[\s\S]*value="weekends" checked>/, 'going back keeps the ticks' );
+	assert.doesNotMatch( result.apply.innerHTML, /value="weekdays" checked/, 'and leaves the rest unticked' );
+	result.root.dispatch( 'change', { target: field( 'times', 'weekdays', true ) } );
+	result.root.dispatch( 'change', { target: field( 'times', 'evenings', false ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	assert.match( result.apply.innerHTML, /When are you free\?<\/dt><dd>Weekdays, Weekends</, 'unticking takes an option off' );
+	result.root.dispatch( 'change', { target: field( 'agreement', '1', true ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-submit' ) } );
+	await settle();
+	await settle();
+	assert.equal( posts.length, 1 );
+	assert.deepEqual( posts[ 0 ].payload.answers, { times: [ 'weekdays', 'weekends' ], skills: [], agreement: true }, 'the ticked option keys are sent as a list; an untouched group as an empty one' );
+}
+
 async function testBuiltinOpensFromHashAndCancels() {
 	const storage = new MemoryStorage();
 	storage.setItem( SHORTLIST_KEY, JSON.stringify( { v: 1, pets: [ { id: 'pick-01', name: 'Pick 01', photo: '', breed: '', age: '', org: organizationId, t: Date.now() } ] } ) );
@@ -1550,6 +1607,7 @@ async function main() {
 	await testShortlistPruneOnlyFromFreshListings();
 	await testBuiltinApplication();
 	await testBuiltinApplicationServerErrors();
+	await testBuiltinChoicesQuestion();
 	await testBuiltinOpensFromHashAndCancels();
 	await testAdoptionPending();
 	await testHostedFormPrefill();

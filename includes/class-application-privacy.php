@@ -248,7 +248,7 @@ class Purrfect_Match_Application_Privacy {
 			foreach ( $answers as $key => $value ) {
 				$data[] = array(
 					'name'  => isset( $questions[ $key ] ) ? $questions[ $key ]['label'] : $key,
-					'value' => esc_html( is_scalar( $value ) ? (string) $value : '' ),
+					'value' => esc_html( Purrfect_Match_Questions::answer_text( isset( $questions[ $key ] ) ? $questions[ $key ] : null, $value ) ),
 				);
 			}
 			$notes = get_post_meta( $id, Purrfect_Match_Applications::META_NOTES, true );

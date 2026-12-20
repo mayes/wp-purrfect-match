@@ -1284,3 +1284,7 @@
 .pm-wrap .pm-success-story { margin: 0 0 1rem; }
 .pm-wrap .pm-adopted-row { margin-top: .4rem; }
 .pm-wrap .pm-adopted-badge { display: inline-block; padding: .15rem .55rem; border-radius: 999px; background: var(--pm-brand); color: var(--pm-on-brand); font-size: .75rem; font-weight: 800; letter-spacing: .02em; }
+
+/* "Tick any that apply" questions. */
+.pm-wrap .pm-apply-choices { margin: 0 0 1rem; padding: 0; border: 0; min-width: 0; }
+.pm-wrap .pm-apply-choices .pm-apply-check { display: flex; gap: .5rem; align-items: flex-start; margin: .35rem 0; }

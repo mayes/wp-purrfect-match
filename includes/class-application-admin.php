@@ -369,17 +369,11 @@ class Purrfect_Match_Application_Admin {
 		echo '<table class="widefat striped pm-app-answers"><tbody>';
 		$questions = Purrfect_Match_Questions::flat( $application_type );
 		foreach ( $questions as $key => $question ) {
-			$value = isset( $answers[ $key ] ) ? (string) $answers[ $key ] : '';
-			if ( 'checkbox' === $question['kind'] ) {
-				$value = '1' === $value ? __( 'Yes', 'purrfect-match' ) : __( 'No', 'purrfect-match' );
-			} elseif ( 'select' === $question['kind'] && isset( $question['options'][ $value ] ) ) {
-				$value = $question['options'][ $value ];
-			}
-			$this->answer_row( $question['label'], $value );
+			$this->answer_row( $question['label'], Purrfect_Match_Questions::answer_text( $question, isset( $answers[ $key ] ) ? $answers[ $key ] : '' ) );
 		}
 		// Answers to questions a site has since removed still show.
 		foreach ( array_diff_key( $answers, $questions ) as $key => $value ) {
-			$this->answer_row( $key, is_scalar( $value ) ? (string) $value : '' );
+			$this->answer_row( $key, Purrfect_Match_Questions::answer_text( null, $value ) );
 		}
 		echo '</tbody></table>';
 	}
