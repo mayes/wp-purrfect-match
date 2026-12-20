@@ -477,7 +477,7 @@ class Purrfect_Match_Application_Admin {
 				'author' => $user,
 				'time'   => time(),
 			);
-			update_post_meta( $post_id, Purrfect_Match_Applications::META_NOTES, $notes );
+			update_post_meta( $post_id, Purrfect_Match_Applications::META_NOTES, wp_slash( $notes ) ); // WordPress unslashes meta values.
 		}
 	}
 }

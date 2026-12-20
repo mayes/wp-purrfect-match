@@ -367,6 +367,17 @@ pm_apps_same( '1', $stored['agreement'], 'a ticked agreement is stored as 1' );
 pm_apps_same( '', $stored['other_pets'], 'an optional blank answer is stored empty' );
 pm_apps_same( 'Sam Rivera', $post['post_title'], 'the Application title is the applicant\'s name' );
 
+// Backslashes survive: WordPress unslashes post and meta values on write, so they must be slashed first.
+pm_apps_reset_store();
+$bs_response = pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'answers' => pm_apps_answers( array( 'city' => 'C:\\temp\\new', 'first_name' => 'Sam\\O' ) ), 'pets' => array( array( 'id' => '9\\1', 'name' => 'A\\B' ) ) ) ) );
+pm_apps_same( 200, pm_apps_status( $bs_response ), 'an answer with a backslash must still save' );
+$bs_post = reset( $GLOBALS['pm_wp']['posts'] );
+$bs_id   = max( array_keys( $GLOBALS['pm_wp']['posts'] ) );
+pm_apps_same( 'C:\\temp\\new', get_post_meta( $bs_id, '_pm_answers', true )['city'], 'a backslash in an answer is stored as typed' );
+pm_apps_same( array( array( 'id' => '9\\1', 'name' => 'A\\B' ) ), get_post_meta( $bs_id, '_pm_pets', true ), 'and in a Pet name' );
+pm_apps_same( 'Sam\\O Rivera', $bs_post['post_title'], 'and in the applicant\'s name (the Application title)' );
+pm_apps_same( array( '9\\1' ), get_post_meta( $bs_id, '_pm_pet_id' ), 'Pet ids are stored as typed too' );
+
 // Unknown answers are dropped; stray HTML and control characters cleaned.
 pm_apps_reset_store();
 pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'answers' => pm_apps_answers( array( 'admin' => 'yes', 'city' => "Spring\x07field  \n", 'first_name' => array( 'Sam' ) ) ) ) ) );
@@ -895,6 +906,16 @@ pm_apps_same( 'private', $admin->keep_private( array( 'post_type' => $type_name,
 pm_apps_same( 'trash', $admin->keep_private( array( 'post_type' => $type_name, 'post_status' => 'trash' ), array() )['post_status'], 'staff can still trash one' );
 pm_apps_same( 'private', $admin->keep_private( array( 'post_type' => $type_name, 'post_status' => 'draft' ), array() )['post_status'], 'one restored from the trash (as a draft) becomes private again' );
 pm_apps_same( 'publish', $admin->keep_private( array( 'post_type' => 'page', 'post_status' => 'publish' ), array() )['post_status'], 'other posts are untouched' );
+
+// A staff note keeps its backslashes.
+$GLOBALS['pm_wp']['user'] = array( 'id' => 7, 'name' => 'Riley' );
+$GLOBALS['pm_wp']['caps'] = array( $cap );
+$_POST = array( 'pm_review_nonce' => 'nonce:pm_review_' . $app_id, 'pm_status' => get_post_meta( $app_id, '_pm_status', true ), 'pm_note' => 'Saw the form at C:\\\\scans\\\\home' );
+$admin->save_review( $app_id );
+$_POST = array();
+$GLOBALS['pm_wp']['caps'] = array();
+$saved_notes = get_post_meta( $app_id, '_pm_notes', true );
+pm_apps_same( 'Saw the form at C:\\scans\\home', end( $saved_notes )['text'], 'a staff note keeps its backslashes' );
 
 // Applications are read-only in the list: no Quick Edit, no bulk Edit.
 $actions = $admin->row_actions( array( 'edit' => 'Edit', 'inline hide-if-no-js' => 'Quick Edit', 'trash' => 'Trash' ), $app_post );
