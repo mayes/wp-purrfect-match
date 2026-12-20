@@ -951,15 +951,12 @@ Purrfect_Match_Pawlytics_Sync::run_scheduled();
 pm_pl_same( array( '/changes?cursor=f0', '/pets/' . $PET_A ), pm_s4_urls(), 'a change naming the animal\'s own id is fetched by the record id the list gave us' );
 pm_pl_same( 'Feed Cat A Renamed', $GLOBALS['pm_wp']['posts'][ $post_a4 ]['post_title'], 'and updates the right post' );
 
-// A Pet that is no longer adoptable comes down; one that was never listed is not created.
-$c_adopted = pm_pl_record( $PET_C, 'Feed Cat C', 'adopted' );
+// A Pet Pawlytics now reports as no longer adoptable: see the outcomes tests below. One we never listed is not created.
 $e_adopted = pm_pl_record( 'e5f60718-0000-4000-8000-000000000005', 'Feed Never Listed', 'adopted' );
-pm_pl_serve( $s4_list, array(), $mk_feed( array( array( array( 'resource' => 'pet', 'id' => $PET_C ), array( 'resource' => 'pet', 'id' => $e_adopted['id'] ) ) ), array( $PET_C => $c_adopted, $e_adopted['id'] => $e_adopted ) ) );
+pm_pl_serve( $s4_list, array(), $mk_feed( array( array( array( 'resource' => 'pet', 'id' => $e_adopted['id'] ) ) ), array( $e_adopted['id'] => $e_adopted ) ) );
 $GLOBALS['pm_wp']['options'][ PM_S4_CURSOR ] = array( 'cursor' => 'f0', 'full' => time() );
 $run = Purrfect_Match_Pawlytics_Sync::run_scheduled();
-pm_pl_same( array( 'draft', 'removed', 1, 0 ), array( $GLOBALS['pm_wp']['posts'][ $post_c4 ]['post_status'], get_post_meta( $post_c4, '_pm_pl_unpublished', true ), $run['unpublished'], $run['created'] ), 'a Pet Pawlytics now reports as adopted is unpublished, and an adopted Pet we never listed is not created' );
-$GLOBALS['pm_wp']['posts'][ $post_c4 ]['post_status'] = 'publish';
-delete_post_meta( $post_c4, '_pm_pl_unpublished' );
+pm_pl_same( array( 0, 0 ), array( $run['unpublished'], $run['created'] ), 'an adopted Pet we never listed is not created' );
 
 // A new adoptable Pet is created.
 $d_new = pm_pl_record( $PET_D, 'Feed Cat D', 'adoptable' );
@@ -1145,6 +1142,332 @@ $sched->schedule();
 pm_pl_same( array(), $GLOBALS['pm_wp']['cron'], 'removing the key stops it too' );
 pm_pl_same( 'wrong_source', ( function () use ( $base ) { pm_wp_save_settings( $base + array( 'listing_source' => 'petfinder' ) ); return Purrfect_Match_Pawlytics_Sync::run_scheduled()['code']; } )(), 'a scheduled run on a Petfinder site does nothing' );
 pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) );
+
+/* ---- Ticket 05: outcomes ------------------------------------------------------------ */
+
+$class = function ( $status, array $events = array() ) {
+	$record = array( 'status' => $status, 'events' => $events );
+	return Purrfect_Match_Pet_Outcomes::classify( $record );
+};
+foreach ( array(
+	'adoptable' => 'listed', 'in-foster' => 'listed', ' In_Foster ' => 'listed',
+	'adopted' => 'adopted', 'Adopted' => 'adopted',
+	'deceased' => 'died', 'Died' => 'died', 'died in care' => 'died',
+	'transferred' => 'other', 'returned to owner' => 'other', 'return-to-field' => 'other',
+	'mystery-status' => 'unknown', 'pending' => 'unknown',
+	'' => 'unclear', '   ' => 'unclear',
+) as $status => $outcome ) {
+	pm_pl_same( $outcome, $class( $status )['outcome'], 'status "' . $status . '" is ' . $outcome );
+}
+pm_pl_same( 'unclear', Purrfect_Match_Pet_Outcomes::classify( array( 'events' => array() ) )['outcome'], 'a record with no status is unclear' );
+foreach ( array( ' In_Foster ' => 'in-foster', 'ADOPTABLE' => 'adoptable', 'Died in care' => 'died-in-care' ) as $given => $kept ) {
+	pm_pl_same( $kept, Purrfect_Match_Pawlytics_Sync::map_pet( pm_pl_record( $PET_A, 'X', $given ) )['status'], 'the mapper keeps status "' . $given . '" as "' . $kept . '", the same wording the outcome table reads' );
+}
+pm_pl_same( 'unclear', Purrfect_Match_Pet_Outcomes::classify( array( 'status' => 7 ) )['outcome'], 'and so is one whose status is not text' );
+pm_pl_same( 'unclear', Purrfect_Match_Pet_Outcomes::classify( 'x' )['outcome'], 'and so is a non-record' );
+pm_pl_same( 'mystery-status', $class( 'Mystery Status' )['detail'], 'an unknown status keeps what Pawlytics said, for staff' );
+pm_pl_same( 'unknown', $class( 'closed', array( array( 'type' => 'adoption', 'date' => '2026-01-01T00:00:00Z' ), array( 'type' => 'death', 'date' => '2026-03-01T00:00:00Z' ) ) )['outcome'], 'events never decide an outcome: an unfamiliar status is unknown whatever its events say' );
+$c = $class( "mys\x07tery", array() );
+pm_pl_same( 'mys tery', $c['detail'], 'what Pawlytics said is cleaned before it is kept' );
+
+// Run each outcome through a full sync.
+function pm_o_pets( array $records ) {
+	return array( 'adoptable' => array( $records ), 'in-foster' => array() );
+}
+$o = array();
+foreach ( array( 'a' => 1, 'b' => 2, 'c' => 3, 'd' => 4, 'e' => 5 ) as $k => $n ) {
+	$o[ $k ] = pm_pl_record( 'f' . $n . '000000-0000-4000-8000-00000000000' . $n, 'Outcome Cat ' . strtoupper( $k ) );
+}
+$all = array_values( $o );
+pm_s4_fresh( pm_o_pets( $all ) );
+$P = array();
+foreach ( $o as $k => $rec ) {
+	$P[ $k ] = pm_pl_post_for( $rec['id'] );
+}
+pm_pl_same( 5, count( pm_pl_pets() ), 'five Pets to settle' );
+
+$gone_records = array(
+	'a' => pm_pl_record( $o['a']['id'], 'Outcome Cat A', 'adopted' ),
+	'b' => pm_pl_record( $o['b']['id'], 'Outcome Cat B', 'deceased' ),
+	'c' => pm_pl_record( $o['c']['id'], 'Outcome Cat C', 'transferred' ),
+	'd' => pm_pl_record( $o['d']['id'], 'Outcome Cat D', 'Strange' ),
+);
+$serve_gone = function ( array $keep, array $fail = array() ) use ( $gone_records, $o ) {
+	$pets = array();
+	foreach ( $gone_records as $k => $rec ) {
+		$pets[ $rec['id'] ] = $rec;
+	}
+	pm_pl_serve( pm_o_pets( $keep ), $fail, array( 'pets' => $pets ) );
+};
+
+// A look-up Pawlytics refuses (rate limit, key) changes nothing at all; one it merely fails to answer skips that Pet.
+foreach ( array( 429, 401, 403 ) as $refusal ) {
+	$before = pm_s4_state();
+	unset( $GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::RETRY_OPTION ] );
+	$serve_gone( array( $o['e'] ), array( 'pet:' . $o['b']['id'] => array( $refusal ) ) );
+	$run = Purrfect_Match_Pawlytics_Sync::run();
+	pm_pl_true( ! $run['ok'] && $before === pm_s4_state(), 'a ' . $refusal . ' while looking up a missing Pet fails the sync and writes nothing' );
+}
+unset( $GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::RETRY_OPTION ] );
+$serve_gone( array( $o['e'] ), array( 'pet:' . $o['b']['id'] => array( 500 ) ) );
+$run = Purrfect_Match_Pawlytics_Sync::run();
+pm_pl_same( array( true, 'publish', '' ), array( $run['ok'], $GLOBALS['pm_wp']['posts'][ $P['b'] ]['post_status'], get_post_meta( $P['b'], '_pm_pl_outcome', true ) ), 'a missing Pet that can\'t be looked up right now stays as it is, and the others still sync' );
+pm_pl_same( 'draft', $GLOBALS['pm_wp']['posts'][ $P['c'] ]['post_status'], 'the others are settled in the same run' );
+// Put C and D back as they were, so the one-by-one run below starts clean.
+foreach ( array( 'c', 'd' ) as $k ) {
+	$GLOBALS['pm_wp']['posts'][ $P[ $k ] ]['post_status'] = 'publish';
+	delete_post_meta( $P[ $k ], '_pm_pl_outcome' );
+	delete_post_meta( $P[ $k ], '_pm_pl_decision' );
+	delete_post_meta( $P[ $k ], '_pm_pl_unpublished' );
+}
+delete_post_meta( $P['a'], '_pm_pl_outcome' );
+$GLOBALS['pm_wp']['posts'][ $P['a'] ]['post_status'] = 'publish';
+
+// Outcomes, one by one. The fifth Pet (E) stays listed; F (removed) is a 404.
+$serve_gone( array( $o['e'] ) );
+$run = Purrfect_Match_Pawlytics_Sync::run();
+pm_pl_true( $run['ok'], 'the sync succeeds' );
+pm_pl_same( array( 'publish', 'adopted', 'adopted' ), array( $GLOBALS['pm_wp']['posts'][ $P['a'] ]['post_status'], get_post_meta( $P['a'], '_pm_pl_outcome', true ), get_post_meta( $P['a'], '_pm_pl_status', true ) ), 'adopted: the page stays up as a Success story, marked adopted, status refreshed' );
+pm_pl_same( array( 'draft', 'removed', 'died' ), array( $GLOBALS['pm_wp']['posts'][ $P['b'] ]['post_status'], get_post_meta( $P['b'], '_pm_pl_unpublished', true ), get_post_meta( $P['b'], '_pm_pl_outcome', true ) ), 'died in care: unpublished quietly' );
+pm_pl_same( array( 'draft', 'other', 'transferred' ), array( $GLOBALS['pm_wp']['posts'][ $P['c'] ]['post_status'], get_post_meta( $P['c'], '_pm_pl_outcome', true ), get_post_meta( $P['c'], '_pm_pl_decision', true ) ), 'transferred: unpublished and left for staff to decide, with what Pawlytics said' );
+pm_pl_same( array( 'draft', 'unknown', 'strange' ), array( $GLOBALS['pm_wp']['posts'][ $P['d'] ]['post_status'], get_post_meta( $P['d'], '_pm_pl_outcome', true ), get_post_meta( $P['d'], '_pm_pl_decision', true ) ), 'an unknown outcome: unpublished and left for staff, nothing guessed' );
+pm_pl_same( array( 'publish', '' ), array( $GLOBALS['pm_wp']['posts'][ $P['e'] ]['post_status'], get_post_meta( $P['e'], '_pm_pl_outcome', true ) ), 'a Pet still listed is untouched' );
+pm_pl_same( 3, $run['unpublished'], 'three pages came down (the adopted one did not)' );
+pm_pl_same( array( $o['b']['id'] ), Purrfect_Match_Pet_Outcomes::died_ids(), 'the Pet that died is remembered, for flagging Applications' );
+pm_pl_same( 2, Purrfect_Match_Pet_Outcomes::decision_count(), 'two Pets need a decision (the adopted and the died ones don\'t)' );
+$everything = json_encode( array( $GLOBALS['pm_wp']['posts'], $GLOBALS['pm_wp']['meta'], $GLOBALS['pm_wp']['options'], $GLOBALS['pm_wp']['transients'] ) );
+pm_pl_true( false === strpos( $everything, 'SENTINEL' ), 'nothing from the events (people, notes) is stored while settling outcomes' );
+pm_pl_true( 0 === count( $GLOBALS['pm_wp']['mail'] ), 'and no email goes to anyone' );
+
+// Cards leave the listing, the page and its link stay.
+list( $html_o, $config_o ) = pm_pl_render();
+pm_pl_same( array( 'Outcome Cat E' ), array_column( $config_o['pets'], 'name' ), 'only the listed Pet is a Card' );
+pm_pl_true( 1 === preg_match( '#<li><a href="[^"]*outcome-cat-a-[a-z0-9]+/">#', $html_o ) && 0 === preg_match( '#<li><a href="[^"]*outcome-cat-b-#', $html_o ), 'the adopted Pet\'s page is still linked; the unpublished ones are not' );
+
+// Settled Pets are not looked up again, and a page staff publish (a memorial) stays up.
+$GLOBALS['pm_wp']['posts'][ $P['b'] ]['post_status'] = 'publish';
+$before = pm_s4_state();
+$serve_gone( array( $o['e'] ) );
+$run = Purrfect_Match_Pawlytics_Sync::run();
+pm_pl_same( array( '/changes', '/pets?status=adoptable&limit=100', '/pets?status=in-foster&limit=100' ), pm_s4_urls(), 'a Pet whose outcome is settled costs no more requests' );
+pm_pl_same( array( 'publish', 0 ), array( $GLOBALS['pm_wp']['posts'][ $P['b'] ]['post_status'], $run['unpublished'] ), 'and a memorial staff published is not taken down again' );
+$GLOBALS['pm_wp']['posts'][ $P['b'] ]['post_status'] = 'draft';
+
+// Staff decide: publishing or trashing clears the open decision; other changes don't.
+$out = new Purrfect_Match_Pet_Outcomes();
+$post_obj = (object) array( 'ID' => $P['c'], 'post_type' => 'pm_pet' );
+$out->clear_decision( 'draft', 'draft', $post_obj );
+$out->clear_decision( 'draft', 'publish', $post_obj ); // The sync taking a page down.
+$out->clear_decision( 'pending', 'draft', $post_obj );
+pm_pl_same( 'transferred', get_post_meta( $P['c'], '_pm_pl_decision', true ), 'saving a draft or sending it for review doesn\'t settle the decision' );
+$out->clear_decision( 'publish', 'draft', (object) array( 'ID' => $P['c'], 'post_type' => 'post' ) );
+pm_pl_same( 'transferred', get_post_meta( $P['c'], '_pm_pl_decision', true ), 'nor does another kind of post' );
+$out->clear_decision( 'publish', 'draft', $post_obj );
+pm_pl_same( '', get_post_meta( $P['c'], '_pm_pl_decision', true ), 'publishing settles it' );
+$out->clear_decision( 'trash', 'draft', (object) array( 'ID' => $P['d'], 'post_type' => 'pm_pet' ) );
+pm_pl_same( 1 + 0, 1 + Purrfect_Match_Pet_Outcomes::decision_count(), 'trashing settles it' );
+
+// The staff list and notice.
+$GLOBALS['pm_wp']['posts'][ $P['c'] ]['post_status'] = 'draft';
+update_post_meta( $P['c'], '_pm_pl_decision', 'transferred' );
+$views = $out->add_view( array( 'all' => 'All' ) );
+pm_pl_true( isset( $views['pm_decision'] ) && false !== strpos( $views['pm_decision'], 'Needs a decision (1)' ) && false !== strpos( $views['pm_decision'], 'pm_decision=1' ), 'the Pets list offers "Needs a decision" with its count' );
+update_post_meta( $P['c'], '_pm_pl_decision', '' );
+delete_post_meta( $P['c'], '_pm_pl_decision' );
+pm_pl_same( array( 'all' => 'All' ), $out->add_view( array( 'all' => 'All' ) ), 'and only while something needs one' );
+update_post_meta( $P['c'], '_pm_pl_decision', 'transferred' );
+$GLOBALS['pm_wp']['is_admin'] = true;
+$_GET[ Purrfect_Match_Pet_Outcomes::QUERY_VAR ] = '1';
+$fake_query = new class() {
+	public $set = array();
+	public function is_main_query() { return true; }
+	public function get( $key ) { return 'pm_pet'; }
+	public function set( $key, $value ) { $this->set[ $key ] = $value; }
+};
+$out->filter_list( $fake_query );
+pm_pl_same( 'EXISTS', $fake_query->set['meta_query'][0]['compare'] ?? null, 'the list can be limited to Pets needing a decision' );
+unset( $_GET[ Purrfect_Match_Pet_Outcomes::QUERY_VAR ] );
+$fake_query->set = array();
+$out->filter_list( $fake_query );
+pm_pl_same( array(), $fake_query->set, 'and is not limited otherwise' );
+$GLOBALS['pm_wp']['is_admin'] = false;
+$_GET[ Purrfect_Match_Pet_Outcomes::QUERY_VAR ] = '1';
+$out->filter_list( $fake_query );
+pm_pl_same( array(), $fake_query->set, 'and never on the public site' );
+unset( $_GET[ Purrfect_Match_Pet_Outcomes::QUERY_VAR ] );
+$GLOBALS['pm_wp']['is_admin'] = true;
+$GLOBALS['pm_wp']['is_admin'] = false;
+$GLOBALS['pm_wp']['caps'] = array( 'edit_pages' );
+$GLOBALS['pm_wp']['screen'] = 'edit-pm_pet';
+ob_start();
+$out->notice();
+$notice = ob_get_clean();
+pm_pl_true( false !== strpos( $notice, 'notice-warning' ) && false !== strpos( $notice, 'unpublished until you decide' ), 'the Pets list says so' );
+$GLOBALS['pm_wp']['screen'] = 'dashboard';
+ob_start();
+$out->notice();
+pm_pl_same( '', ob_get_clean(), 'and only there' );
+$GLOBALS['pm_wp']['screen'] = '';
+$GLOBALS['pm_wp']['caps'] = array( 'manage_options' );
+delete_post_meta( $P['c'], '_pm_pl_decision' );
+
+// Open Applications naming a Pet that died are flagged to staff; closed ones aren't; nothing is sent.
+$mk_app = function ( $status, array $pets ) {
+	$id = wp_insert_post( array( 'post_type' => 'pm_application', 'post_status' => 'publish', 'post_title' => 'App' ) );
+	update_post_meta( $id, Purrfect_Match_Applications::META_STATUS, $status );
+	update_post_meta( $id, Purrfect_Match_Applications::META_PETS, $pets );
+	return $id;
+};
+$died_pet = array( 'id' => $o['b']['id'], 'name' => 'Outcome Cat B' );
+$live_pet = array( 'id' => $o['e']['id'], 'name' => 'Outcome Cat E' );
+$adm = new Purrfect_Match_Application_Admin();
+$show = function ( $app ) use ( $adm ) {
+	ob_start();
+	$adm->column( 'pm_pets', $app );
+	return ob_get_clean();
+};
+$flag = 'no longer available: check before replying';
+pm_pl_true( false !== strpos( $show( $mk_app( 'new', array( $died_pet, $live_pet ) ) ), $flag ) && false !== strpos( $show( $mk_app( 'in_review', array( $died_pet ) ) ), $flag ) && false !== strpos( $show( $mk_app( 'approved', array( $died_pet ) ) ), $flag ), 'an open Application naming a Pet that died in care is flagged to staff' );
+pm_pl_true( false === strpos( $show( $mk_app( 'declined', array( $died_pet ) ) ), $flag ) && false === strpos( $show( $mk_app( 'withdrawn', array( $died_pet ) ) ), $flag ), 'a closed one is not' );
+pm_pl_true( false === strpos( $show( $mk_app( 'new', array( $live_pet ) ) ), $flag ), 'nor one naming only living Pets' );
+pm_pl_same( array(), $GLOBALS['pm_wp']['mail'], 'and nothing is emailed to anyone' );
+
+// A Pet listed again, or whose outcome was corrected, stops flagging Applications.
+pm_pl_same( array( $o['b']['id'] ), Purrfect_Match_Pet_Outcomes::died_ids(), 'the Pet that died is flagged' );
+$serve_gone( array( $o['e'], $o['b'] ) );
+$gone_b = $gone_records['b'];
+Purrfect_Match_Pawlytics_Sync::run();
+pm_pl_same( array( array(), '' ), array( Purrfect_Match_Pet_Outcomes::died_ids(), get_post_meta( $P['b'], '_pm_pl_outcome', true ) ), 'a Pet that is listed again is no longer flagged' );
+$serve_gone( array( $o['e'] ) );
+Purrfect_Match_Pawlytics_Sync::run();
+pm_pl_same( array( $o['b']['id'] ), Purrfect_Match_Pet_Outcomes::died_ids(), '(and flagged again if it dies again)' );
+$GLOBALS['pm_wp']['posts'][ $P['b'] ]['post_status'] = 'publish';
+delete_post_meta( $P['b'], '_pm_pl_outcome' );
+$gone_records['b'] = pm_pl_record( $o['b']['id'], 'Outcome Cat B', 'adopted' );
+$serve_gone = function ( array $keep ) use ( $gone_records ) {
+	$pets = array();
+	foreach ( $gone_records as $rec ) {
+		$pets[ $rec['id'] ] = $rec;
+	}
+	pm_pl_serve( pm_o_pets( $keep ), array(), array( 'pets' => $pets ) );
+};
+$serve_gone( array( $o['e'] ) );
+Purrfect_Match_Pawlytics_Sync::run();
+pm_pl_same( array(), Purrfect_Match_Pet_Outcomes::died_ids(), 'a Pet whose outcome is corrected to another stops being flagged' );
+
+// Staff can see the outcome and history on the Pet screen.
+$out_box = new Purrfect_Match_Pet_Outcomes();
+$box = function ( $id ) use ( $out_box ) {
+	ob_start();
+	$out_box->render_history( (object) array( 'ID' => $id ) );
+	return ob_get_clean();
+};
+$GLOBALS['pm_wp']['meta'][ $P['a'] ]['_pm_pl_history'] = array( array( array( 'event' => 'returned', 'time' => 1700000000 ), array( 'event' => 'other', 'time' => 1 ) ) );
+pm_pl_true( false !== strpos( $box( $P['a'] ), 'Returned to the rescue on 2023-11-14' ) && 1 === substr_count( $box( $P['a'] ), 'Returned to the rescue' ), 'a Pet that returned shows when, and that its old Success story is held back' );
+unset( $GLOBALS['pm_wp']['meta'][ $P['a'] ]['_pm_pl_history'] );
+pm_pl_true( false !== strpos( $box( $P['e'] ), 'Nothing to report' ), 'a Pet with nothing to report says so' );
+update_post_meta( $P['c'], '_pm_pl_outcome', 'other' );
+update_post_meta( $P['c'], '_pm_pl_decision', '<b>transferred</b>' );
+$shown = $box( $P['c'] );
+pm_pl_true( false !== strpos( $shown, 'Pawlytics said: &lt;b&gt;transferred&lt;/b&gt;' ) && false === strpos( $shown, '<b>' ), 'it shows what Pawlytics said, escaped' );
+delete_post_meta( $P['c'], '_pm_pl_outcome' );
+delete_post_meta( $P['c'], '_pm_pl_decision' );
+$GLOBALS['pm_wp']['meta_boxes'] = array();
+$out_box->add_meta_boxes();
+pm_pl_true( isset( $GLOBALS['pm_wp']['hooks']['add_meta_boxes_pm_pet'] ), 'the box is registered on the Pet screen' );
+
+// A Pet removed from Pawlytics with no outcome: unpublished, not on the decision list.
+$o_gone = pm_pl_record( 'f9000000-0000-4000-8000-000000000009', 'Outcome Cat Gone' );
+pm_pl_serve( pm_o_pets( array( $o['e'], $o_gone ) ), array(), array( 'pets' => array() ) );
+Purrfect_Match_Pawlytics_Sync::run();
+$post_gone = pm_pl_post_for( $o_gone['id'] );
+pm_pl_serve( pm_o_pets( array( $o['e'] ) ), array(), array( 'pets' => array() ) );
+$run = Purrfect_Match_Pawlytics_Sync::run();
+pm_pl_same( array( 'draft', 'removed', '', 1 ), array( $GLOBALS['pm_wp']['posts'][ $post_gone ]['post_status'], get_post_meta( $post_gone, '_pm_pl_outcome', true ), get_post_meta( $post_gone, '_pm_pl_decision', true ), $run['unpublished'] ), 'a Pet Pawlytics no longer knows (404) is unpublished, never deleted, and needs no decision' );
+
+// Returned to the rescue: an adopted Pet listed again.
+pm_pl_serve( pm_o_pets( array( $o['e'], $o['a'] ) ), array(), array( 'pets' => array() ) );
+$run = Purrfect_Match_Pawlytics_Sync::run();
+pm_pl_same( array( 'publish', '', '1', 1 ), array( $GLOBALS['pm_wp']['posts'][ $P['a'] ]['post_status'], get_post_meta( $P['a'], '_pm_pl_outcome', true ), get_post_meta( $P['a'], '_pm_pl_success_held', true ), $run['updated'] ), 'an adopted Pet that returns is listed again, its outcome forgotten and its old Success story held back' );
+$history = get_post_meta( $P['a'], '_pm_pl_history', true );
+pm_pl_same( 'returned', $history[0]['event'], 'and staff can see the history' );
+list( , $config_back ) = pm_pl_render();
+pm_pl_true( in_array( 'Outcome Cat A', array_column( $config_back['pets'], 'name' ), true ), 'it is a Card again, with its Story' );
+$run = Purrfect_Match_Pawlytics_Sync::run();
+pm_pl_same( 1, count( $get = get_post_meta( $P['a'], '_pm_pl_history', true ) ), 'a second sync adds no history' );
+// An unknown outcome later listed again comes back and the decision closes.
+pm_pl_serve( pm_o_pets( array( $o['e'], $o['d'] ) ), array(), array( 'pets' => array() ) );
+Purrfect_Match_Pawlytics_Sync::run();
+pm_pl_same( array( 'publish', '', '' ), array( $GLOBALS['pm_wp']['posts'][ $P['d'] ]['post_status'], get_post_meta( $P['d'], '_pm_pl_decision', true ), get_post_meta( $P['d'], '_pm_pl_outcome', true ) ), 'a Pet that was left for a decision and is listed again comes back, decision closed' );
+
+// A staff draft that is also gone is not looked up or marked.
+$GLOBALS['pm_wp']['posts'][ $P['e'] ]['post_status'] = 'draft';
+pm_pl_serve( pm_o_pets( array( $o['a'], $o['d'] ) ), array(), array( 'pets' => array() ) );
+Purrfect_Match_Pawlytics_Sync::run();
+pm_pl_true( ! in_array( '/pets/' . rawurlencode( $o['e']['id'] ), pm_s4_urls(), true ) && '' === get_post_meta( $P['e'], '_pm_pl_outcome', true ), 'a Pet staff drafted that is also gone is neither looked up nor marked' );
+$GLOBALS['pm_wp']['posts'][ $P['e'] ]['post_status'] = 'publish';
+
+// Only a few look-ups a run.
+$many_records = array();
+for ( $i = 10; $i < 40; $i++ ) {
+	$many_records[] = pm_pl_record( 'aa0000' . $i . '-0000-4000-8000-0000000000' . $i, 'Bulk ' . $i );
+}
+pm_pl_serve( pm_o_pets( $many_records ), array(), array( 'pets' => array() ) );
+Purrfect_Match_Pawlytics_Sync::run();
+pm_pl_serve( pm_o_pets( array() ), array(), array( 'pets' => array() ) );
+Purrfect_Match_Pawlytics_Sync::run();
+pm_pl_same( 25, count( array_filter( pm_s4_urls(), function ( $u ) { return 0 === strpos( $u, '/pets/' ); } ) ), 'at most 25 missing Pets are looked up in one run (the rest wait for the next)' );
+
+// A Pet back from an unknown outcome is not "returned after adoption": no held story, no history.
+pm_pl_same( array( '', array() ), array( get_post_meta( $P['d'], '_pm_pl_success_held', true ), get_post_meta( $P['d'], '_pm_pl_history' ) ), 'only an adopted Pet that returns has its Success story held and a history entry' );
+
+// The change feed settles outcomes too.
+$fresh = pm_pl_record( 'f8000000-0000-4000-8000-000000000008', 'Feed Outcome', 'adoptable' );
+pm_s4_fresh( pm_o_pets( array( $fresh ) ) );
+$post_f = pm_pl_post_for( $fresh['id'] );
+foreach ( array(
+	'adopted'     => array( 'publish', 'adopted' ),
+	'deceased'    => array( 'draft', 'died' ),
+	'transferred' => array( 'draft', 'other' ),
+	'weird'       => array( 'draft', 'unknown' ),
+	''            => array( 'publish', '' ),
+	'In_Foster'   => array( 'publish', '' ),
+) as $status => $expect ) {
+	$GLOBALS['pm_wp']['posts'][ $post_f ]['post_status'] = 'publish';
+	delete_post_meta( $post_f, '_pm_pl_outcome' );
+	delete_post_meta( $post_f, '_pm_pl_decision' );
+	$rec = pm_pl_record( $fresh['id'], 'Feed Outcome', $status );
+	pm_pl_serve( pm_o_pets( array( $fresh ) ), array(), $mk_feed( array( array( array( 'resource' => 'pet', 'id' => $fresh['id'] ) ) ), array( $fresh['id'] => $rec ) ) );
+	$GLOBALS['pm_wp']['options'][ PM_S4_CURSOR ] = array( 'cursor' => 'f0', 'full' => time() );
+	Purrfect_Match_Pawlytics_Sync::run_scheduled();
+	pm_pl_same( $expect, array( $GLOBALS['pm_wp']['posts'][ $post_f ]['post_status'], get_post_meta( $post_f, '_pm_pl_outcome', true ) ), 'a change-feed record with status "' . $status . '" is settled as ' . ( $expect[1] ?: 'nothing' ) );
+	if ( 'In_Foster' === $status ) {
+		pm_pl_same( 'in-foster', get_post_meta( $post_f, '_pm_pl_status', true ), 'and a listed record from the feed is written, its status in the table\'s wording' );
+	}
+}
+
+// Via the feed: a memorial staff published stays, a trashed page is left alone, and every Pet that died is remembered.
+unset( $GLOBALS['pm_wp']['options'][ Purrfect_Match_Pet_Outcomes::DIED_OPTION ] );
+$memo = pm_pl_record( 'f7000000-0000-4000-8000-000000000007', 'Memorial Cat', 'adoptable' );
+$memo2 = pm_pl_record( 'f6000000-0000-4000-8000-000000000006', 'Second Cat', 'adoptable' );
+pm_s4_fresh( pm_o_pets( array( $memo, $memo2 ) ) );
+$post_m = pm_pl_post_for( $memo['id'] );
+$post_m2 = pm_pl_post_for( $memo2['id'] );
+$died_feed = function ( $rec ) use ( $mk_feed ) {
+	pm_pl_serve( pm_o_pets( array() ), array(), $mk_feed( array( array( array( 'resource' => 'pet', 'id' => $rec['id'] ) ) ), array( $rec['id'] => $rec ) ) );
+	$GLOBALS['pm_wp']['options'][ PM_S4_CURSOR ] = array( 'cursor' => 'f0', 'full' => time() );
+	Purrfect_Match_Pawlytics_Sync::run_scheduled();
+};
+$died_feed( pm_pl_record( $memo['id'], 'Memorial Cat', 'deceased' ) );
+$died_feed( pm_pl_record( $memo2['id'], 'Second Cat', 'deceased' ) );
+pm_pl_same( array( $memo['id'], $memo2['id'] ), Purrfect_Match_Pet_Outcomes::died_ids(), 'every Pet that died is remembered, not only the latest' );
+$GLOBALS['pm_wp']['posts'][ $post_m ]['post_status'] = 'publish';
+$died_feed( pm_pl_record( $memo['id'], 'Memorial Cat', 'deceased' ) );
+pm_pl_same( 'publish', $GLOBALS['pm_wp']['posts'][ $post_m ]['post_status'], 'a memorial staff published stays up when the feed names the Pet again' );
+$GLOBALS['pm_wp']['posts'][ $post_m2 ]['post_status'] = 'trash';
+delete_post_meta( $post_m2, '_pm_pl_outcome' );
+$died_feed( pm_pl_record( $memo2['id'], 'Second Cat', 'transferred' ) );
+pm_pl_same( array( 'trash', '' ), array( $GLOBALS['pm_wp']['posts'][ $post_m2 ]['post_status'], get_post_meta( $post_m2, '_pm_pl_outcome', true ) ), 'a page staff trashed is left exactly as it is' );
 
 /* ---- The wp-config constant overrides the option ---------------------------- */
 

@@ -57,6 +57,13 @@ class Purrfect_Match {
 	public $pet_pages;
 
 	/**
+	 * Pet outcomes: the staff "Needs a decision" list.
+	 *
+	 * @var Purrfect_Match_Pet_Outcomes
+	 */
+	public $pet_outcomes;
+
+	/**
 	 * Built-in Applications (module on only).
 	 *
 	 * @var Purrfect_Match_Applications
@@ -137,6 +144,8 @@ class Purrfect_Match {
 		$this->pawlytics_sync->hooks();
 		$this->pet_pages = new Purrfect_Match_Pet_Pages();
 		$this->pet_pages->hooks();
+		$this->pet_outcomes = new Purrfect_Match_Pet_Outcomes();
+		$this->pet_outcomes->hooks();
 
 		$this->applications = new Purrfect_Match_Applications();
 		$this->applications->hooks();

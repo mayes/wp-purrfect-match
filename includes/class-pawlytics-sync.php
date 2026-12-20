@@ -215,7 +215,7 @@ class Purrfect_Match_Pawlytics_Sync {
 			'housetrained'       => self::flag( $get( 'housetrained' ) ),
 			'video'              => is_string( $get( 'youtube_video_url' ) ) ? self::youtube_url( $get( 'youtube_video_url' ) ) : '',
 			'fee'                => $fee,
-			'status'             => isset( $record['status'] ) && is_string( $record['status'] ) ? Purrfect_Match_REST::clean_text( strtolower( $record['status'] ), 40 ) : '',
+			'status'             => isset( $record['status'] ) && is_string( $record['status'] ) ? substr( Purrfect_Match_Pet_Outcomes::key( Purrfect_Match_REST::clean_text( $record['status'], 40 ) ), 0, 40 ) : '',
 			'needs_foster'       => isset( $record['needs_foster'] ) && true === $record['needs_foster'],
 		);
 	}
@@ -456,8 +456,14 @@ class Purrfect_Match_Pawlytics_Sync {
 			return self::failed( $read['code'], $read['retry_after'] );
 		}
 
+		// What became of the Pets that dropped out, found before anything is written.
+		$gone = self::resolve_gone( $read['pets'] );
+		if ( 'ok' !== $gone['code'] ) {
+			return self::failed( $gone['code'], $gone['retry_after'] );
+		}
+
 		$result       = self::result( 'ok', '' );
-		$result       = array_merge( $result, self::apply( $read['pets'] ) );
+		$result       = array_merge( $result, self::apply( $read['pets'], $gone['gone'] ) );
 		$result['ok'] = true;
 		if ( '' !== $cursor ) {
 			update_option( self::CURSOR_OPTION, array( 'cursor' => $cursor, 'full' => time() ), false );
@@ -525,7 +531,8 @@ class Purrfect_Match_Pawlytics_Sync {
 				$known[ $alt ] = $pl;
 			}
 		}
-		$pets = array();
+		$pets    = array();
+		$classes = array();
 		foreach ( $ids as $id ) {
 			$fetch    = isset( $known[ $id ] ) ? $known[ $id ] : $id;
 			$response = Purrfect_Match_Pawlytics::request( '/pets/' . rawurlencode( $fetch ) );
@@ -538,12 +545,13 @@ class Purrfect_Match_Pawlytics_Sync {
 			$record = isset( $response['data']['data'] ) && is_array( $response['data']['data'] ) ? $response['data']['data'] : $response['data'];
 			$mapped = self::map_pet( $record );
 			if ( null !== $mapped ) {
-				$pets[ $mapped['id'] ] = $mapped;
+				$pets[ $mapped['id'] ]    = $mapped;
+				$classes[ $mapped['id'] ] = Purrfect_Match_Pet_Outcomes::classify( $record );
 			}
 		}
 
 		$result       = self::result( 'ok', '' );
-		$result       = array_merge( $result, self::apply_changes( $pets ) );
+		$result       = array_merge( $result, self::apply_changes( $pets, $classes ) );
 		$result['ok'] = true;
 		update_option( self::CURSOR_OPTION, array( 'cursor' => $cursor, 'full' => isset( $state['full'] ) ? (int) $state['full'] : 0 ), false );
 		delete_option( self::RETRY_OPTION );
@@ -653,24 +661,63 @@ class Purrfect_Match_Pawlytics_Sync {
 			}
 			return;
 		}
+		// A Pet listed again forgets its outcome; one that was adopted has returned to the rescue.
+		Purrfect_Match_Pet_Outcomes::listed_again( $existing[ $id ] );
 		$counts[ self::update( $existing[ $id ], $pet ) ? 'updated' : 'unchanged' ]++;
 	}
 
 	/**
-	 * Take a published Pet post down because Pawlytics no longer lists it as
-	 * adoptable (never deleted). A staff draft or trashed page is left alone.
+	 * Settle a Pet Pawlytics no longer lists as adoptable: apply its outcome.
+	 * An adopted Pet keeps its page (its facts are refreshed); everything else
+	 * comes down. Nothing is done when the status isn't clear.
 	 *
-	 * @param int $post_id Post.
-	 * @return bool Whether it was unpublished.
+	 * @param int        $post_id Pet post.
+	 * @param array      $class   From Purrfect_Match_Pet_Outcomes::classify() (or outcome 'removed').
+	 * @param array|null $pet     Mapped Pet, to refresh an adopted Pet's facts.
+	 * @return bool Whether a published page was taken down.
 	 */
-	protected static function unpublish( $post_id ) {
-		$post = get_post( $post_id );
-		if ( ! $post || 'publish' !== $post->post_status ) {
+	protected static function settle( $post_id, array $class, $pet ) {
+		if ( in_array( $class['outcome'], array( 'listed', 'unclear' ), true ) ) {
 			return false;
 		}
-		wp_update_post( wp_slash( array( 'ID' => $post_id, 'post_status' => 'draft' ) ) );
-		update_post_meta( $post_id, '_pm_pl_unpublished', 'removed' );
-		return true;
+		if ( 'adopted' === $class['outcome'] && is_array( $pet ) && '' !== $pet['name'] ) {
+			self::update( $post_id, $pet );
+		}
+		return Purrfect_Match_Pet_Outcomes::apply( $post_id, $class['outcome'], $class['detail'] );
+	}
+
+	/**
+	 * Find out what became of the published Pets that were not in a complete
+	 * read, before anything is written: one fetch each (a few per run).
+	 *
+	 * @param array $pets Mapped Pets keyed by Pawlytics id (the complete read).
+	 * @return array { code: 'ok'|failure code, retry_after: int, gone: id => array( class, pet ) }
+	 */
+	protected static function resolve_gone( array $pets ) {
+		$gone = array();
+		foreach ( self::existing() as $id => $post_id ) {
+			if ( isset( $pets[ $id ] ) || count( $gone ) >= self::MAX_FETCH ) {
+				continue;
+			}
+			$post = get_post( $post_id );
+			if ( ! $post || 'publish' !== $post->post_status || '' !== get_post_meta( $post_id, Purrfect_Match_Pet_Outcomes::META_OUTCOME, true ) ) {
+				continue; // Not live, or already settled (a memorial staff published stays).
+			}
+			$response = Purrfect_Match_Pawlytics::request( '/pets/' . rawurlencode( $id ) );
+			if ( 'not_found' === $response['code'] ) {
+				$gone[ $id ] = array( array( 'outcome' => 'removed', 'detail' => '' ), null );
+				continue;
+			}
+			if ( in_array( $response['code'], array( 'rate_limited', 'rejected', 'forbidden' ), true ) ) {
+				return array( 'code' => $response['code'], 'retry_after' => $response['retry_after'], 'gone' => array() );
+			}
+			if ( 'ok' !== $response['code'] ) {
+				continue; // One Pet we can't look up now stays as it is; it is tried again next run.
+			}
+			$record      = isset( $response['data']['data'] ) && is_array( $response['data']['data'] ) ? $response['data']['data'] : $response['data'];
+			$gone[ $id ] = array( Purrfect_Match_Pet_Outcomes::classify( $record ), self::map_pet( $record ) );
+		}
+		return array( 'code' => 'ok', 'retry_after' => 0, 'gone' => $gone );
 	}
 
 	/**
@@ -678,16 +725,17 @@ class Purrfect_Match_Pawlytics_Sync {
 	 * that was not returned.
 	 *
 	 * @param array $pets Mapped Pets keyed by Pawlytics id.
+	 * @param array $gone What became of the Pets not returned: id => array( class, pet ).
 	 * @return array Counts.
 	 */
-	protected static function apply( array $pets ) {
+	protected static function apply( array $pets, array $gone = array() ) {
 		$counts   = array( 'created' => 0, 'updated' => 0, 'unchanged' => 0, 'unpublished' => 0 );
 		$existing = self::existing();
 		foreach ( $pets as $pet ) {
 			self::write_pet( $pet, $existing, $counts );
 		}
 		foreach ( $existing as $id => $post_id ) {
-			if ( ! isset( $pets[ $id ] ) && self::unpublish( $post_id ) ) {
+			if ( ! isset( $pets[ $id ] ) && isset( $gone[ $id ] ) && self::settle( $post_id, $gone[ $id ][0], $gone[ $id ][1] ) ) {
 				$counts['unpublished']++;
 			}
 		}
@@ -698,16 +746,17 @@ class Purrfect_Match_Pawlytics_Sync {
 	 * Write the Pets the change feed named. A Pet Pawlytics now reports as
 	 * anything but adoptable or in foster comes down; one it lists is written.
 	 *
-	 * @param array $pets Mapped Pets keyed by Pawlytics id.
+	 * @param array $pets    Mapped Pets keyed by Pawlytics id.
+	 * @param array $classes Their outcomes, from Purrfect_Match_Pet_Outcomes::classify().
 	 * @return array Counts.
 	 */
-	protected static function apply_changes( array $pets ) {
+	protected static function apply_changes( array $pets, array $classes ) {
 		$counts   = array( 'created' => 0, 'updated' => 0, 'unchanged' => 0, 'unpublished' => 0 );
 		$existing = self::existing();
 		foreach ( $pets as $id => $pet ) {
-			if ( in_array( $pet['status'], self::STATUSES, true ) ) {
+			if ( 'listed' === $classes[ $id ]['outcome'] ) {
 				self::write_pet( $pet, $existing, $counts );
-			} elseif ( '' !== $pet['status'] && isset( $existing[ $id ] ) && self::unpublish( $existing[ $id ] ) ) {
+			} elseif ( isset( $existing[ $id ] ) && self::settle( $existing[ $id ], $classes[ $id ], $pet ) ) {
 				$counts['unpublished']++;
 			}
 		}

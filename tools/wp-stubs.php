@@ -31,11 +31,13 @@
  *   $GLOBALS['pm_wp']['mail']            emails sent: list of array( to, subject, message, headers )
  *   $GLOBALS['pm_wp']['cron']            scheduled events: hook => list of array( time, recurrence ) (duplicates kept, as in WordPress);
  *                                        a single event has recurrence 'single'
+ *   $GLOBALS['pm_wp']['is_admin']        true: is_admin() answers true
+ *   $GLOBALS['pm_wp']['screen']          admin screen id for get_current_screen() ('' for none)
  *   $GLOBALS['pm_wp']['query']           the request: array( 'singular' => post type|'', 'id' => int, 'loop' => bool ) for is_singular/get_the_ID
  *   $GLOBALS['pm_wp']['policy']          privacy-policy text added: plugin name => text
  *   get_posts() understands post_type, post_status ('any' leaves out trash and
  *   auto-draft, as WordPress does; or a list), fields ids, posts_per_page, paged,
- *   and a meta_query of array( key, value, compare '=' or 'IN' ) clauses (AND).
+ *   and a meta_query of array( key, value, compare '=', 'IN' or 'EXISTS' ) clauses (AND).
  *   $GLOBALS['pm_wp']['delete_fails']    true: wp_delete_post refuses (returns false)
  *   $GLOBALS['pm_wp']['mail_fails']      list of recipients wp_mail fails for ('*': every one; 'throw': it throws)
  * Nonces: wp_nonce_field( $action ) prints "nonce:<action>", the only value
@@ -351,6 +353,12 @@ if ( ! function_exists( 'get_posts' ) ) {
 				}
 				$values  = get_post_meta( $id, $clause['key'] );
 				$compare = isset( $clause['compare'] ) ? $clause['compare'] : '=';
+				if ( 'EXISTS' === $compare ) {
+					if ( ! $values ) {
+						$match = false;
+					}
+					continue;
+				}
 				$wanted  = 'IN' === $compare ? (array) $clause['value'] : array( $clause['value'] );
 				if ( ! array_intersect( array_map( 'strval', $values ), array_map( 'strval', $wanted ) ) ) {
 					$match = false;
@@ -503,6 +511,17 @@ if ( ! function_exists( 'wp_unslash' ) ) {
 if ( ! function_exists( 'sanitize_title' ) ) {
 	function sanitize_title( $title ) {
 		return trim( (string) preg_replace( '/[^a-z0-9]+/', '-', strtolower( strip_tags( (string) $title ) ) ), '-' );
+	}
+}
+if ( ! function_exists( 'get_current_screen' ) ) {
+	function get_current_screen() {
+		return ! empty( $GLOBALS['pm_wp']['screen'] ) ? (object) array( 'id' => $GLOBALS['pm_wp']['screen'] ) : null;
+	}
+}
+if ( ! function_exists( '_n' ) ) {
+	function _n( $single, $plural, $number, $domain = 'default' ) {
+		unset( $domain );
+		return 1 === (int) $number ? $single : $plural;
 	}
 }
 if ( ! function_exists( 'get_permalink' ) ) {
@@ -785,7 +804,7 @@ if ( ! function_exists( 'wp_script_is' ) ) {
 }
 if ( ! function_exists( 'is_admin' ) ) {
 	function is_admin() {
-		return false;
+		return ! empty( $GLOBALS['pm_wp']['is_admin'] );
 	}
 }
 
