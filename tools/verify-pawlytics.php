@@ -1469,6 +1469,90 @@ delete_post_meta( $post_m2, '_pm_pl_outcome' );
 $died_feed( pm_pl_record( $memo2['id'], 'Second Cat', 'transferred' ) );
 pm_pl_same( array( 'trash', '' ), array( $GLOBALS['pm_wp']['posts'][ $post_m2 ]['post_status'], get_post_meta( $post_m2, '_pm_pl_outcome', true ) ), 'a page staff trashed is left exactly as it is' );
 
+/* ---- Ticket 06: structured data on Pet pages ----------------------------------------- */
+
+$tricky = pm_pl_record( 'f5000000-0000-4000-8000-000000000005', "Tricky </script><b>Cat</b> & 'Co' \"Q\"", 'adoptable', array( 'pet' => array( 'description' => "Loves naps </script><script>alert(1)</script> & sun.\nSecond line." ) ) );
+$plain  = pm_pl_record( 'f4000000-0000-4000-8000-000000000004', 'Plain Dog', 'adoptable', array( 'pet' => array( 'species' => 'dog', 'images' => array() ) ) );
+pm_s4_fresh( pm_o_pets( array( $tricky, $plain ) ) );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY, 'org_name' => 'Example Rescue', 'org_website' => 'https://rescue.example.test/', 'seo' => 1 ) );
+$post_t = pm_pl_post_for( $tricky['id'] );
+$post_p = pm_pl_post_for( $plain['id'] );
+$pages  = new Purrfect_Match_Pet_Pages();
+$head   = function ( $id, $singular = 'pm_pet' ) use ( $pages ) {
+	$GLOBALS['pm_wp']['query'] = array( 'singular' => $singular, 'id' => $id, 'loop' => false );
+	ob_start();
+	$pages->print_structured_data();
+	$GLOBALS['pm_wp']['query'] = array();
+	return ob_get_clean();
+};
+pm_pl_true( isset( $GLOBALS['pm_wp']['hooks']['wp_head'] ), 'structured data is printed from wp_head' );
+
+$out = $head( $post_t );
+pm_pl_true( 1 === preg_match( '#^<script type="application/ld\+json">(.*)</script>\n$#s', $out, $m ), 'a published Pet page gets one JSON-LD block' );
+$body = $m[1];
+pm_pl_true( false === strpbrk( $body, '<>&\'' ) && false === stripos( $body, '</script' ), 'markup characters inside it are escaped, so nothing in a name or Story can end the script element' );
+$ld = json_decode( $body, true );
+pm_pl_true( is_array( $ld ) && JSON_ERROR_NONE === json_last_error(), 'it is valid JSON' );
+pm_pl_same( 'https://schema.org', $ld['@context'], 'with the schema.org context' );
+list( $page, $crumbs ) = $ld['@graph'];
+pm_pl_same( array( 'WebPage', get_permalink( $post_t ), get_permalink( $post_t ) ), array( $page['@type'], $page['@id'], $page['url'] ), 'the page is a WebPage at its own address' );
+$about = $page['about'];
+pm_pl_same( 'Thing', $about['@type'], 'about a Thing (schema.org has no Pet type)' );
+pm_pl_same( "Tricky </script><b>Cat</b> & 'Co' \"Q\"", $about['name'], 'named as the Pet is, as plain text (the escaping is undone by any JSON reader)' );
+pm_pl_same( $page['name'], $about['name'], 'the page has the same name' );
+pm_pl_same( array( $tricky['id'], 'https://www.wikidata.org/wiki/Q146' ), array( $about['identifier'], $about['additionalType'] ), 'with its identifier and its species as a URL (Wikidata\'s "house cat")' );
+pm_pl_same( array( $page['url'] . '#breadcrumb', $page['url'] . '#breadcrumb' ), array( $page['breadcrumb']['@id'], $crumbs['@id'] ), 'the page points to its breadcrumb trail' );
+pm_pl_same( array( 'https://img.example.test/1-1080.jpg', 'https://img.example.test/2-1080.jpg' ), $about['image'], 'and its photos in order, largest size' );
+pm_pl_same( 'Loves naps </script><script>alert(1)</script> & sun. Second line.', $about['description'], 'its description is the Story as plain text, on one line' );
+pm_pl_same( array( 'AnimalShelter', 'Example Rescue', 'https://rescue.example.test/' ), array( $page['publisher']['@type'], $page['publisher']['name'], $page['publisher']['url'] ), 'the organization is the publisher' );
+pm_pl_same( 'BreadcrumbList', $crumbs['@type'], 'and a breadcrumb trail' );
+pm_pl_same( array( array( 1, 'https://site.example.test/' ), array( 2, $page['url'] ) ), array_map( function ( $c ) { return array( $c['position'], $c['item'] ); }, $crumbs['itemListElement'] ), 'from the home page to the Pet page' );
+pm_pl_true( false === strpos( $out, 'SENTINEL' ) && false === strpos( $out, 'foster' ), 'no sensitive field reaches the markup' );
+
+// A long Story is cut; a summary staff wrote wins.
+$GLOBALS['pm_wp']['posts'][ $post_t ]['post_content'] = str_repeat( 'word ', 200 );
+pm_pl_true( strlen( Purrfect_Match_Pet_Pages::structured_data( $post_t )['@graph'][0]['description'] ) <= 300, 'a long Story is cut to a short description' );
+$GLOBALS['pm_wp']['posts'][ $post_t ]['post_excerpt'] = 'Staff <i>summary</i>.';
+pm_pl_same( 'Staff summary.', Purrfect_Match_Pet_Pages::structured_data( $post_t )['@graph'][0]['description'], 'a summary staff wrote is used, as plain text' );
+
+// Photos: web links only, at most ten; none means no image property.
+$GLOBALS['pm_wp']['meta'][ $post_t ]['_pm_pl_images'] = array( array_merge( array( array( 'url_1080' => 'ftp://img.example.test/x.jpg', 'url_640' => 'https://img.example.test/x-640.jpg' ) ), array_fill( 0, 12, array( 'url_256' => 'https://img.example.test/s.jpg' ) ) ) );
+$imgs = Purrfect_Match_Pet_Pages::structured_data( $post_t )['@graph'][0]['about']['image'];
+pm_pl_same( array( 10, 'https://img.example.test/x-640.jpg' ), array( count( $imgs ), $imgs[0] ), 'only web photo links, at most ten' );
+pm_pl_true( ! isset( Purrfect_Match_Pet_Pages::structured_data( $post_p )['@graph'][0]['about']['image'] ), 'a Pet with no photos has no image' );
+pm_pl_same( 'https://www.wikidata.org/wiki/Q144', Purrfect_Match_Pet_Pages::structured_data( $post_p )['@graph'][0]['about']['additionalType'], 'a dog is Wikidata\'s "dog"' );
+update_post_meta( $post_p, '_pm_pl_species', 'rabbit' );
+pm_pl_true( ! isset( Purrfect_Match_Pet_Pages::structured_data( $post_p )['@graph'][0]['about']['additionalType'] ), 'a species without a known URL is left out rather than written as a bare word' );
+update_post_meta( $post_p, '_pm_pl_species', 'dog' );
+delete_post_meta( $post_p, '_pm_pl_id' );
+pm_pl_true( ! array_key_exists( 'identifier', Purrfect_Match_Pet_Pages::structured_data( $post_p )['@graph'][0]['about'] ), 'no empty identifier' );
+update_post_meta( $post_p, '_pm_pl_id', $plain['id'] );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY, 'org_name' => 'Cats & Dogs "Co"', 'seo' => 1 ) );
+pm_pl_same( 'Cats & Dogs "Co"', Purrfect_Match_Pet_Pages::structured_data( $post_p )['@graph'][0]['publisher']['name'], 'the publisher\'s name is kept as plain text, as typed' );
+
+// Without an organization name there is no publisher.
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY, 'seo' => 1 ) );
+pm_pl_true( ! isset( Purrfect_Match_Pet_Pages::structured_data( $post_p )['@graph'][0]['publisher'] ), 'without an organization name there is no publisher' );
+
+// Only on published Pet pages, and only with the SEO setting on.
+foreach ( array( 'draft', 'pending', 'private', 'trash' ) as $hidden ) {
+	$GLOBALS['pm_wp']['posts'][ $post_p ]['post_status'] = $hidden;
+	pm_pl_same( array( null, '' ), array( Purrfect_Match_Pet_Pages::structured_data( $post_p ), $head( $post_p ) ), 'a ' . $hidden . ' Pet page has no structured data' );
+}
+$GLOBALS['pm_wp']['posts'][ $post_p ]['post_status'] = 'publish';
+$GLOBALS['pm_wp']['posts'][ $post_p ]['post_password'] = 'secret';
+pm_pl_same( array( null, '' ), array( Purrfect_Match_Pet_Pages::structured_data( $post_p ), $head( $post_p ) ), 'a password-protected Pet page has no structured data' );
+unset( $GLOBALS['pm_wp']['posts'][ $post_p ]['post_password'] );
+update_post_meta( $post_p, '_pm_pl_outcome', 'adopted' );
+pm_pl_true( '' !== $head( $post_p ), 'an adopted Pet\'s page (a Success story, still published) keeps its markup' );
+pm_pl_same( '', $head( $post_p, 'post' ), 'nothing on other kinds of page' );
+pm_pl_same( '', $head( $post_p, '' ), 'nor on archives and the home page' );
+$other = wp_insert_post( array( 'post_type' => 'post', 'post_status' => 'publish', 'post_title' => 'Blog' ) );
+pm_pl_same( null, Purrfect_Match_Pet_Pages::structured_data( $other ), 'a post that isn\'t a Pet has none' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY, 'seo' => 0 ) );
+pm_pl_same( '', $head( $post_p ), 'with the SEO setting off there is none' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) );
+
 /* ---- The wp-config constant overrides the option ---------------------------- */
 
 define( 'PURRFECT_MATCH_PAWLYTICS_KEY', 'const_key_ZZZZ9999' );

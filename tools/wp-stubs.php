@@ -386,6 +386,8 @@ if ( ! function_exists( 'get_post' ) ) {
 			'post_content'  => isset( $post['post_content'] ) ? $post['post_content'] : '',
 			'post_status'   => isset( $post['post_status'] ) ? $post['post_status'] : 'publish',
 			'post_name'     => isset( $post['post_name'] ) ? $post['post_name'] : '',
+			'post_excerpt'  => isset( $post['post_excerpt'] ) ? $post['post_excerpt'] : '',
+			'post_password' => isset( $post['post_password'] ) ? $post['post_password'] : '',
 			'post_date_gmt' => isset( $post['post_date_gmt'] ) ? $post['post_date_gmt'] : gmdate( 'Y-m-d H:i:s' ),
 		);
 	}

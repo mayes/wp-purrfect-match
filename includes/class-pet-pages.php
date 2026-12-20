@@ -25,6 +25,7 @@ class Purrfect_Match_Pet_Pages {
 	 */
 	public function hooks() {
 		add_filter( 'the_content', array( $this, 'add_details' ) );
+		add_action( 'wp_head', array( $this, 'print_structured_data' ) );
 	}
 
 	/**
@@ -198,6 +199,119 @@ class Purrfect_Match_Pet_Pages {
 			$html .= '<p><a class="pm-cta pm-cta-adopt" href="' . esc_url( $apply ) . '" target="_blank" rel="noopener noreferrer">' . esc_html__( 'Apply to adopt', 'purrfect-match' ) . '<span class="pm-sr-only"> ' . esc_html__( '(opens in a new tab)', 'purrfect-match' ) . '</span></a></p>';
 		}
 		return $html . '</div>';
+	}
+
+	/**
+	 * Structured data for a published Pet page (spec "Structured data"):
+	 * schema.org has no Pet type, so the page is a WebPage about a Thing.
+	 * Public, allow-listed fields only, as plain text.
+	 *
+	 * @param int $post_id Pet post.
+	 * @return array|null Null when the page isn't public.
+	 */
+	public static function structured_data( $post_id ) {
+		$post = get_post( $post_id );
+		if ( ! $post || Purrfect_Match_Pawlytics_Sync::POST_TYPE !== $post->post_type || 'publish' !== $post->post_status || '' !== (string) $post->post_password ) {
+			return null; // Not public: unpublished, or behind a password.
+		}
+		$url   = (string) get_permalink( $post_id );
+		$name  = Purrfect_Match_REST::clean_text( (string) $post->post_title, 200 ); // Plain text, as on the Card.
+		$story = self::plain_story( '' !== trim( (string) $post->post_excerpt ) ? $post->post_excerpt : $post->post_content );
+		$story = Purrfect_Match_REST::clean_text( $story, 300 );
+
+		$thing = array(
+			'@type' => 'Thing',
+			'name'  => $name,
+		);
+		$identifier = (string) get_post_meta( $post_id, '_pm_pl_id', true );
+		if ( '' !== $identifier ) {
+			$thing['identifier'] = $identifier;
+		}
+		if ( '' !== $story ) {
+			$thing['description'] = $story;
+		}
+		// additionalType must be a URL; schema.org has none for a species, so use Wikidata's.
+		$species = array(
+			'cat' => 'https://www.wikidata.org/wiki/Q146',
+			'dog' => 'https://www.wikidata.org/wiki/Q144',
+		);
+		$kind    = (string) get_post_meta( $post_id, '_pm_pl_species', true );
+		if ( isset( $species[ $kind ] ) ) {
+			$thing['additionalType'] = $species[ $kind ];
+		}
+		$images = array();
+		$photos = get_post_meta( $post_id, '_pm_pl_images', true );
+		foreach ( is_array( $photos ) ? $photos : array() as $photo ) {
+			foreach ( array( 'url_1080', 'url_640', 'url_256' ) as $size ) {
+				if ( is_array( $photo ) && ! empty( $photo[ $size ] ) && 1 === preg_match( '#^https?://#i', (string) $photo[ $size ] ) ) {
+					$images[] = esc_url_raw( (string) $photo[ $size ] );
+					break;
+				}
+			}
+		}
+		if ( $images ) {
+			$thing['image'] = array_slice( $images, 0, 10 );
+		}
+
+		$page = array(
+			'@type'      => 'WebPage',
+			'@id'        => $url,
+			'url'        => $url,
+			'name'       => $name,
+			'about'      => $thing,
+			'breadcrumb' => array( '@id' => $url . '#breadcrumb' ),
+		);
+		if ( '' !== $story ) {
+			$page['description'] = $story;
+		}
+		$options = Purrfect_Match_Settings::get_options();
+		if ( '' !== (string) $options['org_name'] ) {
+			$publisher = array(
+				'@type' => 'AnimalShelter',
+				'name'  => Purrfect_Match_REST::clean_text( (string) $options['org_name'], 200 ),
+			);
+			if ( '' !== (string) $options['org_website'] ) {
+				$publisher['url'] = esc_url_raw( (string) $options['org_website'] );
+			}
+			$page['publisher'] = $publisher;
+		}
+
+		$crumbs = array(
+			'@type'           => 'BreadcrumbList',
+			'@id'             => $url . '#breadcrumb',
+			'itemListElement' => array(
+				array( '@type' => 'ListItem', 'position' => 1, 'name' => __( 'Home', 'purrfect-match' ), 'item' => home_url( '/' ) ),
+				array( '@type' => 'ListItem', 'position' => 2, 'name' => $name, 'item' => $url ),
+			),
+		);
+
+		return array(
+			'@context' => 'https://schema.org',
+			'@graph'   => array( $page, $crumbs ),
+		);
+	}
+
+	/**
+	 * Print the structured data in the head of a published Pet page, when
+	 * the SEO setting is on.
+	 *
+	 * @return void
+	 */
+	public function print_structured_data() {
+		$options = Purrfect_Match_Settings::get_options();
+		if ( empty( $options['seo'] ) || ! is_singular( Purrfect_Match_Pawlytics_Sync::POST_TYPE ) ) {
+			return;
+		}
+		$data = self::structured_data( (int) get_the_ID() );
+		if ( null === $data ) {
+			return;
+		}
+		// Hex-escape < > & ' " so nothing in the data can end or alter the script element.
+		$json = wp_json_encode( $data, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES );
+		if ( ! is_string( $json ) || '' === $json ) {
+			return;
+		}
+		echo '<script type="application/ld+json">' . $json . "</script>\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- JSON with every markup character hex-escaped.
 	}
 
 	/**
