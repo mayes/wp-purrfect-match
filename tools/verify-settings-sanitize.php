@@ -26,6 +26,10 @@ function absint( $value ) {
 function sanitize_text_field( $value ) {
 	return trim( preg_replace( '/[\r\n\t ]+/', ' ', strip_tags( (string) $value ) ) );
 }
+function add_settings_error() {} // Notices aren't asserted here.
+function get_option( $name, $default = false ) { // Nothing saved yet: sanitize keeps no earlier values.
+	return $default;
+}
 function esc_url_raw( $url ) {
 	$url = trim( (string) $url );
 	return preg_match( '#^https?://#i', $url ) ? $url : '';

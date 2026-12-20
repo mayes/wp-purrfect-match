@@ -1,0 +1,245 @@
+<?php
+/**
+ * The Pawlytics connection: the API key and "Test connection" (ADR 0008,
+ * ADR 0010).
+ *
+ * Pawlytics needs a secret per-organization key and refuses browsers, so it
+ * is only ever called from the server. The key is entered in a password box
+ * that never prints it back, can be set instead as a wp-config constant, and
+ * is never sent to the browser, the REST API, a cache, an export, an error
+ * message or a log. It is sent only to api.pawlytics.com, never following a
+ * redirect.
+ *
+ * @package PurrfectMatch
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Pawlytics key handling and connection test.
+ */
+class Purrfect_Match_Pawlytics {
+
+	/** The API's address. The key is only ever sent here. */
+	const BASE = 'https://api.pawlytics.com/rest';
+
+	/** wp-config constant that overrides the saved key. */
+	const KEY_CONSTANT = 'PURRFECT_MATCH_PAWLYTICS_KEY';
+
+	/** admin-post.php action (and nonce action) for Test connection. */
+	const TEST_ACTION = 'pm_pawlytics_test';
+
+	/** Prefix of the per-user transient that carries a test result to the next settings page view. */
+	const RESULT_TRANSIENT = 'pm_pawlytics_test_';
+
+	/**
+	 * Register hooks.
+	 *
+	 * @return void
+	 */
+	public function hooks() {
+		add_action( 'admin_post_' . self::TEST_ACTION, array( $this, 'handle' ) );
+	}
+
+	/**
+	 * The key in effect: the wp-config constant, else the saved one.
+	 *
+	 * @return string '' when none.
+	 */
+	public static function key() {
+		if ( '' !== self::constant_key() ) {
+			return self::constant_key();
+		}
+		$options = Purrfect_Match_Settings::get_options();
+		return isset( $options['pawlytics_key'] ) && is_string( $options['pawlytics_key'] ) ? $options['pawlytics_key'] : '';
+	}
+
+	/**
+	 * Where the key in effect comes from.
+	 *
+	 * @return string 'constant', 'option' or ''.
+	 */
+	public static function key_source() {
+		if ( '' !== self::constant_key() ) {
+			return 'constant';
+		}
+		return '' !== self::key() ? 'option' : '';
+	}
+
+	/**
+	 * The key set in wp-config.php, or ''.
+	 *
+	 * @return string
+	 */
+	protected static function constant_key() {
+		return defined( self::KEY_CONSTANT ) && is_string( constant( self::KEY_CONSTANT ) ) ? constant( self::KEY_CONSTANT ) : '';
+	}
+
+	/**
+	 * The last four characters of a key (of a long enough one), to recognise
+	 * it by; nothing for a short key.
+	 *
+	 * @param string $key Key.
+	 * @return string
+	 */
+	protected static function last_four( $key ) {
+		return strlen( $key ) >= 8 ? substr( $key, -4 ) : '';
+	}
+
+	/**
+	 * Ask Pawlytics for the organization behind the key. One request, to
+	 * /organization only. Messages are fixed sentences: never the key, the
+	 * response body or the transport error (which can contain the key).
+	 *
+	 * @return array { ok: bool, code: string, message: string, name?: string, retry_after?: int }
+	 */
+	public static function test_connection() {
+		$key = self::key();
+		if ( '' === $key ) {
+			return self::failure( 'no_key', __( 'Add your Pawlytics API key first, save, then test.', 'purrfect-match' ) );
+		}
+		$response = wp_remote_get(
+			self::BASE . '/organization',
+			array(
+				'timeout'     => 10,
+				'redirection' => 0,
+				'headers'     => array(
+					'Authorization' => 'Bearer ' . $key,
+					'Accept'        => 'application/json',
+				),
+			)
+		);
+		if ( is_wp_error( $response ) ) {
+			return self::failure( 'unreachable', __( 'Couldn\'t reach Pawlytics. Check the site can make outgoing requests, then try again.', 'purrfect-match' ) );
+		}
+		$status = (int) wp_remote_retrieve_response_code( $response );
+		if ( 401 === $status ) {
+			return self::failure( 'rejected', __( 'Pawlytics didn\'t accept this key. Check it was copied in full.', 'purrfect-match' ) );
+		}
+		if ( 403 === $status ) {
+			return self::failure( 'forbidden', __( 'Pawlytics says API access isn\'t available for this key. Ask Pawlytics to turn it on for your organization.', 'purrfect-match' ) );
+		}
+		if ( 429 === $status ) {
+			$result                = self::failure( 'rate_limited', __( 'Pawlytics is busy right now. Try again in a minute.', 'purrfect-match' ) );
+			$result['retry_after'] = (int) wp_remote_retrieve_header( $response, 'retry-after' );
+			return $result;
+		}
+		if ( 200 !== $status ) {
+			return self::failure( 'unreachable', __( 'Pawlytics didn\'t answer as expected. Try again later.', 'purrfect-match' ) );
+		}
+		$data = json_decode( wp_remote_retrieve_body( $response ), true );
+		$name = '';
+		if ( is_array( $data ) && isset( $data['name'] ) && is_string( $data['name'] ) ) {
+			$name = $data['name'];
+		} elseif ( is_array( $data ) && isset( $data['organization']['name'] ) && is_string( $data['organization']['name'] ) ) {
+			$name = $data['organization']['name'];
+		}
+		$name = Purrfect_Match_REST::clean_text( $name, 200 );
+		if ( '' === $name ) {
+			return self::failure( 'unexpected', __( 'Pawlytics answered, but not with an organization. Try again later.', 'purrfect-match' ) );
+		}
+		return array(
+			'ok'      => true,
+			'code'    => 'ok',
+			/* translators: %s: organization name from Pawlytics. */
+			'message' => sprintf( __( 'Connected to %s.', 'purrfect-match' ), $name ),
+			'name'    => $name,
+		);
+	}
+
+	/**
+	 * A failed test result.
+	 *
+	 * @param string $code    Result code.
+	 * @param string $message Fixed sentence.
+	 * @return array
+	 */
+	protected static function failure( $code, $message ) {
+		return array(
+			'ok'      => false,
+			'code'    => $code,
+			'message' => $message,
+		);
+	}
+
+	/**
+	 * Check a Test connection request (capability, then nonce) and run it.
+	 *
+	 * @param array $get Request fields (the query string).
+	 * @return array|WP_Error
+	 */
+	public static function test_request( array $get ) {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return new WP_Error( 'pm_forbidden', __( 'You can\'t test the Pawlytics connection.', 'purrfect-match' ), array( 'status' => 403 ) );
+		}
+		$nonce = isset( $get['_wpnonce'] ) && is_scalar( $get['_wpnonce'] ) ? sanitize_text_field( wp_unslash( (string) $get['_wpnonce'] ) ) : '';
+		if ( '' === $nonce || ! wp_verify_nonce( $nonce, self::TEST_ACTION ) ) {
+			return new WP_Error( 'pm_bad_nonce', __( 'This link has expired. Go back and try again.', 'purrfect-match' ), array( 'status' => 403 ) );
+		}
+		return self::test_connection();
+	}
+
+	/**
+	 * The admin-post.php handler: run the test, keep the result for this
+	 * user's next settings page view, and go back there.
+	 *
+	 * @return void
+	 */
+	public function handle() {
+		$result = self::test_request( $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- checked in test_request().
+		if ( is_wp_error( $result ) ) {
+			wp_die( esc_html( $result->get_error_message() ), '', array( 'response' => (int) $result->data['status'] ) );
+		}
+		set_transient( self::RESULT_TRANSIENT . get_current_user_id(), $result, 5 * MINUTE_IN_SECONDS );
+		wp_safe_redirect( add_query_arg( array( 'page' => Purrfect_Match_Settings::PAGE ), admin_url( 'options-general.php' ) ) . '#pm_section_listing' );
+		exit;
+	}
+
+	/**
+	 * Print the key field: a password box that never shows the key, what's
+	 * saved (last four characters), Remove, and Test connection with the
+	 * last result. With the wp-config constant set it's a note instead.
+	 *
+	 * @param string $id          Input id.
+	 * @param string $name        Input name.
+	 * @param string $describedby Prepared aria-describedby attribute ('' for none).
+	 * @return void
+	 */
+	public static function render_key_field( $id, $name, $describedby ) {
+		$source = self::key_source();
+		$tail   = self::last_four( self::key() );
+		$saved  = '••••' . $tail;
+
+		if ( 'constant' === $source ) {
+			/* translators: 1: the wp-config constant's name, 2: the last characters of the key, e.g. ••••1234. */
+			$note = sprintf( __( 'The key is set in wp-config.php (%1$s) and ends %2$s. Remove it there to enter a key here.', 'purrfect-match' ), self::KEY_CONSTANT, $saved );
+			echo '<p>' . esc_html( $note ) . '</p>';
+		} else {
+			printf(
+				'<input type="password" id="%1$s" name="%2$s" value="" class="regular-text" autocomplete="new-password" spellcheck="false" placeholder="%3$s"%4$s />',
+				esc_attr( $id ),
+				esc_attr( $name ),
+				/* translators: %s: the last characters of the saved key, e.g. ••••1234. */
+				esc_attr( 'option' === $source ? sprintf( __( 'Saved: %s. Type to replace.', 'purrfect-match' ), $saved ) : __( 'Paste your Pawlytics API key', 'purrfect-match' ) ),
+				$describedby // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Attribute is assembled from an escaped internal ID.
+			);
+			if ( 'option' === $source ) {
+				echo '<p><label><input type="checkbox" name="' . esc_attr( (string) preg_replace( '/\]$/', '_clear]', $name ) ) . '" value="1"> ' . esc_html__( 'Remove the saved key', 'purrfect-match' ) . '</label></p>';
+			}
+		}
+
+		if ( '' !== $source ) {
+			$url = wp_nonce_url( add_query_arg( array( 'action' => self::TEST_ACTION ), admin_url( 'admin-post.php' ) ), self::TEST_ACTION );
+			echo '<p><a class="button" href="' . esc_url( $url ) . '">' . esc_html__( 'Test connection', 'purrfect-match' ) . '</a> ';
+			echo '<span class="description">' . esc_html__( 'Tests the saved key; save your changes first.', 'purrfect-match' ) . '</span></p>';
+		}
+
+		$kept = get_transient( self::RESULT_TRANSIENT . get_current_user_id() );
+		if ( is_array( $kept ) && isset( $kept['message'] ) ) {
+			delete_transient( self::RESULT_TRANSIENT . get_current_user_id() );
+			echo '<p class="pm-pawlytics-result' . ( ! empty( $kept['ok'] ) ? ' is-ok' : ' is-error' ) . '" role="status"><strong>' . esc_html( (string) $kept['message'] ) . '</strong></p>';
+		}
+	}
+}

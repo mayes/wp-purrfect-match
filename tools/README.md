@@ -17,10 +17,11 @@ Run these from the repository root before committing (PHP 7.0+ with the mbstring
 | `php tools/verify-shared-cache.php` | Shared cache REST endpoint: honours the Shared cache setting, write capability (page editors only; the REST nonce is checked by WordPress core, not here), plain-text round trip, unsafe-input removal, length caps, rejected writes. |
 | `php tools/verify-settings-sanitize.php` | Settings save path: numeric clamps, Animal type/status and Brand color fallbacks, Display ID cleaning, endpoint resets, checkboxes. |
 | `php tools/verify-applications.php` | Applications module. Covers the settings save, Adoption form modes and what the Widget renders for each. It also covers the question set, the built-in submission route (validation, spam checks, stored record, failure paths), the staff and applicant emails, staff review, privacy (retention job, personal-data export and erase, policy text), question wording in settings, Adoption pending, hosted-form prefill, and CSV export (capability, list columns and filters, the single view, status and notes). Uses the shared `tools/wp-stubs.php`. |
+| `php tools/verify-pawlytics.php` | Pawlytics Listing source: the source setting, API key handling (never printed back, kept when blank, removable, wp-config override), Test connection (one request to one endpoint, every failure a fixed sentence), and that nothing reaches the Widget. HTTP is stood in; every Pet, organization and key is invented. Uses the shared `tools/wp-stubs.php`. |
 | `php tools/verify-release-archive.php` | After `bash bin/build.sh`: the ZIP holds exactly the runtime files under `purrfect-match/`, each identical to HEAD, with agreeing versions. |
 
 The `*.ps1` gates (Windows PowerShell) wrap the older checks plus design-pattern
-assertions; they do not run `verify-shared-cache.php`, `verify-settings-sanitize.php` or `verify-applications.php`.
+assertions; they do not run `verify-shared-cache.php`, `verify-settings-sanitize.php`, `verify-applications.php` or `verify-pawlytics.php`.
 `verify-release-archive.ps1` is the Windows twin of `verify-release-archive.php`.
 The gates find `php`, `node`, and `git` via `PM_PHP` / `PM_NODE` /
 `PM_GIT`, a bundled toolchain, or `PATH`.

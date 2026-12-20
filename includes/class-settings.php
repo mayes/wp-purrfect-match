@@ -48,6 +48,8 @@ class Purrfect_Match_Settings {
 	public static function defaults() {
 		return array(
 			// Listing source / query.
+			'listing_source'      => 'petfinder',
+			'pawlytics_key'       => '',
 			'organization'        => '',
 			'type'                => 'cat',
 			'status'              => 'adoptable',
@@ -251,6 +253,41 @@ class Purrfect_Match_Settings {
 	private function wording_input( $id, $name, $label, $value, $placeholder ) {
 		echo '<p class="pm-wording-row"><label for="' . esc_attr( $id ) . '">' . esc_html( $label ) . '</label> ';
 		echo '<input type="text" class="regular-text" id="' . esc_attr( $id ) . '" name="' . esc_attr( $name ) . '" value="' . esc_attr( $value ) . '" placeholder="' . esc_attr( $placeholder ) . '"></p>';
+	}
+
+	/**
+	 * The Listing sources a site can choose (Managed in WordPress arrives later).
+	 *
+	 * @return string[]
+	 */
+	public static function listing_sources() {
+		return array( 'petfinder', 'pawlytics' );
+	}
+
+	/**
+	 * The Pawlytics key to save. The key box never shows the saved key, so
+	 * blank means "keep it"; the Remove box clears it; a typed key replaces it
+	 * (and wins over Remove). A key is saved as typed (trimmed), never
+	 * altered: one with spaces, non-ASCII characters or more than 200
+	 * characters is a bad paste, so it's refused with a notice and the saved
+	 * key stays.
+	 *
+	 * @param array $input Submitted settings.
+	 * @return string
+	 */
+	protected static function sanitize_pawlytics_key( array $input ) {
+		$typed = isset( $input['pawlytics_key'] ) && is_string( $input['pawlytics_key'] ) ? trim( $input['pawlytics_key'] ) : '';
+		if ( '' !== $typed ) {
+			if ( preg_match( '/^[\x21-\x7E]{1,200}$/', $typed ) ) {
+				return $typed;
+			}
+			add_settings_error( self::OPTION, 'pm_pawlytics_key', __( 'The Pawlytics key wasn\'t saved: it has spaces, unusual characters or is too long. Paste it again, exactly as Pawlytics shows it.', 'purrfect-match' ) );
+		}
+		if ( ! empty( $input['pawlytics_key_clear'] ) ) {
+			return '';
+		}
+		$saved = get_option( self::OPTION, array() );
+		return is_array( $saved ) && isset( $saved['pawlytics_key'] ) && is_string( $saved['pawlytics_key'] ) ? $saved['pawlytics_key'] : '';
 	}
 
 	/**
@@ -564,6 +601,8 @@ class Purrfect_Match_Settings {
 		);
 
 		$listing_fields = array(
+			'listing_source' => array( __( 'Listing source', 'purrfect-match' ), 'listing_source', __( 'Where your pets come from. Petfinder (the default) loads them in each visitor\'s browser. Pawlytics reads your own Pawlytics records from this server with your API key and keeps them on this site.', 'purrfect-match' ) ),
+			'pawlytics_key'  => array( __( 'Pawlytics API key', 'purrfect-match' ), 'secret', __( 'Only for the Pawlytics source. Stored on this site and never shown again, shown to visitors or sent anywhere but Pawlytics. You can instead set PURRFECT_MATCH_PAWLYTICS_KEY in wp-config.php.', 'purrfect-match' ) ),
 			'organization' => array( __( 'Petfinder organization ID(s)', 'purrfect-match' ), 'text', __( 'Your Petfinder display ID (e.g. XY1234) or UUID. Separate multiple with commas.', 'purrfect-match' ) ),
 			'type'         => array( __( 'Animal type', 'purrfect-match' ), 'type', __( 'Which kind of animal to list.', 'purrfect-match' ) ),
 			'status'       => array( __( 'Adoption status', 'purrfect-match' ), 'status', '' ),
@@ -833,6 +872,23 @@ class Purrfect_Match_Settings {
 				}
 				return;
 
+			case 'listing_source':
+				$this->render_select(
+					$id,
+					$name,
+					array(
+						'petfinder' => __( 'Petfinder', 'purrfect-match' ),
+						'pawlytics' => __( 'Pawlytics', 'purrfect-match' ),
+					),
+					(string) $value,
+					$describedby
+				);
+				break;
+
+			case 'secret':
+				Purrfect_Match_Pawlytics::render_key_field( $id, $name, $describedby );
+				break;
+
 			case 'form_mode':
 				$choices = array(
 					self::FORM_MODE_OFF     => __( 'Off (paused)', 'purrfect-match' ),
@@ -911,6 +967,8 @@ class Purrfect_Match_Settings {
 		$out['organization'] = implode( ', ', self::parse_organizations( isset( $input['organization'] ) ? $input['organization'] : '' ) );
 
 		// Constrained selects.
+		$out['listing_source'] = isset( $input['listing_source'] ) && is_string( $input['listing_source'] ) && in_array( $input['listing_source'], self::listing_sources(), true ) ? $input['listing_source'] : $defaults['listing_source'];
+		$out['pawlytics_key']  = self::sanitize_pawlytics_key( $input );
 		$out['type']   = in_array( ( isset( $input['type'] ) ? $input['type'] : '' ), self::allowed_types(), true ) ? $input['type'] : $defaults['type'];
 		$out['status'] = in_array( ( isset( $input['status'] ) ? $input['status'] : '' ), self::allowed_statuses(), true ) ? $input['status'] : $defaults['status'];
 

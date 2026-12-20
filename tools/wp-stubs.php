@@ -20,6 +20,11 @@
  *   $GLOBALS['pm_wp']['user']            current user: array( 'id' => int, 'name' => string )
  *   $GLOBALS['pm_wp']['roles'][ role ]   capabilities added to a role (get_role()->add_cap)
  *   $GLOBALS['pm_wp']['actions']         actions fired: list of array( hook, args )
+ *   $GLOBALS['pm_wp']['http']            callable( $url, $args ): array|WP_Error that wp_remote_get answers with;
+ *                                        responses are array( 'code' => int, 'body' => string, 'headers' => array )
+ *   $GLOBALS['pm_wp']['http_calls']      every wp_remote_get made: list of array( url, args )
+ *   $GLOBALS['pm_wp']['settings_errors'] add_settings_error calls: list of array( setting, code, message )
+ *   $GLOBALS['pm_wp']['redirects']       wp_safe_redirect targets; the stand-in then throws RuntimeException( 'redirect' )
  *   $GLOBALS['pm_wp']['meta_primed']     update_meta_cache calls: list of array( type, ids )
  *   $GLOBALS['pm_wp']['hooks'][ hook ]   callbacks added (add_action/add_filter): array( callback, accepted_args );
  *                                        do_action runs them, as WordPress does
@@ -67,6 +72,10 @@ $GLOBALS['pm_wp'] = array(
 	'roles'        => array( 'administrator' => array() ),
 	'actions'      => array(),
 	'hooks'        => array(),
+	'http'         => null,
+	'http_calls'   => array(),
+	'redirects'    => array(),
+	'settings_errors' => array(),
 	'mail'         => array(),
 	'mail_fails'   => array(),
 	'cron'         => array(),
@@ -175,6 +184,46 @@ if ( ! function_exists( 'add_meta_box' ) ) {
 if ( ! function_exists( 'remove_meta_box' ) ) {
 	function remove_meta_box( $id ) {
 		$GLOBALS['pm_wp']['meta_boxes'][ 'removed:' . $id ] = true;
+	}
+}
+if ( ! function_exists( 'add_settings_error' ) ) {
+	function add_settings_error( $setting, $code, $message ) {
+		$GLOBALS['pm_wp']['settings_errors'][] = array( $setting, $code, $message );
+	}
+}
+if ( ! function_exists( 'wp_remote_get' ) ) {
+	function wp_remote_get( $url, $args = array() ) {
+		$GLOBALS['pm_wp']['http_calls'][] = array( $url, $args );
+		$handler                          = $GLOBALS['pm_wp']['http'];
+		return $handler ? call_user_func( $handler, $url, $args ) : new WP_Error( 'http_request_failed', 'No HTTP stand-in set.' );
+	}
+}
+if ( ! function_exists( 'wp_remote_retrieve_response_code' ) ) {
+	function wp_remote_retrieve_response_code( $response ) {
+		return is_array( $response ) && isset( $response['code'] ) ? (int) $response['code'] : '';
+	}
+}
+if ( ! function_exists( 'wp_remote_retrieve_body' ) ) {
+	function wp_remote_retrieve_body( $response ) {
+		return is_array( $response ) && isset( $response['body'] ) ? (string) $response['body'] : '';
+	}
+}
+if ( ! function_exists( 'wp_remote_retrieve_header' ) ) {
+	function wp_remote_retrieve_header( $response, $header ) {
+		$headers = is_array( $response ) && isset( $response['headers'] ) ? array_change_key_case( $response['headers'] ) : array();
+		return isset( $headers[ strtolower( $header ) ] ) ? $headers[ strtolower( $header ) ] : '';
+	}
+}
+if ( ! function_exists( 'wp_safe_redirect' ) ) {
+	function wp_safe_redirect( $location ) {
+		$GLOBALS['pm_wp']['redirects'][] = $location;
+		throw new RuntimeException( 'redirect' );
+	}
+}
+if ( ! function_exists( 'delete_transient' ) ) {
+	function delete_transient( $name ) {
+		unset( $GLOBALS['pm_wp']['transients'][ $name ] );
+		return true;
 	}
 }
 if ( ! function_exists( 'update_meta_cache' ) ) {

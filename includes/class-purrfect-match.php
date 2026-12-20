@@ -36,6 +36,13 @@ class Purrfect_Match {
 	public $rest;
 
 	/**
+	 * The Pawlytics connection (key and Test connection).
+	 *
+	 * @var Purrfect_Match_Pawlytics
+	 */
+	public $pawlytics;
+
+	/**
 	 * Built-in Applications (module on only).
 	 *
 	 * @var Purrfect_Match_Applications
@@ -109,6 +116,9 @@ class Purrfect_Match {
 
 		$this->rest = new Purrfect_Match_REST();
 		$this->rest->hooks();
+
+		$this->pawlytics = new Purrfect_Match_Pawlytics();
+		$this->pawlytics->hooks();
 
 		$this->applications = new Purrfect_Match_Applications();
 		$this->applications->hooks();

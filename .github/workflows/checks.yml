@@ -59,6 +59,9 @@ jobs:
       - name: Applications module
         if: ${{ !cancelled() }}
         run: php tools/verify-applications.php
+      - name: Pawlytics listing source
+        if: ${{ !cancelled() }}
+        run: php tools/verify-pawlytics.php
       - name: Build release ZIP
         run: bash bin/build.sh
       - name: Release ZIP contents
