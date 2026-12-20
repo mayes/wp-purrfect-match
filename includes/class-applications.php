@@ -335,19 +335,24 @@ class Purrfect_Match_Applications {
 			);
 		}
 
+		// WordPress unslashes post fields and each meta value as it writes them
+		// (as it does for request data), so everything here is slashed first;
+		// otherwise a backslash in an answer is lost and the check below fails.
 		$id = wp_insert_post(
-			array(
-				'post_type'   => self::POST_TYPE,
-				'post_status' => 'private',
-				'post_title'  => $this->applicant_name( $answers ),
-				'meta_input'  => array(
-					self::META_TYPE       => $type,
-					self::META_STATUS     => self::STATUS_NEW,
-					self::META_STATUS_LOG => array( self::log_entry( self::STATUS_NEW, 0 ) ),
-					self::META_PETS       => $pets,
-					self::META_ANSWERS    => $answers,
-					self::META_EMAIL      => self::normalize_email( isset( $answers['email'] ) ? $answers['email'] : '' ),
-				),
+			wp_slash(
+				array(
+					'post_type'   => self::POST_TYPE,
+					'post_status' => 'private',
+					'post_title'  => $this->applicant_name( $answers ),
+					'meta_input'  => array(
+						self::META_TYPE       => $type,
+						self::META_STATUS     => self::STATUS_NEW,
+						self::META_STATUS_LOG => array( self::log_entry( self::STATUS_NEW, 0 ) ),
+						self::META_PETS       => $pets,
+						self::META_ANSWERS    => $answers,
+						self::META_EMAIL      => self::normalize_email( isset( $answers['email'] ) ? $answers['email'] : '' ),
+					),
+				)
 			),
 			true
 		);
@@ -362,7 +367,7 @@ class Purrfect_Match_Applications {
 		}
 		// One row per Pet id, so staff can list every Application for a Pet.
 		foreach ( $pets as $pet ) {
-			add_post_meta( $id, self::META_PET_ID, $pet['id'] );
+			add_post_meta( $id, self::META_PET_ID, wp_slash( $pet['id'] ) );
 		}
 
 		$this->count_attempt( $limit_key, $attempts );

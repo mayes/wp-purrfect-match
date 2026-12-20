@@ -132,10 +132,16 @@ if ( ! function_exists( 'wp_insert_post' ) ) {
 		if ( $GLOBALS['pm_wp']['meta_fails'] ) {
 			$postarr['meta_input'] = array();
 		}
+		// As core does: the post fields are unslashed on the way in, and each meta value
+		// is unslashed again by update_post_meta (so callers must wp_slash() both).
+		$meta                             = isset( $postarr['meta_input'] ) ? $postarr['meta_input'] : array();
+		unset( $postarr['meta_input'] );
+		$postarr                          = wp_unslash( $postarr );
+		$postarr['meta_input']            = $meta;
 		$GLOBALS['pm_wp']['posts'][ $id ] = $postarr;
 		$GLOBALS['pm_wp']['meta'][ $id ]  = array();
-		foreach ( isset( $postarr['meta_input'] ) ? $postarr['meta_input'] : array() as $key => $value ) {
-			$GLOBALS['pm_wp']['meta'][ $id ][ $key ] = array( $value );
+		foreach ( $meta as $key => $value ) {
+			$GLOBALS['pm_wp']['meta'][ $id ][ $key ] = array( wp_unslash( $value ) );
 		}
 		return $id;
 	}
@@ -148,13 +154,13 @@ if ( ! function_exists( 'get_post_meta' ) ) {
 }
 if ( ! function_exists( 'add_post_meta' ) ) {
 	function add_post_meta( $id, $key, $value ) {
-		$GLOBALS['pm_wp']['meta'][ $id ][ $key ][] = $value;
+		$GLOBALS['pm_wp']['meta'][ $id ][ $key ][] = wp_unslash( $value ); // As core: callers wp_slash().
 		return true;
 	}
 }
 if ( ! function_exists( 'update_post_meta' ) ) {
 	function update_post_meta( $id, $key, $value ) {
-		$GLOBALS['pm_wp']['meta'][ $id ][ $key ] = array( $value );
+		$GLOBALS['pm_wp']['meta'][ $id ][ $key ] = array( wp_unslash( $value ) ); // As core: callers wp_slash().
 		return true;
 	}
 }
@@ -396,7 +402,18 @@ if ( ! function_exists( 'wp_is_post_revision' ) ) {
 }
 if ( ! function_exists( 'wp_unslash' ) ) {
 	function wp_unslash( $value ) {
+		if ( is_array( $value ) ) {
+			return array_map( 'wp_unslash', $value );
+		}
 		return is_string( $value ) ? stripslashes( $value ) : $value;
+	}
+}
+if ( ! function_exists( 'wp_slash' ) ) {
+	function wp_slash( $value ) {
+		if ( is_array( $value ) ) {
+			return array_map( 'wp_slash', $value );
+		}
+		return is_string( $value ) ? addslashes( $value ) : $value;
 	}
 }
 if ( ! function_exists( 'get_transient' ) ) {
