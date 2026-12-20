@@ -19,4 +19,4 @@ With Petfinder as the Listing source nothing changes: the browser fetch, the **V
 - A Pawlytics outage never breaks the site: the last-synced posts keep serving. Settings show when the sync last succeeded. The plugin never falls back to Petfinder (ADR 0008).
 - Data is as fresh as the sync, not the visitor's request: a change feed plus a scheduled run, and a "Sync now" button.
 - Switching **Listing source** changes every Pet's id. The **Shortlist** storage key is bumped on a switch so a visitor's saved picks from the old source are dropped rather than matched against the wrong ids.
-- The sync is the only code that writes Pawlytics data. Staff-edited fields are left alone (see the spec's field-ownership rules).
+- The sync is the only code that writes Pawlytics data to Pet posts. Staff-edited fields are left alone (see the spec's field-ownership rules). Two server jobs keep derived copies alongside it, never visitor-triggered: the organization's details (refreshed with each full sync) and the Site numbers (a daily job, counts only).

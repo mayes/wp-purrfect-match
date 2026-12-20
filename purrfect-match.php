@@ -33,6 +33,7 @@ require_once PURRFECT_MATCH_PATH . 'includes/class-pawlytics-sync.php';
 require_once PURRFECT_MATCH_PATH . 'includes/class-pet-pages.php';
 require_once PURRFECT_MATCH_PATH . 'includes/class-pet-outcomes.php';
 require_once PURRFECT_MATCH_PATH . 'includes/class-pawlytics-org.php';
+require_once PURRFECT_MATCH_PATH . 'includes/class-site-numbers.php';
 require_once PURRFECT_MATCH_PATH . 'includes/class-applications.php';
 require_once PURRFECT_MATCH_PATH . 'includes/class-application-admin.php';
 require_once PURRFECT_MATCH_PATH . 'includes/class-application-emails.php';
@@ -58,5 +59,6 @@ register_deactivation_hook(
 	function () {
 		wp_clear_scheduled_hook( Purrfect_Match_Application_Privacy::CRON_HOOK );
 		wp_clear_scheduled_hook( Purrfect_Match_Pawlytics_Sync::CRON_HOOK );
+		wp_clear_scheduled_hook( Purrfect_Match_Site_Numbers::CRON_HOOK );
 	}
 );

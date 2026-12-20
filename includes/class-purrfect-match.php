@@ -71,6 +71,13 @@ class Purrfect_Match {
 	public $pawlytics_org;
 
 	/**
+	 * Site numbers ([purrfect_match_stat]).
+	 *
+	 * @var Purrfect_Match_Site_Numbers
+	 */
+	public $site_numbers;
+
+	/**
 	 * Built-in Applications (module on only).
 	 *
 	 * @var Purrfect_Match_Applications
@@ -155,6 +162,8 @@ class Purrfect_Match {
 		$this->pet_outcomes->hooks();
 		$this->pawlytics_org = new Purrfect_Match_Pawlytics_Org();
 		$this->pawlytics_org->hooks();
+		$this->site_numbers = new Purrfect_Match_Site_Numbers();
+		$this->site_numbers->hooks();
 
 		$this->applications = new Purrfect_Match_Applications();
 		$this->applications->hooks();

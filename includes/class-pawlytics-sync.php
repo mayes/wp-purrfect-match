@@ -905,6 +905,10 @@ class Purrfect_Match_Pawlytics_Sync {
 		if ( is_wp_error( $result ) ) {
 			wp_die( esc_html( $result->get_error_message() ), '', array( 'response' => (int) $result->data['status'] ) );
 		}
+		if ( ! empty( $result['ok'] ) ) {
+			// Sync now also brings the Site numbers up to date, in the background (they read every list).
+			wp_schedule_single_event( time(), Purrfect_Match_Site_Numbers::CRON_HOOK );
+		}
 		wp_safe_redirect( add_query_arg( array( 'page' => Purrfect_Match_Settings::PAGE ), admin_url( 'options-general.php' ) ) . '#pm_section_listing' );
 		exit;
 	}
@@ -923,6 +927,11 @@ class Purrfect_Match_Pawlytics_Sync {
 		if ( $org && isset( $org['time'] ) ) {
 			/* translators: %s: how long ago, e.g. "5 mins". */
 			echo '<p class="description">' . esc_html( sprintf( __( 'Organization details updated %s ago.', 'purrfect-match' ), human_time_diff( (int) $org['time'], time() ) ) ) . '</p>';
+		}
+		$numbers = get_option( Purrfect_Match_Site_Numbers::OPTION );
+		if ( is_array( $numbers ) && ! empty( $numbers['time'] ) ) {
+			/* translators: %s: how long ago, e.g. "5 mins". */
+			echo '<p class="description">' . esc_html( sprintf( __( 'Site numbers updated %s ago.', 'purrfect-match' ), human_time_diff( (int) $numbers['time'], time() ) ) ) . '</p>';
 		}
 		$org_error = get_option( Purrfect_Match_Pawlytics_Org::ERROR );
 		if ( is_string( $org_error ) && '' !== $org_error ) {

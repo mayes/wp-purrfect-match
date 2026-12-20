@@ -1744,6 +1744,168 @@ pm_pl_same( array( '@type' => 'AnimalShelter', 'name' => 'Settings Name', 'url' 
 update_option( Purrfect_Match_Pawlytics_Org::OPTION, $kept_org );
 pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) );
 
+/* ---- Ticket 09: Site numbers -------------------------------------------------------------- */
+
+$ev = function ( $type, $date ) {
+	return array( 'type' => $type, 'date' => $date, 'intake' => array( 'from' => array( 'person' => array( 'first_name' => 'SENTINEL-person', 'email' => 'SENTINEL@example.test' ) ) ), 'note' => array( 'text' => 'SENTINEL-note' ) );
+};
+$n_recs = array(
+	'adoptable' => array( array(
+		pm_pl_record( 'n1000000-0000-4000-8000-000000000001', 'Num A', 'adoptable', array( 'adoption_fee' => array( 'amount' => 150, 'currency' => 'USD' ), 'needs_foster' => false, 'events' => array( $ev( 'intake', '2026-02-01T09:00:00Z' ), $ev( 'adoption', '2025-05-01' ) ) ) ),
+		pm_pl_record( 'n2000000-0000-4000-8000-000000000002', 'Num B', 'adoptable', array( 'adoption_fee' => array( 'amount' => 200, 'currency' => 'usd' ), 'needs_foster' => true, 'events' => array( $ev( 'Owner Surrender', '2025-12-30' ) ) ) ),
+	) ),
+	'in-foster' => array( array(
+		pm_pl_record( 'n3000000-0000-4000-8000-000000000003', 'Num C', 'in-foster', array( 'adoption_fee' => array( 'amount' => 100, 'currency' => 'USD' ), 'needs_foster' => true, 'events' => array( $ev( 'stray', '2026-03-05T10:00:00Z' ), $ev( 'vaccination', '2026-03-06' ) ) ) ),
+		pm_pl_record( 'n8000000-0000-4000-8000-000000000008', 'Num H', 'in-foster', array( 'adoption_fee' => array( 'amount' => 120, 'currency' => 'EUR' ), 'needs_foster' => 'yes', 'events' => array( $ev( 'transferred', '2026-05-05' ), $ev( 'adoption', '2026-02-30' ) ) ) ),
+		pm_pl_record( 'n9000000-0000-4000-8000-000000000009', 'Num I', 'in-foster', array( 'adoption_fee' => array( 'amount' => '300', 'currency' => 'EUR' ), 'events' => array() ) ),
+	) ),
+	'adopted' => array(
+		array(
+			pm_pl_record( 'n4000000-0000-4000-8000-000000000004', 'Num D', 'adopted', array( 'events' => array( $ev( 'intake', '2025-01-10' ), $ev( 'adoption', '2026-04-02' ) ) ) ),
+			pm_pl_record( 'n5000000-0000-4000-8000-000000000005', 'Num E', 'adopted', array( 'events' => array() ) ),
+		),
+		array(
+			pm_pl_record( 'n6000000-0000-4000-8000-000000000006', 'Num F', 'adopted', array( 'events' => array( $ev( 'adoption', 'not a date' ) ) ) ),
+			pm_pl_record( 'n7000000-0000-4000-8000-000000000007', 'Num G', 'Adopted', array( 'adoption_fee' => array( 'amount' => 999, 'currency' => 'GBP' ), 'needs_foster' => true, 'events' => array( $ev( 'Adoption', '2026-01-15' ) ) ) ),
+		),
+	),
+);
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) );
+unset( $GLOBALS['pm_wp']['options'][ Purrfect_Match_Site_Numbers::OPTION ], $GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::RETRY_OPTION ] );
+pm_pl_serve( $n_recs );
+pm_pl_same( 'ok', Purrfect_Match_Site_Numbers::refresh(), 'the Site numbers are recomputed' );
+pm_pl_same( array( '/pets?status=adoptable&limit=100', '/pets?status=in-foster&limit=100', '/pets?status=adopted&limit=100', '/pets?status=adopted&limit=100&cursor=c1' ), pm_s4_urls(), 'from the adoptable, in-foster and adopted lists, page by page (never people)' );
+$nums = get_option( Purrfect_Match_Site_Numbers::OPTION );
+unset( $nums['time'] );
+pm_pl_same(
+	array(
+		'available'       => 5,
+		'needing_foster'  => 2,
+		'fee'             => array( 'amount' => 150, 'currency' => 'USD' ),
+		'adoptions'       => array( '2025-05-01' => 1, '2026-01-15' => 1, '2026-04-02' => 1 ),
+		'intakes'         => array( '2025-01-10' => 1, '2025-12-30' => 1, '2026-02-01' => 1, '2026-03-05' => 1 ),
+	),
+	$nums,
+	'a worked example: 5 listed (2 needing a foster: "yes" isn\'t true, and the adopted one\'s flag is ignored); the typical fee is the median of the listed Pets\' whole-number fees in the most common currency (USD: 100, 150, 200, so 150; the EUR fee isn\'t mixed in); adoptions and intakes counted per day from event type and date (a transfer is neither; "not a date" and 30 February can\'t be placed, so aren\'t counted)'
+);
+$leaves = function ( $value ) use ( &$leaves ) {
+	if ( is_array( $value ) ) {
+		$out = array();
+		foreach ( $value as $k => $v ) {
+			$out = array_merge( $out, array( $k ), $leaves( $v ) );
+		}
+		return $out;
+	}
+	return array( $value );
+};
+foreach ( $leaves( get_option( Purrfect_Match_Site_Numbers::OPTION ) ) as $leaf ) {
+	pm_pl_true( is_int( $leaf ) || 1 === preg_match( '/^(\d{4}-\d{2}-\d{2}|[A-Z]{3}|[a-z_]+)$/', (string) $leaf ), 'the stored option holds only numbers, dates, a currency code and its own key names (found ' . json_encode( $leaf ) . ')' );
+}
+pm_pl_true( false === strpos( json_encode( $GLOBALS['pm_wp']['options'] ), 'SENTINEL' ) && false === strpos( json_encode( $GLOBALS['pm_wp']['options'] ), 'Num ' ), 'no person, note or Pet name from the records is kept' );
+
+$NOW9 = gmmktime( 12, 0, 0, 6, 10, 2026 );
+foreach ( array(
+	array( 'adopted', '2026', '', 2 ),
+	array( 'adopted', '2025', '', 1 ),
+	array( 'adopted', '', '', 2 ),
+	array( 'adopted', '', '2025-06-01', 2 ),
+	array( 'adopted', '', '2025-05-01', 3 ),
+	array( 'taken_in', '2026', '', 2 ),
+	array( 'taken_in', '', '2025-12-30', 3 ),
+	array( 'available', '', '', 5 ),
+	array( 'needing_foster', '', '', 2 ),
+	array( 'taken_in', '2020', '', null ),
+	array( 'bogus', '', '', null ),
+) as $case ) {
+	pm_pl_same( $case[3], Purrfect_Match_Site_Numbers::figure( $case[0], $case[1], $case[2], $NOW9 ), $case[0] . ' ' . $case[1] . $case[2] . ' is ' . json_encode( $case[3] ) . ' (a zero is no figure)' );
+}
+foreach ( array( array( 537, 100, '500+' ), array( 500, 100, '500' ), array( 37, 100, '37' ), array( 1234, 0, '1,234' ), array( 1234, 1, '1,234' ), array( 1290, 50, '1,250+' ) ) as $case ) {
+	pm_pl_same( $case[2], Purrfect_Match_Site_Numbers::format( $case[0], $case[1] ), $case[0] . ' rounded to ' . $case[1] . ' reads "' . $case[2] . '"' );
+}
+
+// The shortcode.
+pm_pl_true( isset( $GLOBALS['pm_wp']['shortcodes']['purrfect_match_stat'] ), 'the [purrfect_match_stat] shortcode is registered' );
+$stat = new Purrfect_Match_Site_Numbers();
+pm_pl_same( '<span class="pm-stat">2</span>', $stat->render_shortcode( array( 'show' => 'adopted', 'year' => '2026' ) ), 'it prints a figure' );
+pm_pl_same( '<span class="pm-stat">5</span>', $stat->render_shortcode( array( 'show' => 'available' ) ), 'available now' );
+pm_pl_same( '<span class="pm-stat pm-stat-fallback">many &amp; more</span>', $stat->render_shortcode( array( 'show' => 'taken_in', 'year' => '2020', 'fallback' => 'many & more' ) ), 'a zero shows the fallback (escaped), never 0' );
+pm_pl_same( '', $stat->render_shortcode( array( 'show' => 'taken_in', 'year' => '2020' ) ), 'or nothing, without one' );
+pm_pl_same( '<span class="pm-stat">$150</span>', $stat->render_shortcode( array( 'show' => 'fee' ) ), 'the typical fee, with its currency' );
+$keep_nums = get_option( Purrfect_Match_Site_Numbers::OPTION );
+$GLOBALS['pm_wp']['options'][ Purrfect_Match_Site_Numbers::OPTION ]['fee'] = array( 'amount' => 15000, 'currency' => 'XYZ' );
+pm_pl_same( array( '<span class="pm-stat">150 XYZ</span>', '<span class="pm-stat">15,000 XYZ</span>' ), array( $stat->render_shortcode( array( 'show' => 'fee', 'cents' => '1' ) ), $stat->render_shortcode( array( 'show' => 'fee' ) ) ), 'cents="1" reads an amount in cents; an unknown currency prints its code' );
+$GLOBALS['pm_wp']['options'][ Purrfect_Match_Site_Numbers::OPTION ]['fee'] = null;
+pm_pl_same( '<span class="pm-stat pm-stat-fallback">ask us</span>', $stat->render_shortcode( array( 'show' => 'fee', 'fallback' => 'ask us' ) ), 'no fee: the fallback' );
+update_option( Purrfect_Match_Site_Numbers::OPTION, $keep_nums );
+
+// The fallback whenever Pawlytics can't supply the figure.
+$fb = array( 'show' => 'available', 'fallback' => 'lots' );
+$GLOBALS['pm_wp']['options'][ Purrfect_Match_Site_Numbers::OPTION ]['time'] = time() - 260000;
+pm_pl_same( '<span class="pm-stat pm-stat-fallback">lots</span>', $stat->render_shortcode( $fb ), 'numbers more than three days old show the fallback' );
+update_option( Purrfect_Match_Site_Numbers::OPTION, $keep_nums );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key_clear' => '1' ) );
+pm_pl_same( '<span class="pm-stat pm-stat-fallback">lots</span>', $stat->render_shortcode( $fb ), 'with no key, the fallback' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'petfinder', 'pawlytics_key' => $KEY ) );
+pm_pl_same( '<span class="pm-stat pm-stat-fallback">lots</span>', $stat->render_shortcode( $fb ), 'on a Petfinder site, the fallback' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) );
+delete_option( Purrfect_Match_Site_Numbers::OPTION );
+pm_pl_same( '<span class="pm-stat pm-stat-fallback">lots</span>', $stat->render_shortcode( $fb ), 'before the first count, the fallback' );
+update_option( Purrfect_Match_Site_Numbers::OPTION, $keep_nums );
+
+// A failure keeps the last numbers; a rate-limit wait makes no request; Petfinder makes none.
+foreach ( array( 'a server error' => array( 'adopted|1' => array( 500 ) ), 'a rate limit' => array( 'in-foster|0' => array( 429 ) ), 'an unreadable page' => array( 'adoptable|0' => array( 200, 'x' ) ) ) as $why => $fail ) {
+	unset( $GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::RETRY_OPTION ] );
+	pm_pl_serve( $n_recs, $fail );
+	pm_pl_true( 'ok' !== Purrfect_Match_Site_Numbers::refresh() && $keep_nums === get_option( Purrfect_Match_Site_Numbers::OPTION ), $why . ' keeps the last numbers' );
+}
+unset( $GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::RETRY_OPTION ] );
+pm_pl_serve( $n_recs, array( 'adopted|0' => array( 429, '', array( 'Retry-After' => '200' ) ) ) );
+Purrfect_Match_Site_Numbers::refresh();
+$wait = (int) get_option( Purrfect_Match_Pawlytics_Sync::RETRY_OPTION );
+pm_pl_true( $wait >= time() + 199 && $wait <= time() + 201, 'a rate limit hit while counting sets the shared wait from Retry-After' );
+unset( $GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::RETRY_OPTION ] );
+$GLOBALS['pm_wp']['http_calls'] = array();
+$GLOBALS['pm_wp']['http'] = function () {
+	return array( 'code' => 200, 'body' => json_encode( array( 'data' => array(), 'has_more' => true, 'next_cursor' => 'c1' ) ), 'headers' => array() );
+};
+pm_pl_true( 'unexpected' === Purrfect_Match_Site_Numbers::refresh() && count( $GLOBALS['pm_wp']['http_calls'] ) <= 50 && $keep_nums === get_option( Purrfect_Match_Site_Numbers::OPTION ), 'a cursor that never ends is cut off, keeping the last numbers' );
+$GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::RETRY_OPTION ] = time() + 100;
+pm_pl_serve( $n_recs );
+pm_pl_same( array( 'waiting', array() ), array( Purrfect_Match_Site_Numbers::refresh(), $GLOBALS['pm_wp']['http_calls'] ), 'during a rate-limit wait nothing is asked' );
+unset( $GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::RETRY_OPTION ] );
+pm_wp_save_settings( $base + array( 'listing_source' => 'petfinder', 'pawlytics_key' => $KEY ) );
+pm_pl_same( array( 'off', array() ), array( Purrfect_Match_Site_Numbers::refresh(), $GLOBALS['pm_wp']['http_calls'] ), 'on a Petfinder site nothing is asked' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) );
+
+// A daily job, only while Pawlytics is the source with a key; Sync now updates them too; settings say when.
+$GLOBALS['pm_wp']['cron'] = array();
+$stat->schedule();
+$stat->schedule();
+pm_pl_same( array( 1, 'daily' ), array( count( $GLOBALS['pm_wp']['cron'][ Purrfect_Match_Site_Numbers::CRON_HOOK ] ), $GLOBALS['pm_wp']['cron'][ Purrfect_Match_Site_Numbers::CRON_HOOK ][0][1] ), 'the numbers are recomputed daily' );
+pm_pl_true( isset( $GLOBALS['pm_wp']['hooks'][ Purrfect_Match_Site_Numbers::CRON_HOOK ] ), 'by a hooked job' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'petfinder' ) );
+$stat->schedule();
+pm_pl_true( empty( $GLOBALS['pm_wp']['cron'][ Purrfect_Match_Site_Numbers::CRON_HOOK ] ), 'and not on a Petfinder site' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) );
+$keep_nums = get_option( Purrfect_Match_Site_Numbers::OPTION );
+$GLOBALS['pm_wp']['cron'] = array();
+unset( $GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::RETRY_OPTION ] );
+pm_pl_serve( $n_recs );
+$GLOBALS['pm_wp']['caps'] = array( 'manage_options' );
+$_GET = array( '_wpnonce' => 'nonce:pm_pawlytics_sync' );
+try {
+	( new Purrfect_Match_Pawlytics_Sync() )->handle();
+} catch ( RuntimeException $e ) {
+	unset( $e );
+}
+$_GET = array();
+$queued = isset( $GLOBALS['pm_wp']['cron'][ Purrfect_Match_Site_Numbers::CRON_HOOK ] ) ? $GLOBALS['pm_wp']['cron'][ Purrfect_Match_Site_Numbers::CRON_HOOK ] : array();
+pm_pl_true( array( time(), 'single' ) === $queued[0] || ( 'single' === $queued[0][1] && $queued[0][0] <= time() ), 'Sync now also brings the Site numbers up to date, as a background job straight away' );
+pm_pl_same( $keep_nums, get_option( Purrfect_Match_Site_Numbers::OPTION ), 'rather than making the admin wait for every list to be read' );
+ob_start();
+$settings->render_field( array( 'key' => 'pawlytics_key', 'type' => 'secret', 'desc' => '' ) );
+pm_pl_true( 1 === preg_match( '/Site numbers updated [^<]+ ago\./', ob_get_clean() ), 'the settings page shows when the Site numbers were last updated' );
+
 /* ---- The wp-config constant overrides the option ---------------------------- */
 
 define( 'PURRFECT_MATCH_PAWLYTICS_KEY', 'const_key_ZZZZ9999' );

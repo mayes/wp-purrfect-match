@@ -15,5 +15,6 @@ A Pawlytics Pet record also holds medical history, behaviour assessments, bite h
 ## Consequences
 
 - The organization's details follow the same rule: only its name, about, mission statement, phone, email, website, primary address and logo are copied (`Purrfect_Match_Pawlytics_Org::map()`); locations, people and the rest are not.
+- Site numbers also read each Pet's `status`, `needs_foster`, `adoption_fee` and the `type` and `date` of its events (never the people inside events), and keep only counts, per-day tallies and a currency code (`Purrfect_Match_Site_Numbers`).
 - New Pawlytics fields stay out until deliberately added to the allow-list (the API adds fields without versioning).
 - A Pawlytics key is a stored secret: admin-only, never sent to the browser or the REST cache.
