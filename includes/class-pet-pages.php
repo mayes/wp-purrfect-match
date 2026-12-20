@@ -18,6 +18,9 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 class Purrfect_Match_Pet_Pages {
 
+	const FEATURED_META  = '_pm_featured';
+	const FEATURED_NONCE = 'pm_featured_nonce';
+
 	/**
 	 * Register the Pet page panel.
 	 *
@@ -26,6 +29,8 @@ class Purrfect_Match_Pet_Pages {
 	public function hooks() {
 		add_filter( 'the_content', array( $this, 'add_details' ) );
 		add_action( 'wp_head', array( $this, 'print_structured_data' ) );
+		add_action( 'add_meta_boxes_' . Purrfect_Match_Pawlytics_Sync::POST_TYPE, array( $this, 'add_feature_box' ) );
+		add_action( 'save_post_' . Purrfect_Match_Pawlytics_Sync::POST_TYPE, array( $this, 'save_feature' ) );
 	}
 
 	/**
@@ -172,6 +177,20 @@ class Purrfect_Match_Pet_Pages {
 	 * @return array[]
 	 */
 	public static function cards( $type = '', $mix = '{breed} Mix', $now = null ) {
+		return array_column( self::card_rows( $type, $mix, $now ), 'card' );
+	}
+
+	/**
+	 * Cards with the private facts the Featured picks sort by (never sent to
+	 * the browser): when the Pet came in, whether it needs a foster, and
+	 * whether staff featured it.
+	 *
+	 * @param string   $type Animal type setting.
+	 * @param string   $mix  Breed-mix pattern.
+	 * @param int|null $now  Timestamp for ages.
+	 * @return array[] List of array( card, date, foster, staff ).
+	 */
+	protected static function card_rows( $type, $mix, $now ) {
 		$wanted = preg_replace( '/[^a-z0-9]/', '', strtolower( (string) $type ) );
 		$cards  = array();
 		foreach ( self::post_ids() as $post_id ) {
@@ -202,7 +221,8 @@ class Purrfect_Match_Pet_Pages {
 				}
 			}
 			$birth   = (string) get_post_meta( $post_id, '_pm_pl_birth', true );
-			$cards[] = array(
+			$since   = (string) get_post_meta( $post_id, '_pm_pl_since', true );
+			$card    = array(
 				'id'       => (string) get_post_meta( $post_id, '_pm_pl_id', true ),
 				'name'     => (string) $post->post_title,
 				'breed'    => $breed,
@@ -218,8 +238,112 @@ class Purrfect_Match_Pet_Pages {
 				'sex'      => self::sex_label( $post_id ),
 				'good'     => self::good_with( $post_id ),
 			);
+			$cards[] = array(
+				'card'   => $card,
+				// When it came in; else when its page was made.
+				'date'   => '' !== $since ? $since : substr( (string) $post->post_date_gmt, 0, 10 ),
+				'foster' => '1' === (string) get_post_meta( $post_id, '_pm_pl_needs_foster', true ),
+				'staff'  => '1' === (string) get_post_meta( $post_id, self::FEATURED_META, true ),
+			);
 		}
 		return $cards;
+	}
+
+	/**
+	 * Featured Pets: the pick first, filled up with the newest.
+	 *
+	 *   newest:  most recently taken in.
+	 *   longest: waiting longest.
+	 *   foster:  needing a foster.
+	 *   staff:   ticked "Feature this Pet" by staff.
+	 *
+	 * @param string   $pick  newest|longest|foster|staff.
+	 * @param int      $count How many.
+	 * @param string   $type  Animal type setting.
+	 * @param string   $mix   Breed-mix pattern.
+	 * @param int|null $now   Timestamp for ages.
+	 * @return array[] Cards.
+	 */
+	public static function featured( $pick, $count, $type = '', $mix = '{breed} Mix', $now = null ) {
+		$rows = self::card_rows( $type, $mix, $now );
+		$newest = $rows;
+		usort(
+			$newest,
+			static function ( $a, $b ) {
+				return array( $b['date'], $a['card']['name'] ) <=> array( $a['date'], $b['card']['name'] );
+			}
+		);
+		if ( 'longest' === $pick ) {
+			$first = $rows;
+			usort(
+				$first,
+				static function ( $a, $b ) {
+					return array( $a['date'], $a['card']['name'] ) <=> array( $b['date'], $b['card']['name'] );
+				}
+			);
+		} elseif ( 'foster' === $pick || 'staff' === $pick ) {
+			$first = array_values(
+				array_filter(
+					$newest,
+					static function ( $row ) use ( $pick ) {
+						return $row[ $pick ];
+					}
+				)
+			);
+		} else {
+			$first = $newest;
+		}
+		$out  = array();
+		$seen = array();
+		foreach ( array_merge( $first, $newest ) as $row ) {
+			if ( count( $out ) >= $count ) {
+				break;
+			}
+			if ( ! isset( $seen[ $row['card']['url'] ] ) ) {
+				$seen[ $row['card']['url'] ] = true;
+				$out[]                       = $row['card'];
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * The "Feature this Pet" box on the Pet screen.
+	 *
+	 * @return void
+	 */
+	public function add_feature_box() {
+		add_meta_box( 'pm_pet_feature', __( 'Featured Pets', 'purrfect-match' ), array( $this, 'render_feature_box' ), Purrfect_Match_Pawlytics_Sync::POST_TYPE, 'side', 'default' );
+	}
+
+	/**
+	 * Print the box.
+	 *
+	 * @param WP_Post $post Pet post.
+	 * @return void
+	 */
+	public function render_feature_box( $post ) {
+		wp_nonce_field( self::FEATURED_NONCE, self::FEATURED_NONCE );
+		echo '<p><label><input type="checkbox" name="pm_featured" value="1"' . ( '1' === (string) get_post_meta( $post->ID, self::FEATURED_META, true ) ? ' checked' : '' ) . '> ' . esc_html__( 'Feature this Pet', 'purrfect-match' ) . '</label></p>';
+		echo '<p class="description">' . esc_html__( 'Shown first wherever a Featured strip picks "staff".', 'purrfect-match' ) . '</p>';
+	}
+
+	/**
+	 * Save the box (staff-owned: the sync never touches it).
+	 *
+	 * @param int $post_id Pet post.
+	 * @return void
+	 */
+	public function save_feature( $post_id ) {
+		$nonce = isset( $_POST[ self::FEATURED_NONCE ] ) && is_string( $_POST[ self::FEATURED_NONCE ] ) ? sanitize_text_field( wp_unslash( $_POST[ self::FEATURED_NONCE ] ) ) : '';
+		if ( '' === $nonce || ! wp_verify_nonce( $nonce, self::FEATURED_NONCE ) || ! current_user_can( 'edit_post', $post_id ) ) {
+			return;
+		}
+		if ( ! empty( $_POST['pm_featured'] ) ) {
+			update_post_meta( $post_id, self::FEATURED_META, '1' );
+		} else {
+			delete_post_meta( $post_id, self::FEATURED_META );
+		}
 	}
 
 	/**

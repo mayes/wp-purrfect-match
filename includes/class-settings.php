@@ -411,6 +411,7 @@ class Purrfect_Match_Settings {
 			. '<li>' . $code( 'limit' ) . ' — ' . esc_html__( 'maximum pets to load (0 = all).', 'purrfect-match' ) . '</li>'
 			. '<li>' . $code( 'per_page' ) . ' — ' . esc_html__( 'pets shown before “Load more” (0 = all at once; up to 100).', 'purrfect-match' ) . '</li>'
 			. '<li>' . $code( 'columns' ) . ' — ' . esc_html__( 'desktop columns (2–4).', 'purrfect-match' ) . '</li>'
+			. '<li>' . $code( 'featured' ) . ' — ' . esc_html__( 'Pawlytics only: newest, longest, foster or staff turns the Widget into a strip of that many pets (limit, default 4), with no filters.', 'purrfect-match' ) . '</li>'
 			. '<li>' . $code( 'hide_breed' ) . ', ' . $code( 'show_credit' ) . ', ' . $code( 'adoption_form_url' ) . ', ' . $code( 'title' ) . ', ' . $code( 'eyebrow' ) . ', ' . $code( 'subtitle' ) . ', ' . $code( 'brand' ) . ', ' . $code( 'org_name' ) . ', ' . $code( 'org_website' ) . ', ' . $code( 'adoptapet_url' ) . ', ' . $code( 'petfinder_member_url' ) . ' — ' . esc_html__( 'per-instance overrides of the matching settings.', 'purrfect-match' ) . '</li>'
 			. '</ul>';
 

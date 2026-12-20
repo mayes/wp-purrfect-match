@@ -308,7 +308,7 @@ $GLOBALS['PET_A_ID'] = $PET_A;
 
 $mapped = Purrfect_Match_Pawlytics_Sync::map_pet( pm_pl_record( $PET_A, 'Fixture <Cat> One' ) );
 pm_pl_same(
-	array( 'id', 'alt_id', 'name', 'story', 'species', 'breed', 'mixed', 'sex', 'birth', 'images', 'good_with_dogs', 'good_with_cats', 'good_with_children', 'housetrained', 'video', 'fee', 'status', 'needs_foster' ),
+	array( 'id', 'alt_id', 'name', 'story', 'species', 'breed', 'mixed', 'sex', 'birth', 'images', 'good_with_dogs', 'good_with_cats', 'good_with_children', 'housetrained', 'video', 'fee', 'status', 'needs_foster', 'since' ),
 	array_keys( $mapped ),
 	'the mapper returns exactly the allow-list and nothing else (a new field must be added here deliberately)'
 );
@@ -335,6 +335,7 @@ pm_pl_same(
 		'fee'                => array( 'amount' => 150, 'currency' => 'USD' ),
 		'status'             => 'adoptable',
 		'needs_foster'       => false,
+		'since'              => '2026-01-01',
 	),
 	$mapped,
 	'a worked example: text as typed (escaped where shown), sex lower-cased, date only, photos in order with just the three sizes, flags kept as true/false/unknown'
@@ -1905,6 +1906,108 @@ pm_pl_same( $keep_nums, get_option( Purrfect_Match_Site_Numbers::OPTION ), 'rath
 ob_start();
 $settings->render_field( array( 'key' => 'pawlytics_key', 'type' => 'secret', 'desc' => '' ) );
 pm_pl_true( 1 === preg_match( '/Site numbers updated [^<]+ ago\./', ob_get_clean() ), 'the settings page shows when the Site numbers were last updated' );
+
+/* ---- Ticket 10: Featured Pets strip ------------------------------------------------------- */
+
+$evt = function ( $type, $date ) {
+	return array( 'type' => $type, 'date' => $date, 'intake' => array( 'from' => array( 'person' => array( 'email' => 'SENTINEL@example.test' ) ) ) );
+};
+pm_pl_same( '2026-02-02', Purrfect_Match_Pawlytics_Sync::map_pet( pm_pl_record( $PET_A, 'X', 'adoptable', array( 'events' => array( $evt( 'Owner Surrender', '2026-02-02T08:00:00Z' ), $evt( 'intake', '2025-01-01' ), $evt( 'adoption', '2026-03-03' ), $evt( 'intake', 'bad' ), $evt( 'intake', '2026-02-31' ) ) ) ) )['since'], 'a Pet came in on the date of its latest intake event (type and date only)' );
+pm_pl_same( '', Purrfect_Match_Pawlytics_Sync::map_pet( pm_pl_record( $PET_A, 'X', 'adoptable', array( 'events' => array( $evt( 'adoption', '2026-03-03' ) ) ) ) )['since'], 'with no intake event, no date' );
+
+$fp = array(
+	'p1' => pm_pl_record( 'fe100000-0000-4000-8000-000000000001', 'Feat One', 'adoptable', array( 'needs_foster' => false, 'events' => array( $evt( 'intake', '2026-05-01' ) ) ) ),
+	'p2' => pm_pl_record( 'fe200000-0000-4000-8000-000000000002', 'Feat Two', 'adoptable', array( 'needs_foster' => true, 'events' => array( $evt( 'intake', '2026-01-01' ) ) ) ),
+	'p3' => pm_pl_record( 'fe300000-0000-4000-8000-000000000003', 'Feat Three', 'in-foster', array( 'needs_foster' => true, 'events' => array( $evt( 'stray', '2025-06-01' ) ) ) ),
+	'p4' => pm_pl_record( 'fe400000-0000-4000-8000-000000000004', 'Feat Four', 'adoptable', array( 'events' => array() ) ),
+	'dog' => pm_pl_record( 'fe500000-0000-4000-8000-000000000005', 'Feat Dog', 'adoptable', array( 'events' => array( $evt( 'intake', '2026-06-01' ) ), 'pet' => array( 'species' => 'dog' ) ) ),
+);
+pm_s4_fresh( pm_o_pets( array_values( $fp ) ) );
+$fpost = array();
+foreach ( $fp as $k => $rec ) {
+	$fpost[ $k ] = pm_pl_post_for( $rec['id'] );
+}
+$GLOBALS['pm_wp']['posts'][ $fpost['p4'] ]['post_date_gmt'] = '2026-07-01 00:00:00'; // No intake date: its page's date counts instead (so it is the newest).
+update_post_meta( $fpost['p3'], Purrfect_Match_Pet_Pages::FEATURED_META, '1' );
+$names = function ( array $cards ) {
+	return array_column( $cards, 'name' );
+};
+foreach ( array(
+	array( 'newest', 2, array( 'Feat Four', 'Feat One' ) ),
+	array( 'newest', 9, array( 'Feat Four', 'Feat One', 'Feat Two', 'Feat Three' ) ),
+	array( 'longest', 2, array( 'Feat Three', 'Feat Two' ) ),
+	array( 'longest', 9, array( 'Feat Three', 'Feat Two', 'Feat One', 'Feat Four' ) ),
+	array( 'foster', 2, array( 'Feat Two', 'Feat Three' ) ),
+	array( 'foster', 3, array( 'Feat Two', 'Feat Three', 'Feat Four' ) ),
+	array( 'staff', 2, array( 'Feat Three', 'Feat Four' ) ),
+	array( 'bogus', 2, array( 'Feat Four', 'Feat One' ) ),
+) as $case ) {
+	pm_pl_same( $case[2], $names( Purrfect_Match_Pet_Pages::featured( $case[0], $case[1], 'cat' ) ), 'featured "' . $case[0] . '", ' . $case[1] . ': ' . implode( ', ', $case[2] ) . ' (the pick first, filled with the newest; cats only, as the Animal type says)' );
+}
+update_post_meta( $fpost['p1'], '_pm_pl_since', '2025-06-01' );
+pm_pl_same( array( 'Feat One', 'Feat Three' ), $names( Purrfect_Match_Pet_Pages::featured( 'longest', 2, 'cat' ) ), 'Pets that came in the same day are in name order' );
+update_post_meta( $fpost['p1'], '_pm_pl_since', '2026-05-01' );
+delete_post_meta( $fpost['p3'], Purrfect_Match_Pet_Pages::FEATURED_META );
+pm_pl_same( array( 'Feat Four', 'Feat One' ), $names( Purrfect_Match_Pet_Pages::featured( 'staff', 2, 'cat' ) ), 'with no staff picks, the newest' );
+update_post_meta( $fpost['p1'], '_pm_pl_status', 'adopted' );
+pm_pl_same( array( 'Feat Four', 'Feat Two' ), $names( Purrfect_Match_Pet_Pages::featured( 'newest', 2, 'cat' ) ), 'an adopted Pet drops out on its own' );
+update_post_meta( $fpost['p1'], '_pm_pl_status', 'adoptable' );
+pm_pl_same( array(), Purrfect_Match_Pet_Pages::featured( 'newest', 2, 'bird' ), 'an empty pool is an empty list' );
+pm_pl_true( ! array_key_exists( 'date', Purrfect_Match_Pet_Pages::featured( 'newest', 1, 'cat' )[0] ), 'the sorting facts stay on the server; a Featured Card has the Widget\'s Card fields only' );
+pm_pl_same( array_keys( Purrfect_Match_Pet_Pages::cards( 'cat' )[0] ), array_keys( Purrfect_Match_Pet_Pages::featured( 'newest', 1, 'cat' )[0] ), 'the same Card fields as the Widget\'s' );
+
+// The strip on the page.
+update_post_meta( $fpost['p3'], Purrfect_Match_Pet_Pages::FEATURED_META, '1' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY, 'type' => 'cat' ) );
+$strip_html = Purrfect_Match::instance()->render_shortcode( array( 'featured' => ' Staff ', 'limit' => '2' ) );
+pm_pl_true( 1 === preg_match( '/data-pm-config="([^"]*)"/', $strip_html, $mm ), 'a Featured strip is a Widget' );
+$strip_cfg = json_decode( html_entity_decode( $mm[1], ENT_QUOTES, 'UTF-8' ), true );
+pm_pl_same( array( 'staff', 2, array( 'Feat Three', 'Feat Four' ) ), array( $strip_cfg['featured'], $strip_cfg['perPage'], $names( $strip_cfg['pets'] ) ), 'whose Pets are the pick (case and spaces ignored), all shown at once' );
+pm_pl_true( false !== strpos( $strip_html, 'class="pm-wrap pm-cols-3 pm-featured"' ) && false === strpos( $strip_html, 'pm-banner' ) && false === strpos( $strip_html, 'pm-controls' ) && false === strpos( $strip_html, 'data-pm-index' ), 'with just the Cards: no banner, filters or link list' );
+pm_pl_true( false !== strpos( $strip_html, 'data-pm-grid' ), 'drawn by the same Card template as the Widget' );
+$titled = Purrfect_Match::instance()->render_shortcode( array( 'featured' => 'newest', 'title' => 'Meet <our> cats' ) );
+pm_pl_true( false !== strpos( $titled, 'aria-label="Meet &lt;our&gt; cats"' ) && 0 === preg_match( '/aria-labelledby="pm-\d+-title"/', $titled ), 'a titled strip is named by its title (its heading isn\'t printed)' );
+pm_pl_true( 1 === preg_match( '#<h2 class="pm-sr-only" id="pm-\d+-results-title">Adoptable pets</h2>#', $strip_html ), 'its results heading is an h2, so no level is skipped' );
+pm_pl_true( 1 === substr_count( $strip_html, 'data-pm-status role="status"' ), 'it has one live region, to announce what it shows' );
+pm_pl_true( false === strpos( $strip_html, 'Every pet is listed above' ), 'and its no-script note doesn\'t promise a list it hasn\'t got' );
+foreach ( array( '0' => 4, '3' => 3, '50' => 12 ) as $limit => $count ) {
+	preg_match( '/data-pm-config="([^"]*)"/', Purrfect_Match::instance()->render_shortcode( array( 'featured' => 'newest', 'limit' => (string) $limit ) ), $mm );
+	pm_pl_same( $count, json_decode( html_entity_decode( $mm[1], ENT_QUOTES, 'UTF-8' ), true )['perPage'], 'limit ' . $limit . ' shows ' . $count . ' (default 4, at most 12)' );
+}
+pm_pl_true( false === strpos( Purrfect_Match::instance()->render_shortcode( array( 'featured' => 'bogus' ) ), 'pm-featured' ), 'an unknown pick gives the ordinary Widget' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY, 'type' => 'bird' ) );
+pm_pl_same( '', Purrfect_Match::instance()->render_shortcode( array( 'featured' => 'newest' ) ), 'an empty pool prints nothing at all' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'petfinder' ) );
+list( $pf_html_feat ) = array( Purrfect_Match::instance()->render_shortcode( array( 'featured' => 'newest' ) ) );
+pm_pl_same( pm_pl_output( Purrfect_Match::instance()->render_shortcode( array() ) ), pm_pl_output( $pf_html_feat ), 'on Petfinder the attribute is ignored: the Widget is unchanged' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) );
+
+// Staff pick: a box on the Pet screen, saved only with a nonce and the right; the sync leaves it alone.
+$pp = new Purrfect_Match_Pet_Pages();
+pm_pl_true( isset( $GLOBALS['pm_wp']['hooks']['add_meta_boxes_pm_pet'] ) && isset( $GLOBALS['pm_wp']['hooks']['save_post_pm_pet'] ), 'the Feature box is registered and saved' );
+ob_start();
+$pp->render_feature_box( (object) array( 'ID' => $fpost['p3'] ) );
+$box = ob_get_clean();
+pm_pl_true( false !== strpos( $box, 'name="pm_featured" value="1" checked' ) && false !== strpos( $box, 'nonce:pm_featured_nonce' ), 'it shows the tick and carries a nonce' );
+$GLOBALS['pm_wp']['caps'] = array( 'edit_post' );
+$_POST = array( 'pm_featured' => '1' );
+$pp->save_feature( $fpost['p1'] );
+pm_pl_same( '', get_post_meta( $fpost['p1'], '_pm_featured', true ), 'without the nonce nothing is saved' );
+$_POST = array( 'pm_featured' => '1', 'pm_featured_nonce' => 'nonce:pm_featured_nonce' );
+$GLOBALS['pm_wp']['caps'] = array();
+$pp->save_feature( $fpost['p1'] );
+pm_pl_same( '', get_post_meta( $fpost['p1'], '_pm_featured', true ), 'nor without the right to edit the Pet' );
+$GLOBALS['pm_wp']['caps'] = array( 'edit_post' );
+$pp->save_feature( $fpost['p1'] );
+pm_pl_same( '1', get_post_meta( $fpost['p1'], '_pm_featured', true ), 'with both, the Pet is featured' );
+$_POST = array( 'pm_featured_nonce' => 'nonce:pm_featured_nonce' );
+$pp->save_feature( $fpost['p3'] );
+pm_pl_same( '', get_post_meta( $fpost['p3'], '_pm_featured', true ), 'unticking it un-features it' );
+$_POST = array();
+$GLOBALS['pm_wp']['caps'] = array( 'manage_options' );
+pm_pl_serve( pm_o_pets( array_values( $fp ) ), array(), array( 'pages' => array() ) );
+Purrfect_Match_Pawlytics_Sync::run();
+pm_pl_same( '1', get_post_meta( $fpost['p1'], '_pm_featured', true ), 'a sync leaves a staff pick alone' );
 
 /* ---- The wp-config constant overrides the option ---------------------------- */
 

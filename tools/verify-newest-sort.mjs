@@ -193,7 +193,7 @@ function widgetDom( config ) {
 	const clear = element();
 	const shuffle = element();
 	// A Pawlytics Widget has no Size, and adds Sex and Good with.
-	const filters = ( config.pets ? [ 'breed', 'age', 'sex', 'good' ] : [ 'breed', 'size', 'age' ] ).map( function ( key ) {
+	const filters = ( config.featured ? [] : config.pets ? [ 'breed', 'age', 'sex', 'good' ] : [ 'breed', 'size', 'age' ] ).map( function ( key ) {
 		const select = element();
 		select.setAttribute( 'data-pm-filter', key );
 		select.setAttribute( 'data-pm-all', 'All ' + key + 's' );
@@ -208,8 +208,8 @@ function widgetDom( config ) {
 	root.querySelector = function ( selector ) {
 		const matches = {
 			'[data-pm-grid]': grid,
-			'[data-pm-chips]': chips,
-			'[data-pm-count]': count,
+			'[data-pm-chips]': config.featured ? null : chips,
+			'[data-pm-count]': config.featured ? null : count,
 			'[data-pm-status]': status,
 			'[data-pm-more]': more,
 			'[data-pm-shortlist]': config.applications ? shortlist : null,
@@ -307,6 +307,9 @@ async function runWidget( options ) {
 	};
 	if ( options.applications ) {
 		config.applications = options.applications;
+	}
+	if ( options.featured ) {
+		config.featured = options.featured;
 	}
 	if ( options.valueOrder ) {
 		config.valueOrder = options.valueOrder;
@@ -1512,6 +1515,15 @@ async function testPawlyticsFilters() {
 	assert.match( pf.grid.innerHTML, /<div class="pm-badge">Adult · Small<\/div>/, 'a Petfinder Card still shows its age group and size' );
 }
 
+async function testFeaturedStrip() {
+	// A strip has no filters, chips or count: the Widget still paints its Cards.
+	const result = await runWidget( { pets: PAWLYTICS_PETS, featured: 'newest', limit: 2, respond: function () { throw new Error( 'no fetch' ); } } );
+	assert.deepEqual( result.calls, [], 'a Featured strip makes no request' );
+	assert.equal( result.errors.length, 0, 'and reports no error' );
+	assert.match( result.grid.innerHTML, /Fixture One[\s\S]*Fixture Two/, 'it paints the picked Pets with the Widget\'s Card template' );
+	assert.match( result.grid.innerHTML, /class="pm-card/, 'as Cards' );
+}
+
 async function main() {
 	assertEs5ProductionSyntax();
 	await testAllowListAndDefaultParity();
@@ -1538,6 +1550,7 @@ async function main() {
 	await testHostedFormPrefill();
 	await testPawlytics();
 	await testPawlyticsFilters();
+	await testFeaturedStrip();
 	console.log( 'JAVASCRIPT SORT CONTRACT VERIFICATION PASSED' );
 }
 

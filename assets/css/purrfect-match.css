@@ -1272,3 +1272,6 @@
 .pm-wrap .pm-org-logo { max-width: 12rem; height: auto; }
 .pm-wrap .pm-org-name { font-weight: 800; margin: 0; }
 .pm-wrap .pm-org-address { font-style: normal; }
+
+/* A Featured strip: just the Cards. */
+.pm-wrap.pm-featured .pm-body { padding-top: 0; }

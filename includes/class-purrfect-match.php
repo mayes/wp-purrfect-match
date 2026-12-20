@@ -393,6 +393,7 @@ class Purrfect_Match {
 				'api_base'             => $options['api_base'],
 				's3_url'               => $options['s3_url'],
 				'petfinder_url'        => $options['petfinder_url'],
+				'featured'             => '',
 			),
 			$atts,
 			'purrfect_match'
@@ -415,6 +416,10 @@ class Purrfect_Match {
 		// one of two internal modes before it reaches the browser/GraphQL layer.
 		$sort         = is_scalar( $atts['sort'] ) ? strtolower( trim( (string) $atts['sort'] ) ) : 'default';
 		$atts['sort'] = in_array( $sort, array( 'default', 'newest' ), true ) ? $sort : 'default';
+
+		// Featured strip (Pawlytics only): newest, longest, foster or staff.
+		$featured         = is_scalar( $atts['featured'] ) ? strtolower( trim( (string) $atts['featured'] ) ) : '';
+		$atts['featured'] = in_array( $featured, array( 'newest', 'longest', 'foster', 'staff' ), true ) ? $featured : '';
 
 		$atts['organization'] = Purrfect_Match_Settings::parse_organizations( $atts['organization'] );
 
@@ -587,7 +592,14 @@ class Purrfect_Match {
 		// script renders these exactly as it renders Petfinder results.
 		if ( Purrfect_Match_Pawlytics_Sync::source_is_pawlytics() ) {
 			$config['source']             = 'pawlytics';
-			$config['pets']               = Purrfect_Match_Pet_Pages::cards( $config['type'], (string) ( $config['strings']['breedMix'] ?? '{breed} Mix' ) );
+			$mix                          = (string) ( $config['strings']['breedMix'] ?? '{breed} Mix' );
+			$config['pets']               = Purrfect_Match_Pet_Pages::cards( $config['type'], $mix );
+			if ( '' !== $atts['featured'] ) {
+				$count              = $atts['limit'] > 0 ? min( 12, $atts['limit'] ) : 4;
+				$config['pets']     = Purrfect_Match_Pet_Pages::featured( $atts['featured'], $count, $config['type'], $mix );
+				$config['featured'] = $atts['featured'];
+				$config['perPage']  = $count;
+			}
 			$config['petfinderMemberUrl'] = '';
 			$config['strings']['sex']      = __( 'Sex', 'purrfect-match' );
 			$config['strings']['goodWith'] = __( 'Good with', 'purrfect-match' );
@@ -677,6 +689,9 @@ class Purrfect_Match {
 		$this->instance_count++;
 		$instance_id = 'pm-' . $this->instance_count;
 		$config      = $this->build_config( $atts );
+		if ( ! empty( $config['featured'] ) && empty( $config['pets'] ) ) {
+			return ''; // An empty Featured strip shows nothing, not an empty box.
+		}
 		$schema_ld   = $this->build_schema_ld( $atts );
 		$brand_tokens = $this->brand_tokens( $atts['brand'] );
 

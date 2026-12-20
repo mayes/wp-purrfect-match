@@ -28,6 +28,7 @@ $pm_description  = empty( $atts['title'] ) ? __( 'Adoptable pets', 'purrfect-mat
 $pm_title        = str_replace( '-', '‑', (string) $atts['title'] );
 $pm_show_org_website = ! empty( $pm_org_website );
 $pm_is_pawlytics     = isset( $config['source'] ); // Pawlytics Listing source (ADR 0010).
+$pm_featured         = ! empty( $config['featured'] ); // A Featured strip: Cards only.
 
 if ( $pm_show_org_website ) {
 	$pm_org_host  = preg_replace( '/^www\./', '', strtolower( (string) wp_parse_url( $pm_org_website, PHP_URL_HOST ) ) );
@@ -43,18 +44,18 @@ if ( $pm_show_org_website ) {
 }
 ?>
 <section
-	class="pm-wrap pm-cols-<?php echo (int) $atts['columns']; ?>"
+	class="pm-wrap pm-cols-<?php echo (int) $atts['columns']; ?><?php echo $pm_featured ? ' pm-featured' : ''; ?>"
 	id="<?php echo esc_attr( $instance_id ); ?>"
 	data-pm-config="<?php echo esc_attr( wp_json_encode( $config ) ); ?>"
 	style="--pm-brand: <?php echo esc_attr( $atts['brand'] ); ?>; --pm-brand-rgb: <?php echo esc_attr( $brand_tokens['rgb'] ); ?>; --pm-on-brand: <?php echo esc_attr( $brand_tokens['contrast'] ); ?>;"
-	<?php if ( ! empty( $atts['title'] ) ) : ?>aria-labelledby="<?php echo esc_attr( $pm_title_id ); ?>"<?php else : ?>aria-label="<?php echo esc_attr( $pm_description ); ?>"<?php endif; ?>
+	<?php if ( ! empty( $atts['title'] ) && ! $pm_featured ) : ?>aria-labelledby="<?php echo esc_attr( $pm_title_id ); ?>"<?php else : ?>aria-label="<?php echo esc_attr( $pm_featured && ! empty( $atts['title'] ) ? (string) $atts['title'] : $pm_description ); ?>"<?php endif; ?>
 >
 	<?php if ( '' !== $pm_schema_ld ) : ?>
 		<script type="application/ld+json"><?php echo $pm_schema_ld; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- JSON-LD is generated with wp_json_encode(). ?></script>
 	<?php endif; ?>
 
 	<div class="pm-shell">
-		<header class="pm-banner">
+		<?php if ( ! $pm_featured ) : ?><header class="pm-banner">
 			<span class="pm-blob pm-blob-1" aria-hidden="true"></span>
 			<span class="pm-blob pm-blob-2" aria-hidden="true"></span>
 
@@ -180,16 +181,16 @@ if ( $pm_show_org_website ) {
 			</div>
 		</section>
 
-		<div class="pm-body">
-			<h3 class="pm-sr-only" id="<?php echo esc_attr( $pm_results_id ); ?>"><?php esc_html_e( 'Adoptable pets', 'purrfect-match' ); ?></h3>
+		<?php endif; ?><div class="pm-body">
+			<h<?php echo $pm_featured ? 2 : 3; ?> class="pm-sr-only" id="<?php echo esc_attr( $pm_results_id ); ?>"><?php esc_html_e( 'Adoptable pets', 'purrfect-match' ); ?></h<?php echo $pm_featured ? 2 : 3; ?>>
 			<?php if ( isset( $config['applications'] ) && Purrfect_Match_Settings::FORM_MODE_OFF === $config['applications']['adoptionFormMode'] ) : ?><p class="pm-paused" role="note"><?php echo esc_html( $config['applications']['pausedMessage'] ); ?></p>
 			<?php endif; ?><?php if ( isset( $config['applications'] ) ) : ?><div class="pm-shortlist" data-pm-shortlist></div>
 			<?php endif; ?><?php if ( isset( $config['applications']['applyUrl'] ) ) : ?><div class="pm-apply" data-pm-apply hidden></div>
-			<?php endif; ?><div class="pm-grid" data-pm-grid role="list" aria-labelledby="<?php echo esc_attr( $pm_results_id ); ?>" aria-busy="false"></div>
-			<?php if ( $pm_is_pawlytics ) : echo Purrfect_Match_Pet_Pages::index_html(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- each value escaped in index_html(). ?><?php endif; ?><noscript>
+			<?php endif; ?><?php if ( $pm_featured ) : ?><div class="pm-sr-only" data-pm-status role="status" aria-live="polite" aria-atomic="true"></div><?php endif; ?><div class="pm-grid" data-pm-grid role="list" aria-labelledby="<?php echo esc_attr( $pm_results_id ); ?>" aria-busy="false"></div>
+			<?php if ( $pm_is_pawlytics && ! $pm_featured ) : echo Purrfect_Match_Pet_Pages::index_html(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- each value escaped in index_html(). ?><?php endif; ?><noscript>
 				<div class="pm-state">
 					<h4 class="pm-state-title"><?php esc_html_e( 'Turn on JavaScript to see our adoptable pets', 'purrfect-match' ); ?></h4>
-					<p class="pm-state-text"><?php echo $pm_is_pawlytics ? esc_html__( 'Every pet is listed above.', 'purrfect-match' ) : esc_html__( 'The live listings load in your browser.', 'purrfect-match' ); ?></p>
+					<p class="pm-state-text"><?php echo $pm_is_pawlytics && ! $pm_featured ? esc_html__( 'Every pet is listed above.', 'purrfect-match' ) : esc_html__( 'The live listings load in your browser.', 'purrfect-match' ); ?></p>
 					<?php
 					$pm_noscript_links = array_filter(
 						array(

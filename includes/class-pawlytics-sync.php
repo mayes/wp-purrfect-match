@@ -217,7 +217,27 @@ class Purrfect_Match_Pawlytics_Sync {
 			'fee'                => $fee,
 			'status'             => isset( $record['status'] ) && is_string( $record['status'] ) ? substr( Purrfect_Match_Pet_Outcomes::key( Purrfect_Match_REST::clean_text( $record['status'], 40 ) ), 0, 40 ) : '',
 			'needs_foster'       => isset( $record['needs_foster'] ) && true === $record['needs_foster'],
+			'since'              => self::since( $record ),
 		);
+	}
+
+	/**
+	 * When the Pet came in: the date of its latest intake event, from the
+	 * event's type and date only (never the people in it).
+	 *
+	 * @param array $record Raw record.
+	 * @return string Y-m-d, or ''.
+	 */
+	protected static function since( array $record ) {
+		$latest = '';
+		foreach ( isset( $record['events'] ) && is_array( $record['events'] ) ? $record['events'] : array() as $event ) {
+			$type = is_array( $event ) ? Purrfect_Match_Pet_Outcomes::key( isset( $event['type'] ) ? $event['type'] : null ) : '';
+			$date = is_array( $event ) && isset( $event['date'] ) && is_string( $event['date'] ) ? substr( $event['date'], 0, 10 ) : '';
+			if ( in_array( $type, Purrfect_Match_Site_Numbers::INTAKE_TYPES, true ) && 1 === preg_match( '/^(\d{4})-(\d{2})-(\d{2})$/', $date, $m ) && checkdate( (int) $m[2], (int) $m[3], (int) $m[1] ) && $date > $latest ) {
+				$latest = $date;
+			}
+		}
+		return $latest;
 	}
 
 	/**
