@@ -58,14 +58,120 @@ class Purrfect_Match_Pet_Pages {
 	}
 
 	/**
+	 * Whole years and months from an estimated birth date to $now.
+	 *
+	 * @param string   $birth Y-m-d.
+	 * @param int|null $now   Timestamp (tests pass a fixed one).
+	 * @return int[]|null array( years, months ), null when unknown or in the future.
+	 */
+	protected static function age_parts( $birth, $now = null ) {
+		if ( ! is_string( $birth ) || 1 !== preg_match( '/^(\d{4})-(\d{2})-(\d{2})$/', $birth, $m ) ) {
+			return null;
+		}
+		$now = null === $now ? time() : (int) $now;
+		$y   = (int) gmdate( 'Y', $now ) - (int) $m[1];
+		$mo  = (int) gmdate( 'n', $now ) - (int) $m[2];
+		if ( (int) gmdate( 'j', $now ) < (int) $m[3] ) {
+			$mo--;
+		}
+		if ( $mo < 0 ) {
+			$y--;
+			$mo += 12;
+		}
+		return $y < 0 ? null : array( $y, $mo );
+	}
+
+	/**
+	 * A real age: "2 years, 3 months", "5 months", "Under 1 month".
+	 *
+	 * @param string   $birth Y-m-d.
+	 * @param int|null $now   Timestamp.
+	 * @return string '' when unknown.
+	 */
+	public static function age_text( $birth, $now = null ) {
+		$parts = self::age_parts( $birth, $now );
+		if ( null === $parts ) {
+			return '';
+		}
+		list( $years, $months ) = $parts;
+		/* translators: %d: number of years. */
+		$y = sprintf( _n( '%d year', '%d years', $years, 'purrfect-match' ), $years );
+		/* translators: %d: number of months. */
+		$m = sprintf( _n( '%d month', '%d months', $months, 'purrfect-match' ), $months );
+		if ( $years > 0 ) {
+			/* translators: 1: years, e.g. "2 years", 2: months, e.g. "3 months". */
+			return $months > 0 ? sprintf( __( '%1$s, %2$s', 'purrfect-match' ), $y, $m ) : $y;
+		}
+		return $months > 0 ? $m : __( 'Under 1 month', 'purrfect-match' );
+	}
+
+	/**
+	 * The age group, for the Age filter: Baby (under 1), Young (1–2), Adult
+	 * (3–7), Senior (8 and over).
+	 *
+	 * @param string   $birth Y-m-d.
+	 * @param int|null $now   Timestamp.
+	 * @return string '' when unknown.
+	 */
+	public static function age_group( $birth, $now = null ) {
+		$parts = self::age_parts( $birth, $now );
+		if ( null === $parts ) {
+			return '';
+		}
+		if ( $parts[0] < 1 ) {
+			return __( 'Baby', 'purrfect-match' );
+		}
+		if ( $parts[0] < 3 ) {
+			return __( 'Young', 'purrfect-match' );
+		}
+		return $parts[0] < 8 ? __( 'Adult', 'purrfect-match' ) : __( 'Senior', 'purrfect-match' );
+	}
+
+	/**
+	 * What the Good with filter offers a Pet under: every group it is not
+	 * known to be bad with. An unknown flag never hides a Pet.
+	 *
+	 * @param int $post_id Pet post.
+	 * @return string[]
+	 */
+	protected static function good_with( $post_id ) {
+		$out = array();
+		foreach ( array(
+			'_pm_pl_good_with_dogs'     => __( 'Dogs', 'purrfect-match' ),
+			'_pm_pl_good_with_cats'     => __( 'Cats', 'purrfect-match' ),
+			'_pm_pl_good_with_children' => __( 'Children', 'purrfect-match' ),
+		) as $key => $label ) {
+			if ( '0' !== (string) get_post_meta( $post_id, $key, true ) ) {
+				$out[] = $label;
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * A Pet's sex as shown.
+	 *
+	 * @param int $post_id Pet post.
+	 * @return string
+	 */
+	protected static function sex_label( $post_id ) {
+		$sex = (string) get_post_meta( $post_id, '_pm_pl_sex', true );
+		if ( 'male' === $sex ) {
+			return __( 'Male', 'purrfect-match' );
+		}
+		return 'female' === $sex ? __( 'Female', 'purrfect-match' ) : '';
+	}
+
+	/**
 	 * The Widget's Cards from Pet posts, in the shape the script renders,
 	 * with a few extra public fields. Public fields only (ADR 0008).
 	 *
-	 * @param string $type Animal type setting ('' for any).
-	 * @param string $mix  Breed-mix pattern, "{breed}" replaced.
+	 * @param string   $type Animal type setting ('' for any).
+	 * @param string   $mix  Breed-mix pattern, "{breed}" replaced.
+	 * @param int|null $now  Timestamp for ages (tests pass a fixed one).
 	 * @return array[]
 	 */
-	public static function cards( $type = '', $mix = '{breed} Mix' ) {
+	public static function cards( $type = '', $mix = '{breed} Mix', $now = null ) {
 		$wanted = preg_replace( '/[^a-z0-9]/', '', strtolower( (string) $type ) );
 		$cards  = array();
 		foreach ( self::post_ids() as $post_id ) {
@@ -95,19 +201,22 @@ class Purrfect_Match_Pet_Pages {
 					break;
 				}
 			}
+			$birth   = (string) get_post_meta( $post_id, '_pm_pl_birth', true );
 			$cards[] = array(
 				'id'       => (string) get_post_meta( $post_id, '_pm_pl_id', true ),
 				'name'     => (string) $post->post_title,
 				'breed'    => $breed,
 				'size'     => '',
-				'age'      => '',
+				'age'      => self::age_group( $birth, $now ),
+				'ageText'  => self::age_text( $birth, $now ),
 				'city'     => '',
 				'state'    => '',
 				'bio'      => self::plain_story( $post->post_content ),
 				'photo'    => $photo,
 				'url'      => (string) get_permalink( $post_id ),
 				'internal' => true,
-				'sex'      => (string) get_post_meta( $post_id, '_pm_pl_sex', true ),
+				'sex'      => self::sex_label( $post_id ),
+				'good'     => self::good_with( $post_id ),
 			);
 		}
 		return $cards;
@@ -153,9 +262,13 @@ class Purrfect_Match_Pet_Pages {
 	 */
 	public static function panel_html( $post_id ) {
 		$rows = array();
-		$sex  = (string) get_post_meta( $post_id, '_pm_pl_sex', true );
-		if ( 'male' === $sex || 'female' === $sex ) {
-			$rows[ __( 'Sex', 'purrfect-match' ) ] = 'male' === $sex ? __( 'Male', 'purrfect-match' ) : __( 'Female', 'purrfect-match' );
+		$age  = self::age_text( (string) get_post_meta( $post_id, '_pm_pl_birth', true ) );
+		if ( '' !== $age ) {
+			$rows[ __( 'Age', 'purrfect-match' ) ] = $age;
+		}
+		$sex = self::sex_label( $post_id );
+		if ( '' !== $sex ) {
+			$rows[ __( 'Sex', 'purrfect-match' ) ] = $sex;
 		}
 		$flags = array(
 			'_pm_pl_good_with_dogs'     => __( 'Good with dogs', 'purrfect-match' ),
@@ -172,7 +285,7 @@ class Purrfect_Match_Pet_Pages {
 			}
 		}
 
-		$html = '<div class="pm-wrap pm-pet-panel">';
+		$html = '<div class="pm-wrap pm-pet-panel">' . self::gallery_html( $post_id );
 		$pl   = (string) get_post_meta( $post_id, '_pm_pl_id', true );
 		if ( '' !== $pl && in_array( $pl, Purrfect_Match_Applications::pending_pet_ids(), true ) ) {
 			$html .= '<p class="pm-pending-row"><span class="pm-pending">' . esc_html__( 'Adoption pending', 'purrfect-match' ) . '</span></p>';
@@ -199,6 +312,52 @@ class Purrfect_Match_Pet_Pages {
 			$html .= '<p><a class="pm-cta pm-cta-adopt" href="' . esc_url( $apply ) . '" target="_blank" rel="noopener noreferrer">' . esc_html__( 'Apply to adopt', 'purrfect-match' ) . '<span class="pm-sr-only"> ' . esc_html__( '(opens in a new tab)', 'purrfect-match' ) . '</span></a></p>';
 		}
 		return $html . '</div>';
+	}
+
+	/**
+	 * The Pet page's photo gallery: every photo, each a link to its largest
+	 * size, with alt text and a fixed square box so nothing shifts as it loads.
+	 *
+	 * @param int $post_id Pet post.
+	 * @return string HTML ('' with no photos).
+	 */
+	public static function gallery_html( $post_id ) {
+		$photos = get_post_meta( $post_id, '_pm_pl_images', true );
+		$name   = (string) get_the_title( $post_id );
+		$items  = array();
+		foreach ( is_array( $photos ) ? $photos : array() as $photo ) {
+			if ( ! is_array( $photo ) ) {
+				continue;
+			}
+			$sizes = array();
+			foreach ( array( 'url_256' => 256, 'url_640' => 640, 'url_1080' => 1080 ) as $key => $width ) {
+				if ( ! empty( $photo[ $key ] ) && 1 === preg_match( '#^https?://#i', (string) $photo[ $key ] ) ) {
+					$sizes[ $width ] = (string) $photo[ $key ];
+				}
+			}
+			if ( $sizes ) {
+				$items[] = $sizes;
+			}
+		}
+		if ( ! $items ) {
+			return '';
+		}
+		$total = count( $items );
+		$html  = '<ul class="pm-gallery" aria-label="' . esc_attr( sprintf( /* translators: %s: pet name. */ __( 'Photos of %s', 'purrfect-match' ), $name ) ) . '">';
+		foreach ( $items as $i => $sizes ) {
+			$src    = isset( $sizes[640] ) ? $sizes[640] : reset( $sizes );
+			$large  = end( $sizes );
+			$srcset = array();
+			foreach ( $sizes as $width => $url ) {
+				$srcset[] = esc_url( $url ) . ' ' . $width . 'w';
+			}
+			/* translators: 1: photo number, 2: number of photos, 3: pet name. */
+			$alt   = sprintf( __( 'Photo %1$d of %2$d of %3$s', 'purrfect-match' ), $i + 1, $total, $name );
+			$html .= '<li><a class="pm-gallery-link" href="' . esc_url( $large ) . '">'
+				. '<img src="' . esc_url( $src ) . '" srcset="' . esc_attr( implode( ', ', $srcset ) ) . '" sizes="(min-width: 48rem) 33vw, 100vw" width="640" height="640" alt="' . esc_attr( $alt ) . '"' . ( $i > 0 ? ' loading="lazy"' : '' ) . ' decoding="async" />'
+				. '<span class="pm-sr-only"> ' . esc_html__( '(full size)', 'purrfect-match' ) . '</span></a></li>';
+		}
+		return $html . '</ul>';
 	}
 
 	/**

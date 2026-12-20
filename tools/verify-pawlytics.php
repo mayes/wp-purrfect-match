@@ -772,7 +772,7 @@ pm_pl_same( array( 'Fixture Cat Four', 'Fixture Cat One', 'Fixture Cat Two' ), (
 	return $names;
 } )(), 'the Animal type setting (cat) lists the cats and leaves the dog out' );
 $cat_a = $by_name['Fixture Cat One'];
-pm_pl_same( array( $PET_A, true, 'https://img.example.test/1-640.jpg', 'female', 'Domestic Shorthair Mix', 'https://example.test/pets/fixture-cat-one-a1b2c3/' ), array( $cat_a['id'], $cat_a['internal'], $cat_a['photo'], $cat_a['sex'], $cat_a['breed'], $cat_a['url'] ), 'a Card carries its id, the first photo, sex, breed and the Pet page link, marked as a page on this site' );
+pm_pl_same( array( $PET_A, true, 'https://img.example.test/1-640.jpg', 'Female', 'Domestic Shorthair Mix', 'https://example.test/pets/fixture-cat-one-a1b2c3/' ), array( $cat_a['id'], $cat_a['internal'], $cat_a['photo'], $cat_a['sex'], $cat_a['breed'], $cat_a['url'] ), 'a Card carries its id, the first photo, sex, breed and the Pet page link, marked as a page on this site' );
 pm_pl_true( 'Staff rewrote this story.' === $cat_a['bio'] && false === strpos( $cat_a['bio'], '<' ), 'its bio is the Story as plain text' );
 pm_pl_true( false === strpos( $html_pl . json_encode( $config_pl ), 'SENTINEL' ) && false === strpos( $html_pl, 'ABCDEF' ), 'no sensitive field and not the key reach the page' );
 pm_pl_true( false === strpos( json_encode( $config_pl ), 'api.pawlytics.com' ), 'and the Pawlytics address is not in the page either' );
@@ -1552,6 +1552,72 @@ pm_pl_same( null, Purrfect_Match_Pet_Pages::structured_data( $other ), 'a post t
 pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY, 'seo' => 0 ) );
 pm_pl_same( '', $head( $post_p ), 'with the SEO setting off there is none' );
 pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) );
+
+/* ---- Ticket 07: Good-with and Sex filters, real ages, galleries ------------------- */
+
+$NOW = gmmktime( 12, 0, 0, 6, 10, 2026 ); // 10 June 2026, fixed.
+foreach ( array(
+	'2024-03-05' => array( '2 years, 3 months', 'Young' ),
+	'2024-06-10' => array( '2 years', 'Young' ),
+	'2025-06-10' => array( '1 year', 'Young' ),
+	'2025-06-11' => array( '11 months', 'Baby' ),
+	'2026-01-11' => array( '4 months', 'Baby' ),
+	'2026-05-10' => array( '1 month', 'Baby' ),
+	'2026-06-10' => array( 'Under 1 month', 'Baby' ),
+	'2023-06-11' => array( '2 years, 11 months', 'Young' ),
+	'2023-06-10' => array( '3 years', 'Adult' ),
+	'2018-06-11' => array( '7 years, 11 months', 'Adult' ),
+	'2018-06-10' => array( '8 years', 'Senior' ),
+	'2026-06-11' => array( '', '' ),
+	'not-a-date' => array( '', '' ),
+	''           => array( '', '' ),
+) as $birth => $expect ) {
+	pm_pl_same( $expect, array( Purrfect_Match_Pet_Pages::age_text( $birth, $NOW ), Purrfect_Match_Pet_Pages::age_group( $birth, $NOW ) ), 'born ' . ( '' === $birth ? '(unknown)' : $birth ) . ' is "' . $expect[0] . '", group "' . $expect[1] . '" on 10 June 2026' );
+}
+
+$g_a = pm_pl_record( 'e1000000-0000-4000-8000-000000000001', 'Gallery Cat', 'adoptable' ); // dogs yes, cats no, children unknown; born 2024-03-05.
+$g_b = pm_pl_record( 'e2000000-0000-4000-8000-000000000002', 'No Birth Cat', 'adoptable', array( 'pet' => array( 'estimated_birth_date' => null, 'gender' => 'Male', 'good_with_dogs' => false, 'good_with_cats' => null, 'good_with_children' => true, 'images' => array() ) ) );
+pm_s4_fresh( pm_o_pets( array( $g_a, $g_b ) ) );
+$post_ga = pm_pl_post_for( $g_a['id'] );
+$post_gb = pm_pl_post_for( $g_b['id'] );
+$cards = array();
+foreach ( Purrfect_Match_Pet_Pages::cards( 'cat', '{breed} Mix', $NOW ) as $card ) {
+	$cards[ $card['name'] ] = $card;
+}
+pm_pl_same( array( 'Young', '2 years, 3 months', 'Female', array( 'Dogs', 'Children' ) ), array( $cards['Gallery Cat']['age'], $cards['Gallery Cat']['ageText'], $cards['Gallery Cat']['sex'], $cards['Gallery Cat']['good'] ), 'a Card carries its age group (for the filter), its real age, its sex, and who it can live with: dogs yes, cats no, children unknown (still offered)' );
+pm_pl_same( array( '', '', 'Male', array( 'Cats', 'Children' ) ), array( $cards['No Birth Cat']['age'], $cards['No Birth Cat']['ageText'], $cards['No Birth Cat']['sex'], $cards['No Birth Cat']['good'] ), 'with no birth date there is no age to show or filter by (Pawlytics gives no age group); a flag that is unknown never hides a Pet' );
+
+// The Widget offers Sex and Good with on a Pawlytics site, and no Size (Pawlytics has none).
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) );
+list( $html_f, $config_f ) = pm_pl_render();
+pm_pl_true( false !== strpos( $html_f, 'data-pm-filter="sex"' ) && false !== strpos( $html_f, 'data-pm-filter="good"' ) && false === strpos( $html_f, 'data-pm-filter="size"' ), 'a Pawlytics Widget offers Sex and Good with filters, and no Size' );
+pm_pl_true( false !== strpos( $html_f, 'pm-filters pm-filters-4' ), 'four filters across' );
+pm_pl_true( 1 === preg_match( '#<label class="pm-label" for="pm-\d+-sex">Sex</label>#', $html_f ) && 1 === preg_match( '#<label class="pm-label" for="pm-\d+-good">Good with</label>#', $html_f ), 'each with its label' );
+pm_pl_same( array( 'Sex', 'Good with' ), array( $config_f['strings']['sex'], $config_f['strings']['goodWith'] ), 'and its Chip wording' );
+pm_pl_same( array( 'Female', 'Male' ), $config_f['valueOrder']['sex'], 'and the dropdown order, in the site\'s language' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY, 'hide_breed' => 1 ) );
+list( $html_hb ) = pm_pl_render();
+pm_pl_true( false !== strpos( $html_hb, 'pm-filters pm-filters-3' ) && false === strpos( $html_hb, 'data-pm-filter="breed"' ), 'with breeds hidden, three' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'petfinder' ) );
+list( $html_pf7, $config_pf7 ) = pm_pl_render();
+pm_pl_true( false === strpos( $html_pf7, 'data-pm-filter="sex"' ) && false !== strpos( $html_pf7, 'data-pm-filter="size"' ) && ! isset( $config_pf7['strings']['sex'] ), 'a Petfinder Widget keeps Size and gains nothing' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) );
+
+// The Pet page: real age, and an accessible gallery.
+$GLOBALS['pm_wp']['posts'][ $post_ga ]['post_title'] = 'Gallery <b>Cat</b>';
+$GLOBALS['pm_wp']['query'] = array( 'singular' => 'pm_pet', 'id' => $post_ga, 'loop' => true );
+$pg = ( new Purrfect_Match_Pet_Pages() )->add_details( '' );
+$GLOBALS['pm_wp']['query'] = array();
+pm_pl_true( 1 === preg_match( '#<dt>Age</dt><dd>\d+ years?(, \d+ months?)?</dd>#', $pg ), 'the Pet page shows its real age' );
+pm_pl_true( 1 === preg_match( '#<ul class="pm-gallery" aria-label="Photos of Gallery &lt;b&gt;Cat&lt;/b&gt;">#', $pg ), 'and a labelled photo gallery (the name escaped)' );
+pm_pl_same( 2, substr_count( $pg, '<li><a class="pm-gallery-link"' ), 'with every photo' );
+pm_pl_true( 1 === preg_match( '#<a class="pm-gallery-link" href="https://img\.example\.test/1-1080\.jpg"><img src="https://img\.example\.test/1-640\.jpg" srcset="https://img\.example\.test/1-256\.jpg 256w, https://img\.example\.test/1-640\.jpg 640w, https://img\.example\.test/1-1080\.jpg 1080w" sizes="[^"]+" width="640" height="640" alt="Photo 1 of 2 of Gallery &lt;b&gt;Cat&lt;/b&gt;" decoding="async" />#', $pg ), 'in order, each a link to its largest size, with every size offered, its box size fixed (no layout shift) and alt text' );
+pm_pl_true( 1 === preg_match( '#alt="Photo 2 of 2 of [^"]*" loading="lazy"#', $pg ), 'later photos load lazily (the first doesn\'t)' );
+pm_pl_true( false !== strpos( $pg, '<span class="pm-sr-only"> (full size)</span></a>' ), 'and each link says where it goes' );
+$GLOBALS['pm_wp']['meta'][ $post_ga ]['_pm_pl_images'] = array( array( array( 'url_256' => 'javascript:alert(1)', 'url_640' => 'ftp://x.test/a.jpg' ), array( 'url_256' => 'https://img.example.test/only-256.jpg' ) ) );
+$pg2 = Purrfect_Match_Pet_Pages::gallery_html( $post_ga );
+pm_pl_true( 1 === substr_count( $pg2, '<li>' ) && false === stripos( $pg2, 'javascript' ) && false === strpos( $pg2, 'ftp:' ) && false !== strpos( $pg2, 'src="https://img.example.test/only-256.jpg"' ), 'only web photo links are shown, and a small-only photo still shows' );
+pm_pl_same( '', Purrfect_Match_Pet_Pages::gallery_html( $post_gb ), 'a Pet with no photos has no gallery' );
 
 /* ---- The wp-config constant overrides the option ---------------------------- */
 

@@ -192,7 +192,8 @@ function widgetDom( config ) {
 	const controlsSection = element();
 	const clear = element();
 	const shuffle = element();
-	const filters = [ 'breed', 'size', 'age' ].map( function ( key ) {
+	// A Pawlytics Widget has no Size, and adds Sex and Good with.
+	const filters = ( config.pets ? [ 'breed', 'age', 'sex', 'good' ] : [ 'breed', 'size', 'age' ] ).map( function ( key ) {
 		const select = element();
 		select.setAttribute( 'data-pm-filter', key );
 		select.setAttribute( 'data-pm-all', 'All ' + key + 's' );
@@ -247,7 +248,9 @@ function widgetDom( config ) {
 	};
 
 	return {
-		controls: { breed: filters[ 0 ], size: filters[ 1 ], age: filters[ 2 ], clear: clear, shuffle: shuffle },
+		controls: config.pets
+			? { breed: filters[ 0 ], age: filters[ 1 ], sex: filters[ 2 ], good: filters[ 3 ], clear: clear, shuffle: shuffle }
+			: { breed: filters[ 0 ], size: filters[ 1 ], age: filters[ 2 ], clear: clear, shuffle: shuffle },
 		count: count,
 		document: document,
 		grid: grid,
@@ -304,6 +307,9 @@ async function runWidget( options ) {
 	};
 	if ( options.applications ) {
 		config.applications = options.applications;
+	}
+	if ( options.valueOrder ) {
+		config.valueOrder = options.valueOrder;
 	}
 	if ( options.pets ) {
 		config.source = 'pawlytics';
@@ -1468,6 +1474,44 @@ async function testPawlytics() {
 	assert.match( pf.grid.innerHTML, /pm-name-link" href="[^"]*" target="_blank" rel="noopener noreferrer"/, 'and its Cards still open Petfinder in a new tab' );
 }
 
+async function testPawlyticsFilters() {
+	const pets = [
+		{ id: 'g1', name: 'Dog Friend', breed: 'Tabby', age: 'Young', ageText: '2 years, 3 months', size: '', bio: '', photo: '', url: 'https://rescue.example.org/pets/g1/', internal: true, sex: 'Female', good: [ 'Dogs', 'Children' ] },
+		{ id: 'g2', name: 'Cat Only', breed: 'Tabby', age: 'Adult', ageText: '4 years', size: '', bio: '', photo: '', url: 'https://rescue.example.org/pets/g2/', internal: true, sex: 'Male', good: [ 'Cats' ] },
+		{ id: 'g3', name: 'Unknown Flags', breed: 'Tabby', age: '', ageText: '', size: '', bio: '', photo: '', url: 'https://rescue.example.org/pets/g3/', internal: true, sex: '', good: [ 'Dogs', 'Cats', 'Children' ] }
+	];
+	const result = await runWidget( { pets: pets, limit: 10, strings: { sex: 'Sex', goodWith: 'Good with' }, respond: function () { throw new Error( 'no fetch' ); } } );
+	// The server's order (in the site's language) wins over the script's English list.
+	const translated = await runWidget( { pets: [ Object.assign( {}, pets[ 0 ], { sex: 'Weiblich' } ), Object.assign( {}, pets[ 1 ], { sex: 'Männlich' } ) ], valueOrder: { sex: [ 'Weiblich', 'Männlich' ] }, limit: 10, respond: function () { throw new Error( 'no fetch' ); } } );
+	assert.deepEqual( translated.controls.sex.options.map( function ( o ) { return o.value; } ), [ 'all', 'Weiblich', 'Männlich' ], 'a translated site keeps the sensible order the server sends' );
+	assert.deepEqual( result.controls.sex.options.map( function ( o ) { return o.value; } ), [ 'all', 'Female', 'Male' ], 'the Sex filter offers the sexes present' );
+	assert.deepEqual( result.controls.good.options.map( function ( o ) { return o.value; } ), [ 'all', 'Dogs', 'Cats', 'Children' ], 'Good with offers each group once, in a sensible order' );
+	assert.match( result.grid.innerHTML, /<div class="pm-badge">2 years, 3 months<\/div>/, 'a Card shows the real age' );
+	assert.doesNotMatch( result.grid.innerHTML, /pm-badge">Young/, 'not the age group' );
+
+	result.controls.good.value = 'Dogs';
+	result.controls.good.dispatch( 'change' );
+	assert.match( result.grid.innerHTML, /Dog Friend/, 'Good with dogs keeps a Pet known to be fine with dogs' );
+	assert.match( result.grid.innerHTML, /Unknown Flags/, 'and one whose flag is unknown (never hidden wrongly)' );
+	assert.doesNotMatch( result.grid.innerHTML, /Cat Only/, 'and leaves out one known not to be' );
+	assert.match( result.chips.innerHTML, /Good with: Dogs/, 'the filter shows as a Chip like the others' );
+
+	result.controls.sex.value = 'Male';
+	result.controls.sex.dispatch( 'change' );
+	assert.doesNotMatch( result.grid.innerHTML, /Dog Friend|Cat Only|Unknown Flags/, 'filters combine: no male Pet is fine with dogs here' );
+	assert.match( result.chips.innerHTML, /Sex: Male/, 'with a Chip for each' );
+	result.controls.good.value = 'all';
+	result.controls.good.dispatch( 'change' );
+	assert.match( result.grid.innerHTML, /Cat Only/, 'and lifting one shows the Pets the other allows' );
+	assert.doesNotMatch( result.grid.innerHTML, /Dog Friend/, 'and still applies the other' );
+
+	// A Petfinder Card (no real age) still shows its age group and size.
+	const one = animal( 'pf-1', 'Petfinder Pet' );
+	one.physical = { age: { label: 'Adult' }, size: { label: 'Small' }, breed: { primary: 'Tabby' } };
+	const pf = await runWidget( { respond: function () { return searchResponse( [ one ] ); } } );
+	assert.match( pf.grid.innerHTML, /<div class="pm-badge">Adult · Small<\/div>/, 'a Petfinder Card still shows its age group and size' );
+}
+
 async function main() {
 	assertEs5ProductionSyntax();
 	await testAllowListAndDefaultParity();
@@ -1493,6 +1537,7 @@ async function main() {
 	await testAdoptionPending();
 	await testHostedFormPrefill();
 	await testPawlytics();
+	await testPawlyticsFilters();
 	console.log( 'JAVASCRIPT SORT CONTRACT VERIFICATION PASSED' );
 }
 

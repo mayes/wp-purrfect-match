@@ -571,6 +571,14 @@ class Purrfect_Match {
 			$config['source']             = 'pawlytics';
 			$config['pets']               = Purrfect_Match_Pet_Pages::cards( $config['type'], (string) ( $config['strings']['breedMix'] ?? '{breed} Mix' ) );
 			$config['petfinderMemberUrl'] = '';
+			$config['strings']['sex']      = __( 'Sex', 'purrfect-match' );
+			$config['strings']['goodWith'] = __( 'Good with', 'purrfect-match' );
+			// Dropdown order in the site's language (the script's own list is English).
+			$config['valueOrder'] = array(
+				'age'  => array( __( 'Baby', 'purrfect-match' ), __( 'Young', 'purrfect-match' ), __( 'Adult', 'purrfect-match' ), __( 'Senior', 'purrfect-match' ) ),
+				'sex'  => array( __( 'Female', 'purrfect-match' ), __( 'Male', 'purrfect-match' ) ),
+				'good' => array( __( 'Dogs', 'purrfect-match' ), __( 'Cats', 'purrfect-match' ), __( 'Children', 'purrfect-match' ) ),
+			);
 		}
 
 		// Only sites with the Applications module on carry its settings.

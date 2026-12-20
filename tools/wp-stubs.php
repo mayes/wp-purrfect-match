@@ -520,6 +520,18 @@ if ( ! function_exists( 'get_current_screen' ) ) {
 		return ! empty( $GLOBALS['pm_wp']['screen'] ) ? (object) array( 'id' => $GLOBALS['pm_wp']['screen'] ) : null;
 	}
 }
+if ( ! function_exists( 'esc_attr_x' ) ) {
+	function esc_attr_x( $text, $context, $domain = 'default' ) {
+		unset( $context, $domain );
+		return esc_attr( $text );
+	}
+}
+if ( ! function_exists( 'esc_html_x' ) ) {
+	function esc_html_x( $text, $context, $domain = 'default' ) {
+		unset( $context, $domain );
+		return esc_html( $text );
+	}
+}
 if ( ! function_exists( '_n' ) ) {
 	function _n( $single, $plural, $number, $domain = 'default' ) {
 		unset( $domain );

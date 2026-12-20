@@ -400,6 +400,7 @@
 }
 
 .pm-filters-2 { --pm-filter-cols: 2; }
+.pm-wrap .pm-filters-4 { --pm-filter-cols: 4; }
 
 .pm-field { min-width: 0; }
 
@@ -1258,3 +1259,10 @@
 .pm-wrap .pm-pet-facts { display: grid; grid-template-columns: max-content 1fr; gap: .35rem 1rem; margin: 0 0 1rem; }
 .pm-wrap .pm-pet-facts dt { font-weight: 700; }
 .pm-wrap .pm-pet-facts dd { margin: 0; }
+
+/* Pet page gallery: square boxes reserve the space, so nothing shifts as photos load. */
+.pm-wrap .pm-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); gap: .5rem; margin: 0 0 1rem; padding: 0; list-style: none; }
+.pm-wrap .pm-gallery li { margin: 0; }
+.pm-wrap .pm-gallery-link { display: block; border-radius: .5rem; overflow: hidden; }
+.pm-wrap .pm-gallery-link:focus-visible { outline: 3px solid var(--pm-brand); outline-offset: 2px; }
+.pm-wrap .pm-gallery img { display: block; width: 100%; height: auto; aspect-ratio: 1 / 1; object-fit: cover; }

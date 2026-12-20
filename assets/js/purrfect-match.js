@@ -68,10 +68,13 @@
 	// Order dropdown values sensibly instead of plain alphabetical.
 	var VALUE_ORDER = {
 		size: [ 'Small', 'Medium', 'Large', 'Extra Large', 'X-Large' ],
-		age: [ 'Baby', 'Kitten', 'Puppy', 'Young', 'Adult', 'Senior', 'Mature' ]
+		age: [ 'Baby', 'Kitten', 'Puppy', 'Young', 'Adult', 'Senior', 'Mature' ],
+		sex: [ 'Female', 'Male' ],
+		good: [ 'Dogs', 'Cats', 'Children' ]
 	};
 
-	var FILTER_ORDER = [ 'breed', 'size', 'age' ];
+	// sex and good only exist in the markup on a Pawlytics site.
+	var FILTER_ORDER = [ 'breed', 'size', 'age', 'sex', 'good' ];
 
 	// Per-request page size when fetching the full set (kept small for safety).
 	var PAGE_SIZE = 24;
@@ -670,7 +673,9 @@
 		var filterLabels = {
 			breed: message( 'breed', 'Breed' ),
 			size: message( 'size', 'Size' ),
-			age: message( 'age', 'Age' )
+			age: message( 'age', 'Age' ),
+			sex: message( 'sex', 'Sex' ),
+			good: message( 'goodWith', 'Good with' )
 		};
 
 		var grid = root.querySelector( '[data-pm-grid]' );
@@ -737,17 +742,21 @@
 			var seen = {};
 			var out = [];
 			list.forEach( function ( item ) {
-				var v = item[ key ];
-				if ( v && ! seen[ v ] ) {
-					seen[ v ] = true;
-					out.push( v );
-				}
+				// A list value (Good with) offers each of its entries.
+				var vs = Array.isArray( item[ key ] ) ? item[ key ] : [ item[ key ] ];
+				vs.forEach( function ( v ) {
+					if ( v && ! seen[ v ] ) {
+						seen[ v ] = true;
+						out.push( v );
+					}
+				} );
 			} );
 			return out;
 		}
 
 		function sortValues( key, values ) {
-			var order = VALUE_ORDER[ key ];
+			// The server may send the order in the site's language (Pawlytics filters).
+			var order = ( cfg.valueOrder && Array.isArray( cfg.valueOrder[ key ] ) ) ? cfg.valueOrder[ key ] : VALUE_ORDER[ key ];
 			if ( ! order ) {
 				return values.slice().sort( function ( a, b ) {
 					return a.localeCompare( b );
@@ -1422,7 +1431,8 @@
 			var loc = escapeHtml( [ cat.city, cat.state ].filter( Boolean ).join( ', ' ) );
 			var photo = escapeHtml( safeUrl( cat.photo ) );
 			var url = escapeHtml( safeUrl( cat.url ) );
-			var badge = escapeHtml( [ cat.age, cat.size ].filter( Boolean ).join( ' · ' ) );
+			// A real age (Pawlytics) reads better on the Card than its age group.
+			var badge = escapeHtml( [ cat.ageText || cat.age, cat.size ].filter( Boolean ).join( ' · ' ) );
 			var hasStory = !! ( cfg.showBios && cat.bio );
 			var cardId = root.id + '-pet-' + index;
 			var nameId = cardId + '-name';
@@ -1560,7 +1570,7 @@
 		function applyFilters( list ) {
 			return list.filter( function ( c ) {
 				return activeKeys.every( function ( k ) {
-					return state[ k ] === 'all' || c[ k ] === state[ k ];
+					return state[ k ] === 'all' || ( Array.isArray( c[ k ] ) ? c[ k ].indexOf( state[ k ] ) !== -1 : c[ k ] === state[ k ] );
 				} );
 			} );
 		}
