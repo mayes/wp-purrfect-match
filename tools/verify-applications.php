@@ -691,6 +691,7 @@ $GLOBALS['pm_wp']['policy'] = array();
 $privacy->add_policy_text();
 $policy = reset( $GLOBALS['pm_wp']['policy'] );
 pm_apps_true( false !== strpos( $policy, '180 days' ) && false !== strpos( $policy, 'email' ) && false !== stripos( $policy, 'Petfinder' ), 'the suggested policy text names what is kept, for how long, and who receives it' );
+pm_apps_true( false !== strpos( $policy, 'offer to foster' ) && false !== strpos( $policy, 'the pets you chose, if any' ), 'and covers foster applications, which may name no pet' );
 
 /* ---- Adoption pending (ticket 10) --------------------------------------- */
 

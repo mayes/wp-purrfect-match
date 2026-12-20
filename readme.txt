@@ -110,6 +110,26 @@ Extra shortcodes and attributes (Pawlytics only):
   `round="100"` shows "500+"; `fallback` text shows whenever a figure isn't
   available, never 0.
 
+**Foster applications**
+
+With Applications on, **Settings → Purrfect Match → Applications** has a Foster
+form with its own mode (Off, Link to a hosted form, Built-in), hosted form URL,
+prefill field, paused message, question wording and email recipients. A Foster
+application names one pet or none (a general offer to foster). Staff review it
+in the same Applications list, filtered by type, with the same statuses, notes,
+emails, CSV export, retention and privacy tools as adoption applications.
+
+* `[purrfect_match_form type="foster"]` — the Foster form on its own, without
+  a grid (Off: the paused message; Link: a button to your hosted form).
+  `type="adoption"` shows the Adoption form for the visitor's Shortlist.
+* `[purrfect_match needs_foster="1"]` (Pawlytics only) — the Foster listing:
+  only the pets that need a foster, each with **Apply to foster**, which names
+  that pet. With none, it offers a general **Offer to foster** (when the Foster
+  form is Built-in or Link). It never offers
+  the Shortlist or Apply to adopt. The `[purrfect_match_stat
+  show="needing_foster"]` figure counts every species; the listing follows the
+  Animal type.
+
 Staff tools: a **Needs a decision** list on the Pets screen for pets that left
 Pawlytics in a way the plugin can't classify (they are unpublished until you
 decide), a **Success story** box on each pet, and a flag on open applications
@@ -193,9 +213,12 @@ chose. It is never sent to Petfinder or any other service. Staff are emailed
 the applicant's name and chosen pets with a link to review it (the answers stay
 on your site), and the applicant gets a confirmation email listing the pets. To
 limit spam, the plugin briefly counts submissions per connection, using a
-one-way hash of the IP address (never the address itself). Approved, declined
-and withdrawn applications are deleted automatically after a set number of days
-(180 by default). Applications are included in WordPress's personal-data export
+one-way hash of the IP address (never the address itself). A Foster application holds the
+same contact details, home and household answers, the kinds of foster the
+visitor can take, how long, whether they can bring a foster to vet visits, their
+experience, and the one pet it names, if any. Approved, declined
+and withdrawn applications of every type are deleted automatically after a set
+number of days (180 by default). Applications are included in WordPress's personal-data export
 and erase tools (by applicant email), and suggested privacy-policy wording is
 added to Settings → Privacy. Staff with the review capability can download an
 application, or a filtered list, as a CSV file; treat downloaded files as
@@ -237,7 +260,9 @@ whatever mail plugin you use). The plugin itself contacts no email service.
 With an **Adoption form URL** set, "Apply to adopt" opens your hosted form (for
 example Airtable or Google Forms) with the pet's name and ID in the link
 (`pet`, `pet_id`). With Applications in Link mode and a prefill field set, Apply
-also writes the selected pets' names and IDs into that field. These are public
+also writes the selected pets' names and IDs into that field. A Foster form in
+Link mode does the same with your Foster form URL and its prefill field, naming
+the one pet (or none). These are public
 pet details, never anything about the visitor; your form provider receives
 them when the visitor opens the form.
 
