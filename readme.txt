@@ -98,7 +98,7 @@ Extra shortcodes and attributes (Pawlytics only):
 
 * `[purrfect_match featured="newest"]` — a strip of pets: `newest`, `longest`
   (waiting longest), `foster` (needing a foster) or `staff` (ticked **Feature
-  this Pet** on the pet's screen); `limit` sets how many (default 4).
+  this Pet** on the pet's screen); `limit` sets how many (default 4, at most 12).
 * `[purrfect_match_adopted]` — the Adopted gallery of Success stories (`limit`,
   `title`, `fallback`); `show="memorial"` lists only memorials staff publish.
 * `[purrfect_match_org]` — your organization's details from Pawlytics (`show`
@@ -106,8 +106,9 @@ Extra shortcodes and attributes (Pawlytics only):
   `fallback`).
 * `[purrfect_match_stat show="adopted" year="2026"]` — one figure: `adopted`,
   `taken_in` (with `year` or `since="2025-01-01"`), `available`,
-  `needing_foster` or `fee`; `round="100"` shows "500+"; `fallback` text shows
-  whenever a figure isn't available, never 0.
+  `needing_foster` or `fee` (add `cents="1"` if Pawlytics gives fees in cents);
+  `round="100"` shows "500+"; `fallback` text shows whenever a figure isn't
+  available, never 0.
 
 Staff tools: a **Needs a decision** list on the Pets screen for pets that left
 Pawlytics in a way the plugin can't classify (they are unpublished until you
@@ -202,11 +203,14 @@ personal data.
 
 With Pawlytics as the Listing source, your site's server (never a visitor's
 browser) reads your records with your key and keeps only public pet details:
-name, story, species, breed, sex, estimated birth date, photo links,
-good-with flags, house-training, a YouTube link, fee, status, needs-foster, and
-the dates (only) of intake and adoption events. Foster carers', adopters' and
-surrenderers' details, medical and behaviour notes, documents, microchip and
-licence numbers are never copied. Site numbers are stored as counts only.
+Pawlytics' ids for the pet, name, story, species, breed and mixed-breed flag,
+sex, estimated birth date, photo links, good-with flags, house-training, a
+YouTube link, fee, status, needs-foster, and the dates (only) of intake and
+adoption events. It also keeps your organization's public details (name,
+about, mission, phone, email, website, address and logo). Foster carers',
+adopters' and surrenderers' details, medical and behaviour notes, documents,
+microchip and licence numbers are never copied. Site numbers are stored as
+counts only.
 Visitors' browsers load pet photos from Pawlytics' image host, which receives
 ordinary connection metadata. Suggested privacy-policy wording is added.
 
@@ -239,12 +243,15 @@ them when the visitor opens the form.
 
 With **Pawlytics** as the Listing source (off by default), your **site's
 server** calls Pawlytics' API at `api.pawlytics.com/rest`, sending only your
-API key (in an Authorization header) and, for lists, the status and page
-requested. It calls `/organization` (Test connection, and with each full
-sync), `/pets` and `/pets/{id}` (Sync now, a full read daily, and Site numbers
-daily) and `/changes` (every 15 minutes). No visitor data is sent. Pet photos
-load in visitors' browsers from the image links Pawlytics provides. Use of
-Pawlytics is subject to your agreement with Pawlytics (see pawlytics.com).
+API key (in an Authorization header) and the query that request needs (a pet
+status, a page size and a paging cursor, or a change-feed cursor). It calls
+`/organization` (Test connection, and with each full sync), `/changes` (every
+15 minutes, and at the start of each full sync), `/pets` (each full sync: Sync
+now and daily; and for Site numbers, daily and after Sync now) and
+`/pets/{id}` (for pets that changed or left the listing). No visitor data is
+sent. Pet photos load in visitors' browsers from the image links Pawlytics
+provides. Use of Pawlytics is subject to your agreement with Pawlytics (see
+pawlytics.com).
 
 This plugin is **not affiliated with, endorsed by, or sponsored by Petfinder**.
 "Petfinder" is a trademark of its respective owner. Your use of Petfinder data is

@@ -78,6 +78,8 @@ function purrfect_match_delete_site_data() {
 		}
 	} while ( $ids && $deleted );
 
+	delete_option( 'rewrite_rules' ); // WordPress rebuilds it without the Pet page addresses.
+
 	foreach ( wp_roles()->role_objects as $role ) {
 		$role->remove_cap( 'pm_review_applications' );
 	}

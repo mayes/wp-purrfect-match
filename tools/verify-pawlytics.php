@@ -2166,6 +2166,7 @@ foreach ( array( 'purrfect_match_pawlytics_last_ok', 'purrfect_match_pawlytics_o
 	update_option( $name, array( 'x' ) );
 }
 $GLOBALS['pm_wp']['options']['unrelated_option'] = 'keep';
+$GLOBALS['pm_wp']['options']['rewrite_rules'] = array( 'pets/([^/]+)/?$' => 'index.php?pm_pet=$matches[1]' );
 foreach ( array( Purrfect_Match_Pawlytics_Sync::CRON_HOOK, Purrfect_Match_Site_Numbers::CRON_HOOK ) as $hook ) {
 	wp_schedule_event( time(), 'daily', $hook );
 }
@@ -2210,6 +2211,7 @@ foreach ( $plugin_options as $name ) {
 	pm_pl_true( ! array_key_exists( $name, $GLOBALS['pm_wp']['options'] ), 'uninstall deletes the option ' . $name );
 }
 pm_pl_same( 'keep', $GLOBALS['pm_wp']['options']['unrelated_option'], 'and leaves other plugins\' options alone' );
+pm_pl_true( ! array_key_exists( 'rewrite_rules', $GLOBALS['pm_wp']['options'] ), 'the Pet page addresses go too (WordPress rebuilds its rewrite rules)' );
 pm_pl_true( empty( $GLOBALS['pm_wp']['cron'][ Purrfect_Match_Pawlytics_Sync::CRON_HOOK ] ) && empty( $GLOBALS['pm_wp']['cron'][ Purrfect_Match_Site_Numbers::CRON_HOOK ] ), 'it stops the sync and Site numbers jobs' );
 pm_pl_true( false !== strpos( implode( "\n", $GLOBALS['wpdb']->queries ), '_transient\_pm\_pawlytics\_%' ) && false !== strpos( implode( "\n", $GLOBALS['wpdb']->queries ), '_transient\_timeout\_pm\_pawlytics\_%' ), 'and deletes the Pawlytics transients (test results), with their timeouts' );
 
