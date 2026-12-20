@@ -110,6 +110,12 @@ Extra shortcodes and attributes (Pawlytics only):
   `round="100"` shows "500+"; `fallback` text shows whenever a figure isn't
   available, never 0.
 
+Staff tools: a **Needs a decision** list on the Pets screen for pets that left
+Pawlytics in a way the plugin can't classify (they are unpublished until you
+decide), a **Success story** box on each pet, and a flag on open applications
+that name a pet no longer available. Pets that died in care are unpublished
+quietly; a memorial is only ever published by you.
+
 **Foster applications**
 
 With Applications on, **Settings → Purrfect Match → Applications** has a Foster
@@ -129,12 +135,6 @@ emails, CSV export, retention and privacy tools as adoption applications.
   the Shortlist or Apply to adopt. The `[purrfect_match_stat
   show="needing_foster"]` figure counts every species; the listing follows the
   Animal type.
-
-Staff tools: a **Needs a decision** list on the Pets screen for pets that left
-Pawlytics in a way the plugin can't classify (they are unpublished until you
-decide), a **Success story** box on each pet, and a flag on open applications
-that name a pet no longer available. Pets that died in care are unpublished
-quietly; a memorial is only ever published by you.
 
 Settings also include toggles for **Show pet stories** (flip to read), **Show location**, **Show age & size badge**, and **Show plugin credit**, plus **SEO structured data**, **Shared cache**, and **Cache lifetime** under Performance.
 

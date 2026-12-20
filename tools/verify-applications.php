@@ -1513,4 +1513,31 @@ pm_apps_same( 403, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_submiss
 pm_apps_reset_store();
 pm_apps_same( 200, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_foster( array( 'token' => Purrfect_Match_Applications::issue_token( $t_old, 'foster' ) ) ) ) ), 'a Foster token sends a Foster form' );
 
+// Retention and erase reach Foster applications too (Foster ticket 05).
+pm_wp_save_settings( $base + array( 'applications' => '1', 'foster_form_mode' => 'builtin' ) );
+$GLOBALS['pm_wp']['routes'] = array();
+( new Purrfect_Match_Applications() )->register_routes();
+pm_apps_reset_store();
+$GLOBALS['pm_wp']['meta'] = array();
+$r_seed = function ( $email, $status, $closed_days_ago ) use ( $route ) {
+	$GLOBALS['pm_wp']['transients'] = array();
+	pm_apps_call( $route, 'POST', pm_apps_foster( array( 'answers' => pm_apps_foster_answers( array( 'email' => $email ) ) ) ) );
+	$id = max( array_keys( $GLOBALS['pm_wp']['posts'] ) );
+	update_post_meta( $id, '_pm_status', $status );
+	update_post_meta( $id, '_pm_status_log', array( array( 'status' => 'new', 'user' => 0, 'time' => time() - 400 * DAY_IN_SECONDS ), array( 'status' => $status, 'user' => 7, 'time' => time() - $closed_days_ago * DAY_IN_SECONDS ) ) );
+	return $id;
+};
+$r_old  = $r_seed( 'old@example.test', 'declined', 200 );
+$r_new  = $r_seed( 'new@example.test', 'approved', 10 );
+$r_open = $r_seed( 'open@example.test', 'in_review', 300 );
+pm_apps_same( 'foster', get_post_meta( $r_old, '_pm_type', true ), 'these are Foster applications' );
+$r_privacy = new Purrfect_Match_Application_Privacy();
+$r_privacy->run_retention();
+pm_apps_same( array( $r_new, $r_open ), array_keys( $GLOBALS['pm_wp']['posts'] ), 'retention deletes a Foster application closed over 180 days ago, and keeps the rest' );
+$r_erasers = $r_privacy->register_eraser( array() );
+$r_eraser  = reset( $r_erasers );
+$r_erased  = call_user_func( $r_eraser['callback'], 'NEW@example.test', 1 );
+pm_apps_true( true === $r_erased['items_removed'], 'the eraser removes a Foster applicant\'s application by email' );
+pm_apps_same( array( $r_open ), array_keys( $GLOBALS['pm_wp']['posts'] ), 'and only theirs' );
+
 echo "APPLICATIONS VERIFICATION PASSED\n";

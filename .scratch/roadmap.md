@@ -70,3 +70,10 @@ Never from Pawlytics: donations and costs, board and staff names, legal identifi
 Follow-ups after step 2: siblings on Pet pages, optional fee / video / Partners.
 
 UI direction (user's pick, 2026-12-04): prototype variant C — "Select" on each Card, a selection strip with Apply, and a full-width four-step application in place of the grid. Prototype: branch `prototype/shortlist`.
+
+## For the WCAG audit
+
+Known items to check on staging, found while building:
+
+- **Built-in forms in a Widget: announcements go to a hidden region.** Opening the form hides `.pm-controls`, which holds the Widget's only live region (`data-pm-status`). Step, error and "Thank you" announcements are therefore made where nothing reads them. Focus does move to each step's title. This affects the Adoption form (since step 1) and the Foster listing.
+- **The standalone `[purrfect_match_form]`** has no `preview/` page or axe run yet.

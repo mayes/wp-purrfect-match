@@ -20,4 +20,4 @@
 - **Standalone Adoption.** It applies for the visitor's Shortlist from the site's Listing source, as the Widget does. With an empty Shortlist it says to choose pets first.
 - **Per-type tokens.** The token route takes `?type=`, and Foster tokens are signed separately, so one type's token can't send another's form. Adoption tokens are signed exactly as before, so open Adoption forms keep working across the upgrade.
 - **Brand colour:** a stored brand colour that isn't a hex colour falls back to the default, as in the Widget. `type` must name a type exactly (case and surrounding spaces aside).
-- **Not yet:** a `preview/` page for the standalone form, and its axe check. Both belong with the WCAG audit and ticket 05.
+- **Not yet:** a `preview/` page for the standalone form, and its axe check. Both are listed for the WCAG audit in `.scratch/roadmap.md`.

@@ -107,7 +107,7 @@ Where an **Application** stands in staff review: New, In review, Approved, Decli
 _Avoid_: Stage, state
 
 **Adoption pending**:
-A **Pet** named on an Approved **Application**, shown with a badge on its **Card**. Visitors can still select it unless the site locks pending Pets.
+A **Pet** named on an Approved Adoption **Application** (an approved Foster one doesn't count), shown with a badge on its **Card**. Visitors can still select it unless the site locks pending Pets.
 _Avoid_: Reserved, on hold, adopted
 
 **Sync**:
