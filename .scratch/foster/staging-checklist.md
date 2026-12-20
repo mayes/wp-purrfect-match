@@ -31,6 +31,7 @@ Make a test page with `[purrfect_match_form type="foster"]`.
 - [ ] An adoption Shortlist made in another tab is still there afterwards.
 - [ ] Press Enter in a text field: it moves to the next step and doesn't reload the page.
 - [ ] Keyboard only: you can reach every box, and the tick boxes are grouped under their question.
+- [ ] With a screen reader (VoiceOver or NVDA), open a form inside a Widget. Each step is announced ("Step 2 of 4: Home"), and so is "Thank you!" after sending.
 
 ## 3. Staff screens (ticket 02)
 
@@ -58,5 +59,4 @@ Needs Pawlytics as the Listing source and at least one cat marked "needs foster"
 
 ## Known, not bugs
 
-- Screen readers may not announce form steps or "Thank you" inside a Widget. It's listed for the WCAG audit. Focus still moves to each step's title.
 - No version number change yet: still 1.8.3 until the release.

@@ -332,6 +332,9 @@ pm_apps_same( 'https://site.example.test/wp-json/purrfect-match/v1/applications/
 pm_apps_same( $steps, $config['applications']['questions'], 'the Widget must render the same question set the server validates' );
 pm_apps_true( false === strpos( json_encode( $config ), 'token":' ) && ! isset( $config['applications']['token'] ), 'the Widget config must never carry a form token (cached pages would stale it)' );
 pm_apps_same( 1, substr_count( $html, '<div class="pm-apply" data-pm-apply hidden></div>' ), 'Built-in mode must give the form a place in the Widget' );
+$pm_controls_end = strpos( $html, '</section>' );
+$pm_status_at    = strpos( $html, 'data-pm-status role="status"' );
+pm_apps_true( 1 === substr_count( $html, 'data-pm-status' ) && false !== $pm_controls_end && $pm_status_at > $pm_controls_end, 'the Widget\'s one live region sits outside the filters, which hide while the form is open, so its announcements are still heard' );
 pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => 'link' ) );
 list( $html, $config ) = pm_apps_render();
 pm_apps_true( false === strpos( $html, 'data-pm-apply' ) && ! isset( $config['applications']['applyUrl'] ), 'Link mode must not carry the built-in form' );

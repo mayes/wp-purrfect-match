@@ -75,5 +75,6 @@ UI direction (user's pick, 2026-12-04): prototype variant C — "Select" on each
 
 Known items to check on staging, found while building:
 
-- **Built-in forms in a Widget: announcements go to a hidden region.** Opening the form hides `.pm-controls`, which holds the Widget's only live region (`data-pm-status`). Step, error and "Thank you" announcements are therefore made where nothing reads them. Focus does move to each step's title. This affects the Adoption form (since step 1) and the Foster listing.
+- **Fixed on `feature/foster`:** built-in forms in a Widget sent announcements to a hidden region. The live region now sits outside the filters; check it with a screen reader on staging.
+- *Was:* **Built-in forms in a Widget: announcements go to a hidden region.** Opening the form hides `.pm-controls`, which holds the Widget's only live region (`data-pm-status`). Step, error and "Thank you" announcements are therefore made where nothing reads them. Focus does move to each step's title. This affects the Adoption form (since step 1) and the Foster listing.
 - **The standalone `[purrfect_match_form]`** has no `preview/` page or axe run yet.
