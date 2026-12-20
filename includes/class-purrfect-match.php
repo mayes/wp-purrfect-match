@@ -404,6 +404,7 @@ class Purrfect_Match {
 				's3_url'               => $options['s3_url'],
 				'petfinder_url'        => $options['petfinder_url'],
 				'featured'             => '',
+				'needs_foster'         => '',
 			),
 			$atts,
 			'purrfect_match'
@@ -430,6 +431,8 @@ class Purrfect_Match {
 		// Featured strip (Pawlytics only): newest, longest, foster or staff.
 		$featured         = is_scalar( $atts['featured'] ) ? strtolower( trim( (string) $atts['featured'] ) ) : '';
 		$atts['featured'] = in_array( $featured, array( 'newest', 'longest', 'foster', 'staff' ), true ) ? $featured : '';
+		// Needs-foster list (Pawlytics only; ignored on Petfinder).
+		$atts['needs_foster'] = $this->truthy( $atts['needs_foster'] );
 
 		$atts['organization'] = Purrfect_Match_Settings::parse_organizations( $atts['organization'] );
 
@@ -610,6 +613,10 @@ class Purrfect_Match {
 				$config['featured'] = $atts['featured'];
 				$config['perPage']  = $count;
 			}
+			if ( $atts['needs_foster'] && '' === $atts['featured'] ) {
+				$config['pets']        = Purrfect_Match_Pet_Pages::needing_foster( $config['type'], $mix );
+				$config['needsFoster'] = true;
+			}
 			$config['petfinderMemberUrl'] = '';
 			$config['strings']['sex']      = __( 'Sex', 'purrfect-match' );
 			$config['strings']['goodWith'] = __( 'Good with', 'purrfect-match' );
@@ -619,6 +626,18 @@ class Purrfect_Match {
 				'sex'  => array( __( 'Female', 'purrfect-match' ), __( 'Male', 'purrfect-match' ) ),
 				'good' => array( __( 'Dogs', 'purrfect-match' ), __( 'Cats', 'purrfect-match' ), __( 'Children', 'purrfect-match' ) ),
 			);
+		}
+
+		// A needs-foster list offers Apply to foster, never the adoption
+		// Shortlist or Apply to adopt.
+		if ( ! empty( $config['needsFoster'] ) ) {
+			$config['adoptionFormUrl'] = '';
+			$config['strings']         = array_merge( $config['strings'], $this->foster_strings() );
+			$foster                    = $this->foster_config();
+			if ( $foster ) {
+				$config['foster'] = $foster;
+			}
+			return $config;
 		}
 
 		// Only sites with the Applications module on carry its settings.
@@ -713,6 +732,59 @@ class Purrfect_Match {
 		include PURRFECT_MATCH_PATH . 'templates/widget.php';
 
 		return ob_get_clean();
+	}
+
+	/**
+	 * Copy for a needs-foster list (only sent with one).
+	 *
+	 * @return array
+	 */
+	protected function foster_strings() {
+		return array(
+			'applyFoster'         => __( 'Apply to foster', 'purrfect-match' ),
+			'fosterEmptyTitle'    => __( 'No pets need a foster right now', 'purrfect-match' ),
+			'fosterEmptyText'     => __( 'You can still offer to foster: we\'ll be in touch when a pet needs you.', 'purrfect-match' ),
+			'offerFoster'         => __( 'Offer to foster', 'purrfect-match' ),
+			'applyReceivedNoPets' => __( 'We received your application. We\'ll be in touch by email.', 'purrfect-match' ),
+			'applyFosterPetStep'  => _x( 'Pet', 'first step of the foster form: the pet named, if any', 'purrfect-match' ),
+			'applyFosterNoPet'    => __( 'No particular pet: you\'re offering to foster whoever needs it.', 'purrfect-match' ),
+		);
+	}
+
+	/**
+	 * The Foster form a needs-foster list opens, or null when there is none
+	 * to offer (module off, or Link with no form URL).
+	 *
+	 * @return array|null { mode, pausedMessage } plus { applyUrl, tokenUrl,
+	 *                    questions } (Built-in) or { formUrl, prefillParam } (Link).
+	 */
+	protected function foster_config() {
+		$type = Purrfect_Match_Questions::TYPE_FOSTER;
+		$mode = Purrfect_Match_Settings::form_mode( $type );
+		if ( null === $mode ) {
+			return null;
+		}
+		$options = Purrfect_Match_Settings::get_options();
+		$out     = array(
+			'mode'          => $mode,
+			'pausedMessage' => (string) $options['foster_paused_message'],
+		);
+		if ( Purrfect_Match_Settings::FORM_MODE_LINK === $mode ) {
+			$url = esc_url_raw( (string) $options['foster_form_url'] );
+			if ( '' === $url ) {
+				return null;
+			}
+			$out['formUrl'] = $url;
+			if ( '' !== (string) $options['foster_prefill_param'] ) {
+				$out['prefillParam'] = (string) $options['foster_prefill_param'];
+			}
+		} elseif ( Purrfect_Match_Settings::FORM_MODE_BUILTIN === $mode ) {
+			// No form token here: page caches would serve a stale one.
+			$out['applyUrl']  = esc_url_raw( rest_url( Purrfect_Match_REST::NS . '/applications' ) );
+			$out['tokenUrl']  = esc_url_raw( add_query_arg( array( 'type' => $type ), rest_url( Purrfect_Match_REST::NS . '/applications/token' ) ) );
+			$out['questions'] = Purrfect_Match_Questions::for_type( $type );
+		}
+		return $out;
 	}
 
 	/**

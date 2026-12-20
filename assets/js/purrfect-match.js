@@ -646,7 +646,8 @@
 	/* The built-in application form, shared by the Widget and the       */
 	/* standalone [purrfect_match_form] (Applications ticket 04; Foster  */
 	/* ticket 03). ctx: root, el, message, announce, type, questions,    */
-	/* applyUrl, tokenUrl, petsStep, petsRequired, isPending, standalone,*/
+	/* applyUrl, tokenUrl, petsStep (or a function asked on each open),  */
+	/* petsTitle, noPetsText, petsRequired, isPending, standalone,       */
 	/* hide(), onClose(), and pets: { read(), remove( id ), sent() }.    */
 	/* ----------------------------------------------------------------- */
 
@@ -658,10 +659,15 @@
 		var pets = ctx.pets;
 		var applySteps = [];
 		var applyState = null; // { step, answers, errors, alert, token, sending, done, restore }
+		var hasPets = false; // Whether this opening has a Pets step.
 
-		if ( applyEl ) {
-			if ( ctx.petsStep ) {
-				applySteps.push( { key: 'pets', title: message( 'applyPetsStep', 'Pets' ), questions: [] } );
+		// The steps: a Pets step (always, or as ctx.petsStep() says each time
+		// the form opens), then the question set's steps.
+		function buildSteps() {
+			hasPets = typeof ctx.petsStep === 'function' ? !! ctx.petsStep() : !! ctx.petsStep;
+			applySteps = [];
+			if ( hasPets ) {
+				applySteps.push( { key: 'pets', title: ctx.petsTitle || message( 'applyPetsStep', 'Pets' ), questions: [] } );
 			}
 			each( Object.keys( ctx.questions || {} ), function ( key ) {
 				var step = ctx.questions[ key ];
@@ -669,6 +675,10 @@
 					applySteps.push( { key: key, title: String( step.title || '' ), questions: step.questions } );
 				}
 			} );
+		}
+
+		if ( applyEl ) {
+			buildSteps();
 		}
 
 		function applyQuestions() {
@@ -822,13 +832,13 @@
 							'</span> ' +
 							'<button type="button" class="pm-link-btn" data-pm-action="apply-remove" data-pm-id="' + escapeHtml( pet.id ) + '">' + escapeHtml( message( 'applyRemove', 'Remove' ) ) + '<span class="pm-sr-only"> ' + escapeHtml( pet.name ) + '</span></button></li>';
 					} ).join( '' ) + '</ul>'
-					: '';
+					: ( ctx.noPetsText ? '<p class="pm-apply-help">' + escapeHtml( ctx.noPetsText ) + '</p>' : '' );
 				if ( applyState.errors.pets ) {
 					body += '<p class="pm-apply-error" tabindex="-1" data-pm-apply-error>' + escapeHtml( applyState.errors.pets ) + '</p>';
 				}
 			}
 			if ( last ) {
-				var summary = ctx.petsStep ? '<dt>' + escapeHtml( message( 'applyPetsStep', 'Pets' ) ) + '</dt><dd>' + escapeHtml( pets.read().map( function ( pet ) {
+				var summary = hasPets ? '<dt>' + escapeHtml( ctx.petsTitle || message( 'applyPetsStep', 'Pets' ) ) + '</dt><dd>' + escapeHtml( pets.read().map( function ( pet ) {
 					return pet.name;
 				} ).join( ', ' ) ) + '</dd>' : '';
 				applySteps.slice( 0, -1 ).filter( function ( s ) {
@@ -902,6 +912,7 @@
 			if ( applyState && applyState.restore ) {
 				return; // already open
 			}
+			buildSteps(); // The Pets step can come and go between openings; answers stay.
 			if ( ! applyState || applyState.done ) {
 				var answers = {};
 				applyQuestions().forEach( function ( q ) {
@@ -1633,6 +1644,94 @@
 			} );
 		}
 
+		/* ---- needs-foster list: Apply to foster (Foster ticket 04) ---- */
+
+		var needsFoster = !! cfg.needsFoster;
+		var fosterCfg = needsFoster && cfg.foster && typeof cfg.foster === 'object' ? cfg.foster : null;
+		var fosterNamed = []; // The one Pet a foster application names, or none.
+		var fosterOpener = null;
+		var fosterForm = fosterCfg && fosterCfg.mode === 'builtin' && fosterCfg.applyUrl && ! applyEl && root.querySelector( '[data-pm-apply]' ) ? createApplyForm( {
+			root: root,
+			el: root.querySelector( '[data-pm-apply]' ),
+			message: message,
+			announce: announce,
+			type: 'foster',
+			questions: fosterCfg.questions,
+			applyUrl: fosterCfg.applyUrl,
+			tokenUrl: fosterCfg.tokenUrl,
+			petsStep: function () {
+				return fosterNamed.length > 0;
+			},
+			petsTitle: message( 'applyFosterPetStep', 'Pet' ),
+			noPetsText: message( 'applyFosterNoPet', 'No particular pet: you\'re offering to foster whoever needs it.' ),
+			petsRequired: false,
+			isPending: function () {
+				return false;
+			},
+			hide: function () {
+				return [ root.querySelector( '.pm-controls' ), grid, moreEl ];
+			},
+			onClose: function () {
+				// Back where the visitor started: their Card's button, else the list.
+				var back = fosterOpener && root.contains( fosterOpener ) ? fosterOpener : null;
+				fosterOpener = null;
+				if ( back && back.focus ) {
+					back.focus();
+				} else {
+					focusGrid();
+				}
+			},
+			pets: {
+				read: function () {
+					return fosterNamed.slice();
+				},
+				remove: function ( id ) {
+					fosterNamed = fosterNamed.filter( function ( pet ) {
+						return pet.id !== id;
+					} );
+				},
+				sent: function () {
+					fosterNamed = [];
+				}
+			}
+		} ) : null;
+
+		// Link mode: the hosted foster form, naming the Pet like Apply to adopt does.
+		function fosterLink( cat ) {
+			var pairs = [];
+			if ( cat ) {
+				pairs.push( [ 'pet', cat.name || '' ] );
+				if ( cat.id ) {
+					pairs.push( [ 'pet_id', cat.id ] );
+					if ( typeof fosterCfg.prefillParam === 'string' && fosterCfg.prefillParam ) {
+						pairs.push( [ fosterCfg.prefillParam, prefillText( cat ) ] );
+					}
+				}
+			}
+			return pairs.length ? withParams( fosterCfg.formUrl, pairs ) : fosterCfg.formUrl;
+		}
+
+		// The general offer (no Pet named), as a button or a link; '' when there's no form.
+		function fosterOfferHtml() {
+			var label = escapeHtml( message( 'offerFoster', 'Offer to foster' ) );
+			if ( fosterForm ) {
+				return '<button type="button" class="pm-btn pm-btn-brand" data-pm-action="foster-open">' + label + '</button>';
+			}
+			if ( fosterCfg && fosterCfg.mode === 'link' && fosterCfg.formUrl ) {
+				return '<a class="pm-btn pm-btn-brand" href="' + escapeHtml( safeUrl( fosterLink( null ) ) ) + '" target="_blank" rel="noopener noreferrer">' + label + '<span class="pm-sr-only"> ' + escapeHtml( message( 'newTab', '(opens in a new tab)' ) ) + '</span></a>';
+			}
+			return '';
+		}
+
+		function openFoster( id, opener ) {
+			var cat = id ? cats.filter( function ( c ) {
+				return c.id === id;
+			} )[ 0 ] : null;
+			fosterNamed = cat ? [ { id: cat.id, name: cat.name || '' } ] : [];
+			fosterOpener = opener || null;
+			fosterForm.open();
+		}
+
 		function card( cat, index ) {
 			var rawName = cat.name || '';
 			var name = escapeHtml( rawName );
@@ -1669,7 +1768,17 @@
 
 			var ctas;
 			var viewLink = '<a class="pm-cta-view" href="' + url + '"' + ext + '><span>' + escapeHtml( message( 'viewProfile', 'View profile' ) ) + '</span>' + viewTab + '</a>';
-			if ( cat.id && isLocked( cat.id ) && ( applyEl || cfg.adoptionFormUrl ) ) {
+			if ( needsFoster ) {
+				// The needs-foster list: Apply to foster, never Apply to adopt.
+				var fosterLabel = '<span>' + escapeHtml( message( 'applyFoster', 'Apply to foster' ) ) + '</span>';
+				if ( fosterForm && cat.id ) {
+					ctas = '<button type="button" class="pm-cta pm-cta-adopt" data-pm-action="foster-pet" data-pm-id="' + escapeHtml( cat.id ) + '">' + icon( 'mail' ) + fosterLabel + '<span class="pm-sr-only"> ' + name + '</span></button>' + viewLink;
+				} else if ( fosterCfg && fosterCfg.mode === 'link' && fosterCfg.formUrl ) {
+					ctas = '<a class="pm-cta pm-cta-adopt" href="' + escapeHtml( safeUrl( fosterLink( cat ) ) ) + '" target="_blank" rel="noopener noreferrer">' + icon( 'mail' ) + fosterLabel + '<span class="pm-sr-only"> ' + name + '</span>' + newTab + '</a>' + viewLink;
+				} else {
+					ctas = '<a class="pm-cta" href="' + url + '"' + ext + '><span>' + escapeHtml( message( 'meetPet', 'Meet {name}', { name: rawName } ) ) + '</span>' + icon( 'arrow' ) + viewTab + '</a>';
+				}
+			} else if ( cat.id && isLocked( cat.id ) && ( applyEl || cfg.adoptionFormUrl ) ) {
 				// An approved application holds this Pet: no Apply, in any mode.
 				ctas = viewLink;
 			} else if ( applyEl && cat.id ) {
@@ -1939,9 +2048,12 @@
 		}
 
 		function showEmpty() {
-			var emptyTitle = message( 'emptyTitle', 'No adoptable pets right now' );
+			var emptyTitle = needsFoster ? message( 'fosterEmptyTitle', 'No pets need a foster right now' ) : message( 'emptyTitle', 'No adoptable pets right now' );
 			grid.setAttribute( 'role', 'region' );
-			grid.innerHTML = statePanel( 'paw', emptyTitle, message( 'emptyText', 'Please check back soon — new friends arrive all the time.' ) );
+			var offer = needsFoster ? fosterOfferHtml() : '';
+			grid.innerHTML = offer
+				? statePanel( 'paw', emptyTitle, message( 'fosterEmptyText', 'You can still offer to foster: we\'ll be in touch when a pet needs you.' ), '<div class="pm-state-actions">' + offer + '</div>' )
+				: statePanel( 'paw', emptyTitle, message( 'emptyText', 'Please check back soon — new friends arrive all the time.' ) );
 			if ( countEl ) {
 				countEl.classList.remove( 'is-loading' );
 				countEl.textContent = '';
@@ -2162,6 +2274,16 @@
 			}
 			if ( applyEl && action === 'apply-open' ) {
 				applyAction( action, btn ); // a link to #apply: let the hash change too
+				return;
+			}
+			if ( fosterForm && ( action === 'foster-pet' || action === 'foster-open' ) ) {
+				openFoster( action === 'foster-pet' ? btn.getAttribute( 'data-pm-id' ) : '', btn );
+				return;
+			}
+			if ( fosterForm && action.indexOf( 'apply-' ) === 0 && fosterForm.action( action, btn ) ) {
+				if ( e.preventDefault ) {
+					e.preventDefault(); // Next / Send are submit buttons, for Enter.
+				}
 				return;
 			}
 			if ( action === 'shuffle' ) {

@@ -213,7 +213,7 @@ function widgetDom( config ) {
 			'[data-pm-status]': status,
 			'[data-pm-more]': more,
 			'[data-pm-shortlist]': config.applications ? shortlist : null,
-			'[data-pm-apply]': config.applications && config.applications.adoptionFormMode === 'builtin' ? apply : null,
+			'[data-pm-apply]': ( config.applications && config.applications.adoptionFormMode === 'builtin' ) || ( config.foster && config.foster.mode === 'builtin' ) ? apply : null,
 			'.pm-controls': controlsSection
 		};
 		return matches[ selector ] || null;
@@ -311,6 +311,9 @@ async function runWidget( options ) {
 	if ( options.featured ) {
 		config.featured = options.featured;
 	}
+	if ( options.extra ) {
+		Object.assign( config, options.extra );
+	}
 	if ( options.valueOrder ) {
 		config.valueOrder = options.valueOrder;
 	}
@@ -344,6 +347,9 @@ async function runWidget( options ) {
 		}
 		calls.push( request );
 
+		if ( options.applyRespond && config.foster && ( request.url === config.foster.applyUrl || request.url === config.foster.tokenUrl ) ) {
+			return Promise.resolve( options.applyRespond( request ) );
+		}
 		if ( options.applyRespond && config.applications && ( request.url === config.applications.applyUrl || request.url === config.applications.tokenUrl ) ) {
 			return Promise.resolve( options.applyRespond( request ) );
 		}
@@ -1488,6 +1494,108 @@ async function testStandaloneAdoptionForm() {
 	assert.equal( JSON.parse( storage.getItem( SHORTLIST_KEY ) ).pets.length, 1, 'and only its own' );
 }
 
+/* ---- Needs-foster list (Foster ticket 04) ------------------------------- */
+
+const FOSTER_BUILTIN = { mode: 'builtin', pausedMessage: 'Paused.', applyUrl: APPLY_URL, tokenUrl: FORM_TOKEN_URL, questions: FOSTER_QUESTIONS };
+
+async function testNeedsFosterList() {
+	const posts = [];
+	const result = await runWidget( {
+		pets: PAWLYTICS_PETS,
+		limit: 0,
+		extra: { needsFoster: true, foster: FOSTER_BUILTIN },
+		strings: { applyFoster: 'Apply to foster', applyFosterPetStep: 'Pet', applyFosterNoPet: 'No particular pet.' },
+		applyRespond: function ( request ) {
+			if ( request.url === FORM_TOKEN_URL ) {
+				return response( { token: 'foster.t' } );
+			}
+			posts.push( request );
+			return response( { ok: true, pets: [ 'Fixture Two' ] } );
+		},
+		respond: function () { throw new Error( 'no fetch' ); }
+	} );
+	assert.match( result.grid.innerHTML, /<button type="button" class="pm-cta pm-cta-adopt" data-pm-action="foster-pet" data-pm-id="pl-0002">[\s\S]*?<span>Apply to foster<\/span><span class="pm-sr-only"> Fixture Two<\/span><\/button>/, 'each Card offers Apply to foster, naming the Pet for screen readers' );
+	assert.doesNotMatch( result.grid.innerHTML, /Apply to adopt|apply-pet|data-pm-select/, 'and never Apply to adopt or a Shortlist box' );
+
+	const opener = petAction( 'foster-pet', 'pl-0002' );
+	result.root.dispatch( 'click', { target: opener } );
+	await settle();
+	assert.equal( result.apply.hidden, false, 'Apply to foster opens the Foster form in place' );
+	assert.equal( result.grid.hidden, true, 'in place of the list' );
+	assert.match( result.apply.innerHTML, /Step 1 of 4[\s\S]*>Pet<\/h3>[\s\S]*Fixture Two[\s\S]*data-pm-action="apply-remove" data-pm-id="pl-0002"/, 'with that Pet named, and removable' );
+	assert.ok( result.calls.some( function ( c ) { return c.url === FORM_TOKEN_URL; } ), 'it fetches a Foster token' );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	result.root.dispatch( 'input', { target: field( 'first_name', 'Robin' ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	result.root.dispatch( 'change', { target: field( 'can_foster', 'adults', true ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	assert.match( result.apply.innerHTML, /<dt>Pet<\/dt><dd>Fixture Two<\/dd>/, 'Review names the Pet' );
+	result.root.dispatch( 'change', { target: field( 'agreement', '1', true ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-submit' ) } );
+	await settle();
+	await settle();
+	assert.equal( posts.length, 1 );
+	assert.deepEqual( posts[ 0 ].payload, { type: 'foster', token: 'foster.t', website: '', pets: [ { id: 'pl-0002', name: 'Fixture Two' } ], answers: { first_name: 'Robin', can_foster: [ 'adults' ], agreement: true } }, 'a foster application names that one Pet' );
+	assert.match( result.apply.innerHTML, /We received your application for Fixture Two\./ );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
+	assert.equal( result.grid.hidden, false, 'closing returns to the list' );
+	assert.equal( opener.focused, true, 'and to the button that opened it' );
+
+	// Removing the Pet leaves a general offer.
+	result.root.dispatch( 'click', { target: petAction( 'foster-pet', 'pl-0001' ) } );
+	result.root.dispatch( 'click', { target: petAction( 'apply-remove', 'pl-0001' ) } );
+	assert.match( result.apply.innerHTML, /No particular pet\./, 'with the Pet removed, the form says it names none' );
+	assert.doesNotMatch( result.apply.innerHTML, /value="Robin"/, 'a sent application starts the next one afresh' );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	result.root.dispatch( 'input', { target: field( 'first_name', 'Sam' ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'foster-open' ) } );
+	assert.match( result.apply.innerHTML, /Step 1 of 3[\s\S]*About you/, 'a general offer has no Pet step' );
+	assert.match( result.apply.innerHTML, /value="Sam"/, 'and answers from a cancelled form are kept' );
+}
+
+async function testNeedsFosterEmptyAndLink() {
+	const empty = await runWidget( {
+		pets: [],
+		limit: 0,
+		extra: { needsFoster: true, foster: FOSTER_BUILTIN },
+		strings: { fosterEmptyTitle: 'No pets need a foster right now', offerFoster: 'Offer to foster' },
+		applyRespond: function () { return response( { token: 't' } ); },
+		respond: function () { throw new Error( 'no fetch' ); }
+	} );
+	assert.match( empty.grid.innerHTML, /No pets need a foster right now[\s\S]*<div class="pm-state-actions"><button type="button" class="pm-btn pm-btn-brand" data-pm-action="foster-open">Offer to foster<\/button><\/div>/, 'an empty list says so, with a general Offer to foster' );
+	empty.root.dispatch( 'click', { target: actionTarget( 'foster-open' ) } );
+	assert.equal( empty.apply.hidden, false, 'which opens the Foster form' );
+
+	const link = await runWidget( {
+		pets: PAWLYTICS_PETS,
+		limit: 0,
+		extra: { needsFoster: true, foster: { mode: 'link', pausedMessage: '', formUrl: 'https://forms.example.test/foster#top', prefillParam: 'prefill_Cat' } },
+		respond: function () { throw new Error( 'no fetch' ); }
+	} );
+	assert.match( link.grid.innerHTML, /<a class="pm-cta pm-cta-adopt" href="https:\/\/forms\.example\.test\/foster\?pet=Fixture%20One&amp;pet_id=pl-0001&amp;prefill_Cat=Fixture%20One%20\(ID%20pl-0001\)#top" target="_blank" rel="noopener noreferrer">[\s\S]*?Apply to foster[\s\S]*?opens in a new tab/, 'Link: Apply to foster opens the hosted form with the Pet named and prefilled' );
+	const linkEmpty = await runWidget( {
+		pets: [],
+		limit: 0,
+		extra: { needsFoster: true, foster: { mode: 'link', pausedMessage: '', formUrl: 'https://forms.example.test/foster' } },
+		respond: function () { throw new Error( 'no fetch' ); }
+	} );
+	assert.match( linkEmpty.grid.innerHTML, /<a class="pm-btn pm-btn-brand" href="https:\/\/forms\.example\.test\/foster" target="_blank" rel="noopener noreferrer">Offer to foster<span class="pm-sr-only"> \(opens in a new tab\)<\/span><\/a>/, 'Link: the empty list offers the hosted form, naming no Pet' );
+
+	const off = await runWidget( {
+		pets: PAWLYTICS_PETS,
+		limit: 0,
+		extra: { needsFoster: true, foster: { mode: 'off', pausedMessage: 'Paused.' } },
+		respond: function () { throw new Error( 'no fetch' ); }
+	} );
+	assert.doesNotMatch( off.grid.innerHTML, /pm-cta-adopt|foster-pet/, 'Off: no Apply to foster' );
+	assert.match( off.grid.innerHTML, /Meet Fixture One/, 'just the way to meet the Pet' );
+	const none = await runWidget( { pets: [], limit: 0, extra: { needsFoster: true }, respond: function () { throw new Error( 'no fetch' ); } } );
+	assert.doesNotMatch( none.grid.innerHTML, /pm-state-actions|foster-open/, 'with no foster form at all, the empty panel offers nothing to click' );
+	assert.doesNotMatch( none.grid.innerHTML, /offer to foster/i, 'and doesn\'t invite an offer it can\'t take' );
+	assert.match( none.grid.innerHTML, /No pets need a foster right now[\s\S]*Please check back soon/, 'it says so, and to check back' );
+}
+
 async function testBuiltinOpensFromHashAndCancels() {
 	const storage = new MemoryStorage();
 	storage.setItem( SHORTLIST_KEY, JSON.stringify( { v: 1, pets: [ { id: 'pick-01', name: 'Pick 01', photo: '', breed: '', age: '', org: organizationId, t: Date.now() } ] } ) );
@@ -1750,6 +1858,8 @@ async function main() {
 	await testBuiltinChoicesQuestion();
 	await testStandaloneFosterForm();
 	await testStandaloneAdoptionForm();
+	await testNeedsFosterList();
+	await testNeedsFosterEmptyAndLink();
 	await testBuiltinOpensFromHashAndCancels();
 	await testAdoptionPending();
 	await testHostedFormPrefill();

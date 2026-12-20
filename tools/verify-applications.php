@@ -348,7 +348,7 @@ add_filter( 'purrfect_match_questions', 'pm_apps_add_choices', 10, 2 );
 list( , $pm_choices_config ) = pm_apps_render();
 unset( $GLOBALS['pm_wp']['hooks']['purrfect_match_questions'] );
 // And some only in a standalone form's config: checked with the form, below.
-$pm_missing = array_diff( array_unique( $pm_keys[1] ), array_keys( $config['strings'] + $pm_pl_config['strings'] + $pm_choices_config['strings'] ), array( 'applyReceivedNoPets', 'applyChoosePetsFirst' ) );
+$pm_missing = array_diff( array_unique( $pm_keys[1] ), array_keys( $config['strings'] + $pm_pl_config['strings'] + $pm_choices_config['strings'] ), array( 'applyReceivedNoPets', 'applyChoosePetsFirst', 'applyFosterPetStep', 'applyFosterNoPet', 'offerFoster', 'applyFoster', 'fosterEmptyTitle', 'fosterEmptyText' ) );
 pm_apps_same( array(), array_values( $pm_missing ), 'every message() key in the Widget script must have a translatable string' );
 
 // The token route hands out a fresh form token (page caches can't stale it).
@@ -1470,8 +1470,12 @@ pm_apps_same( array( '101' ), $a_config['pendingIds'], 'and knows which pets are
 pm_apps_true( false !== strpos( $a_config['tokenUrl'], 'type=adoption' ), 'and asks for an Adoption token' );
 update_option( Purrfect_Match_Applications::PENDING_OPTION, array() );
 
-// Every message the form shows has a string in a Widget or form config.
-$pm_missing = array_diff( array_unique( $pm_keys[1] ), array_keys( $config['strings'] + $pm_pl_config['strings'] + $pm_choices_config['strings'] + $f_config['strings'] ) );
+// Every message the form shows has a string in a Widget or form config
+// (including a needs-foster list's).
+pm_wp_save_settings( $base + array( 'applications' => '1', 'foster_form_mode' => 'builtin', 'listing_source' => 'pawlytics' ) );
+list( , $nf_config ) = pm_apps_render( array( 'needs_foster' => '1' ) );
+pm_wp_save_settings( $base + array( 'applications' => '1', 'foster_form_mode' => 'builtin', 'adoption_form_mode' => 'builtin', 'brand' => '#1a6b54' ) );
+$pm_missing = array_diff( array_unique( $pm_keys[1] ), array_keys( $config['strings'] + $pm_pl_config['strings'] + $pm_choices_config['strings'] + $f_config['strings'] + $nf_config['strings'] ) );
 pm_apps_same( array(), array_values( $pm_missing ), 'every message() key in the script has a translatable string' );
 
 pm_wp_save_settings( $base + array( 'applications' => '1', 'foster_form_mode' => 'off', 'foster_paused_message' => 'Our foster homes are full & so are we "for now".' ) );

@@ -1982,6 +1982,62 @@ pm_pl_same( '', Purrfect_Match::instance()->render_shortcode( array( 'featured' 
 pm_wp_save_settings( $base + array( 'listing_source' => 'petfinder' ) );
 list( $pf_html_feat ) = array( Purrfect_Match::instance()->render_shortcode( array( 'featured' => 'newest' ) ) );
 pm_pl_same( pm_pl_output( Purrfect_Match::instance()->render_shortcode( array() ) ), pm_pl_output( $pf_html_feat ), 'on Petfinder the attribute is ignored: the Widget is unchanged' );
+// The needs-foster list (Foster ticket 04): only the Pets needing a foster.
+pm_pl_same( array( 'Feat Two', 'Feat Three' ), $names( Purrfect_Match_Pet_Pages::needing_foster( 'cat' ) ), 'the needs-foster list holds only Pets flagged as needing a foster, newest first' );
+$nf_since = get_post_meta( $fpost['p3'], '_pm_pl_since', true );
+update_post_meta( $fpost['p3'], '_pm_pl_since', '2026-12-01' );
+pm_pl_same( array( 'Feat Three', 'Feat Two' ), $names( Purrfect_Match_Pet_Pages::needing_foster( 'cat' ) ), 'a Pet taken in more recently comes first' );
+update_post_meta( $fpost['p3'], '_pm_pl_since', $nf_since );
+pm_pl_same( array_keys( Purrfect_Match_Pet_Pages::cards( 'cat' )[0] ), array_keys( Purrfect_Match_Pet_Pages::needing_foster( 'cat' )[0] ), 'with the same Card fields as the Widget\'s' );
+$nf_totals = array( 'available' => 0, 'needing_foster' => 0, 'fees' => array(), 'adoptions' => array(), 'intakes' => array() );
+foreach ( $fp as $rec ) {
+	Purrfect_Match_Site_Numbers::tally( $rec, $nf_totals );
+}
+pm_pl_same( $nf_totals['needing_foster'], count( Purrfect_Match_Pet_Pages::needing_foster( '' ) ), 'its count matches the "needing a foster" Site number' );
+update_post_meta( $fpost['p2'], '_pm_pl_status', 'adopted' );
+pm_pl_same( array( 'Feat Three' ), $names( Purrfect_Match_Pet_Pages::needing_foster( 'cat' ) ), 'an adopted Pet leaves the list' );
+update_post_meta( $fpost['p2'], '_pm_pl_status', 'adoptable' );
+
+/** Render [purrfect_match needs_foster=1] with settings; return [html, config]. */
+$nf_render = function ( array $settings, array $atts = array( 'needs_foster' => '1' ) ) use ( $base, $KEY ) {
+	pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY, 'type' => 'cat' ) + $settings );
+	$html = Purrfect_Match::instance()->render_shortcode( $atts );
+	preg_match( '/data-pm-config="([^"]*)"/', $html, $m );
+	return array( $html, json_decode( html_entity_decode( $m[1], ENT_QUOTES, 'UTF-8' ), true ) );
+};
+$nf_apps = array( 'applications' => '1', 'adoption_form_mode' => 'builtin', 'adoption_form_url' => 'https://rescue.example.org/adopt/' );
+list( $nf_html, $nf_cfg ) = $nf_render( $nf_apps + array( 'foster_form_mode' => 'builtin' ) );
+pm_pl_same( array( 'Feat Two', 'Feat Three' ), $names( $nf_cfg['pets'] ), 'the needs-foster Widget lists only Pets needing a foster' );
+pm_pl_true( true === $nf_cfg['needsFoster'], 'and says so to the script' );
+pm_pl_true( ! isset( $nf_cfg['applications'] ) && '' === $nf_cfg['adoptionFormUrl'], 'it never offers the adoption Shortlist or Apply to adopt' );
+pm_pl_true( false === strpos( $nf_html, 'data-pm-shortlist' ), 'so it has no Shortlist strip' );
+pm_pl_true( false === strpos( $nf_html, 'data-pm-index' ) && false === strpos( $nf_html, 'Every pet is listed above' ), 'nor the no-script list of every Pet' );
+pm_pl_true( 1 === preg_match( '#<h3 class="pm-sr-only" id="pm-\d+-results-title">Pets needing a foster</h3>#', $nf_html ), 'its results are named for what they are' );
+pm_pl_true( false !== strpos( $nf_html, 'aria-label="Filter pets needing a foster"' ) && false !== strpos( $nf_html, 'Turn on JavaScript to see the pets needing a foster' ) && false === strpos( preg_replace( '/data-pm-config="[^"]*"/', '', $nf_html ), 'adoptable pets' ), 'and none of the plugin\'s own wording speaks of adoptable pets (the banner text is the site\'s, set per shortcode)' );
+pm_pl_same( 'builtin', $nf_cfg['foster']['mode'], 'Built-in: it carries the Foster form' );
+pm_pl_same( Purrfect_Match_Questions::for_type( 'foster' ), $nf_cfg['foster']['questions'], 'with the Foster questions the server validates' );
+pm_pl_true( false !== strpos( $nf_cfg['foster']['tokenUrl'], 'type=foster' ) && ! isset( $nf_cfg['foster']['token'] ), 'asking for a Foster token when it opens, never carrying one' );
+pm_pl_same( 1, substr_count( $nf_html, '<div class="pm-apply" data-pm-apply hidden></div>' ), 'and has a place for the form' );
+pm_pl_true( isset( $nf_cfg['strings']['applyFoster'], $nf_cfg['strings']['fosterEmptyTitle'], $nf_cfg['strings']['offerFoster'], $nf_cfg['strings']['applyFosterPetStep'] ), 'with the Foster copy' );
+list( $nf_html_l, $nf_cfg_l ) = $nf_render( $nf_apps + array( 'foster_form_mode' => 'link', 'foster_form_url' => 'https://forms.example.test/foster', 'foster_prefill_param' => 'prefill_Cat' ) );
+pm_pl_same( array( 'mode' => 'link', 'pausedMessage' => 'Foster applications are paused right now. Please check back soon.', 'formUrl' => 'https://forms.example.test/foster', 'prefillParam' => 'prefill_Cat' ), $nf_cfg_l['foster'], 'Link: the hosted foster form and its prefill field' );
+pm_pl_true( false === strpos( $nf_html_l, 'data-pm-apply' ), 'with no built-in form' );
+list( , $nf_cfg_n ) = $nf_render( $nf_apps + array( 'foster_form_mode' => 'link' ) );
+pm_pl_true( ! isset( $nf_cfg_n['foster'] ), 'Link with no foster form URL: nothing to apply with' );
+list( $nf_html_o, $nf_cfg_o ) = $nf_render( $nf_apps + array( 'foster_form_mode' => 'off', 'foster_paused_message' => 'Foster homes are full & so are we.' ) );
+pm_pl_same( 'off', $nf_cfg_o['foster']['mode'], 'Off: no form' );
+pm_pl_true( false !== strpos( $nf_html_o, '<p class="pm-paused" role="note">Foster homes are full &amp; so are we.</p>' ), 'and the Foster paused message, escaped' );
+list( , $nf_cfg_m ) = $nf_render( array( 'foster_form_mode' => 'builtin' ) );
+pm_pl_true( true === $nf_cfg_m['needsFoster'] && ! isset( $nf_cfg_m['foster'] ), 'with the Applications module off, the list still shows, without Apply' );
+list( , $nf_plain ) = $nf_render( $nf_apps + array( 'foster_form_mode' => 'builtin' ), array() );
+pm_pl_true( ! isset( $nf_plain['needsFoster'] ) && ! isset( $nf_plain['foster'] ) && isset( $nf_plain['applications'] ), 'the ordinary Widget is unchanged' );
+pm_pl_same( count( Purrfect_Match_Pet_Pages::cards( 'cat' ) ), count( $nf_plain['pets'] ), 'and lists every Pet' );
+list( , $nf_off_attr ) = $nf_render( $nf_apps, array( 'needs_foster' => 'no' ) );
+pm_pl_true( ! isset( $nf_off_attr['needsFoster'] ), 'needs_foster="no" is the ordinary Widget' );
+list( , $nf_feat ) = $nf_render( $nf_apps, array( 'needs_foster' => '1', 'featured' => 'newest' ) );
+pm_pl_true( ! isset( $nf_feat['needsFoster'] ) && 'newest' === $nf_feat['featured'], 'a Featured strip keeps its own pick' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'petfinder' ) + $nf_apps );
+pm_pl_same( pm_pl_output( Purrfect_Match::instance()->render_shortcode( array() ) ), pm_pl_output( Purrfect_Match::instance()->render_shortcode( array( 'needs_foster' => '1' ) ) ), 'on Petfinder needs_foster is ignored: the Widget is unchanged' );
 pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) );
 
 // Staff pick: a box on the Pet screen, saved only with a nonce and the right; the sync leaves it alone.

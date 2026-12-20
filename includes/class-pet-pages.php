@@ -262,6 +262,33 @@ class Purrfect_Match_Pet_Pages {
 	}
 
 	/**
+	 * Cards for the Pets that need a foster, newest first: the needs-foster
+	 * list, from the same Pet posts as every other Card (ADR 0010).
+	 *
+	 * @param string   $type Animal type setting.
+	 * @param string   $mix  Breed-mix pattern.
+	 * @param int|null $now  Timestamp for ages.
+	 * @return array[]
+	 */
+	public static function needing_foster( $type = '', $mix = '{breed} Mix', $now = null ) {
+		$rows = array_values(
+			array_filter(
+				self::card_rows( $type, $mix, $now ),
+				static function ( $row ) {
+					return $row['foster'];
+				}
+			)
+		);
+		usort(
+			$rows,
+			static function ( $a, $b ) {
+				return array( $b['date'], $a['card']['name'] ) <=> array( $a['date'], $b['card']['name'] );
+			}
+		);
+		return array_column( $rows, 'card' );
+	}
+
+	/**
 	 * Featured Pets: the pick first, filled up with the newest.
 	 *
 	 *   newest:  most recently taken in.
