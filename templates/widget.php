@@ -216,8 +216,8 @@ if ( $pm_show_org_website ) {
 			</div>
 
 			<footer class="pm-footer">
-				<span><?php esc_html_e( 'Listings provided by Petfinder', 'purrfect-match' ); ?></span>
-				<?php if ( $pm_show_credit ) : ?>
+				<?php if ( ! $pm_is_pawlytics ) : /* Pawlytics listings are the rescue's own. */ ?><span><?php esc_html_e( 'Listings provided by Petfinder', 'purrfect-match' ); ?></span>
+				<?php endif; ?><?php if ( $pm_show_credit ) : ?>
 					<span class="pm-credit">
 						<?php
 						printf(

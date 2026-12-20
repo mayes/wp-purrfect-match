@@ -1318,7 +1318,7 @@ async function testBuiltinOpensFromHashAndCancels() {
 /* ---- Adoption pending (Applications ticket 10) -------------------------- */
 
 function cardOf( html, id ) {
-	return html.split( '<article' ).filter( function ( part ) {
+	return html.split( 'role="listitem"' ).slice( 1 ).filter( function ( part ) {
 		return part.indexOf( 'data-pm-select="' + id + '"' ) !== -1 || part.indexOf( 'data-pm-id="' + id + '"' ) !== -1 || part.indexOf( '/' + id ) !== -1;
 	} )[ 0 ] || '';
 }
@@ -1450,6 +1450,9 @@ async function testPawlytics() {
 	assert.deepEqual( result.calls, [], 'a Pawlytics Widget makes no request at all (no Petfinder, no cache)' );
 	assert.equal( result.errors.length, 0, 'and reports no error' );
 	assert.match( result.grid.innerHTML, /Fixture One/, 'the Cards are painted from the page\'s own data' );
+	assert.match( result.grid.innerHTML, /<h4 class="pm-name"/, 'in the full Widget, Card names stay h4' );
+	assert.match( result.grid.innerHTML, /<div class="pm-card[^"]*" role="listitem"/, 'each Card is a list item (a div: HTML doesn\'t allow that role on article)' );
+	assert.doesNotMatch( result.grid.innerHTML, /<article/, 'never an article with a list role' );
 	assert.match( result.grid.innerHTML, /Fixture Two/, 'every Pet is painted' );
 	assert.equal( result.petIndex.hidden, true, 'the plain Pet links give way to the Cards' );
 	assert.equal( result.storage.getItem( 'pmcache:v2:' ), null, 'nothing is written to the visitor cache' );
@@ -1522,6 +1525,8 @@ async function testFeaturedStrip() {
 	assert.equal( result.errors.length, 0, 'and reports no error' );
 	assert.match( result.grid.innerHTML, /Fixture One[\s\S]*Fixture Two/, 'it paints the picked Pets with the Widget\'s Card template' );
 	assert.match( result.grid.innerHTML, /class="pm-card/, 'as Cards' );
+	assert.match( result.grid.innerHTML, /<h3 class="pm-name"/, 'whose names are h3, under the strip\'s h2' );
+	assert.doesNotMatch( result.grid.innerHTML, /<h4 class="pm-name"/, 'not h4' );
 }
 
 async function main() {

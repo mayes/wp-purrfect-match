@@ -1442,6 +1442,8 @@
 			// A Pet page on this site opens in the same tab; Petfinder listings open a new one.
 			var ext = cat.internal ? '' : ' target="_blank" rel="noopener noreferrer"';
 			var viewTab = cat.internal ? '' : newTab;
+			// A Featured strip has no banner: its results heading is an h2, so Card names are h3.
+			var nameTag = cfg.featured ? 'h3' : 'h4';
 
 			var media = photo
 				? '<img class="pm-card-img" src="' + photo + '" alt="' + escapeHtml( message( 'photoOf', 'Photo of {name}', { name: rawName } ) ) + '" loading="lazy" decoding="async" />'
@@ -1482,7 +1484,7 @@
 				'<div class="pm-card-media">' + media + badgeHtml + '</div></a>' +
 				'<div class="pm-card-body">' +
 				'<div class="pm-card-head"><div>' +
-				'<h4 class="pm-name" id="' + nameId + '"><a class="pm-name-link" href="' + url + '"' + ext + '>' + name + viewTab + '</a></h4>' +
+				'<' + nameTag + ' class="pm-name" id="' + nameId + '"><a class="pm-name-link" href="' + url + '"' + ext + '>' + name + viewTab + '</a></' + nameTag + '>' +
 				breedHtml + locHtml +
 				// In the body, not the photo link: that link is hidden from screen readers.
 				( cat.id && isPending( cat.id ) ? '<div class="pm-pending-row"><span class="pm-pending">' + escapeHtml( message( 'adoptionPending', 'Adoption pending' ) ) + '</span></div>' : '' ) +
@@ -1503,7 +1505,8 @@
 					'</section>';
 			}
 
-			return '<article class="pm-card' + ( hasStory ? ' pm-card--flip' : '' ) + '" role="listitem" aria-labelledby="' + nameId + '"><div class="pm-card-inner">' + front + back + '</div></article>';
+			// A div, not an article: HTML doesn't allow role="listitem" on article.
+			return '<div class="pm-card' + ( hasStory ? ' pm-card--flip' : '' ) + '" role="listitem" aria-labelledby="' + nameId + '"><div class="pm-card-inner">' + front + back + '</div></div>';
 		}
 
 		function renderChips() {

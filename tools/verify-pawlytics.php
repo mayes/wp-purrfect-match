@@ -786,6 +786,7 @@ pm_pl_true( false === strpos( json_encode( $config_pl ), 'api.pawlytics.com' ), 
 pm_pl_same( '', $config_pl['petfinderMemberUrl'], 'the Petfinder member link is not offered on a Pawlytics site' );
 pm_pl_same( 3, preg_match_all( '#<li><a href="https://example\.test/pets/[a-z0-9-]+/">Fixture Cat#', $html_pl ), 'every Pet page is linked in plain HTML, no script needed' );
 pm_pl_true( false !== strpos( $html_pl, 'data-pm-index' ), 'in a list the script hides once it has painted the Cards' );
+pm_pl_true( false === strpos( preg_replace( '/data-pm-config="[^"]*"/', '', $html_pl ), 'Petfinder' ), 'and nothing a visitor sees on a Pawlytics Widget credits Petfinder' );
 
 // The plain links cover every Pet page, whatever the Animal type; adopted Pets are links but not Cards.
 pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY, 'type' => 'dog' ) );

@@ -1261,7 +1261,7 @@
 .pm-wrap .pm-pet-facts dd { margin: 0; }
 
 /* Pet page gallery: square boxes reserve the space, so nothing shifts as photos load. */
-.pm-wrap .pm-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); gap: .5rem; margin: 0 0 1rem; padding: 0; list-style: none; }
+.pm-wrap .pm-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); gap: .5rem; margin: 0 0 1rem; padding: 0; list-style: none; }
 .pm-wrap .pm-gallery li { margin: 0; }
 .pm-wrap .pm-gallery-link { display: block; border-radius: .5rem; overflow: hidden; }
 .pm-wrap .pm-gallery-link:focus-visible { outline: 3px solid var(--pm-brand); outline-offset: 2px; }
@@ -1272,9 +1272,6 @@
 .pm-wrap .pm-org-logo { max-width: 12rem; height: auto; }
 .pm-wrap .pm-org-name { font-weight: 800; margin: 0; }
 .pm-wrap .pm-org-address { font-style: normal; }
-
-/* A Featured strip: just the Cards. */
-.pm-wrap.pm-featured .pm-body { padding-top: 0; }
 
 /* Adopted gallery, "Recently adopted" strip and Success stories. */
 .pm-wrap .pm-adopted { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr)); gap: .75rem; margin: 0 0 1rem; padding: 0; list-style: none; }

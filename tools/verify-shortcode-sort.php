@@ -87,7 +87,7 @@ if ( $docs_mode ) {
 	ob_start();
 	require $root . '/preview/public.php';
 	$teaser_html = ob_get_clean();
-	pm_sort_assert( 4 === substr_count( $teaser_html, '<article class="pm-card' ), 'teaser preview does not render exactly four pet cards' );
+	pm_sort_assert( 4 === substr_count( $teaser_html, '<div class="pm-card pm-card--flip' ), 'teaser preview does not render exactly four pet cards' );
 	pm_sort_contains( $teaser_html, 'class="pm-wrap pm-cols-4"', 'teaser preview is not using the four-column widget class' );
 	pm_sort_contains( $teaser_html, 'Showing 4 adoptable cats', 'teaser preview count does not match four cards' );
 	pm_sort_contains( $teaser_html, '/ newest teaser', 'teaser preview note does not identify the fixture' );
