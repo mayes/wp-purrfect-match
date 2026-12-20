@@ -61,6 +61,7 @@ Petfinder sites get piece 2 only: Petfinder has no needs-foster flag.
 1. **Pets on a Foster application:** optional, at most 1 (recommended), or up to the Shortlist cap?
    - **Answer (maintainer):** optional, at most 1.
 2. **Needs-foster list on Petfinder sites:** leave it Pawlytics-only (recommended; Petfinder has no such flag)?
+   - **Answer (maintainer):** Pawlytics only.
 3. **One retention period for all types** (recommended), or a separate one for Foster?
 4. **The Foster question set** in `question-sets.md`: use as drafted (recommended), or adjust?
 5. **Staff capability:** the same "review applications" capability for both types (recommended), or a separate one for foster coordinators?
