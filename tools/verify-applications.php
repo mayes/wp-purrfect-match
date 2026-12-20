@@ -347,7 +347,8 @@ pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' 
 add_filter( 'purrfect_match_questions', 'pm_apps_add_choices', 10, 2 );
 list( , $pm_choices_config ) = pm_apps_render();
 unset( $GLOBALS['pm_wp']['hooks']['purrfect_match_questions'] );
-$pm_missing = array_diff( array_unique( $pm_keys[1] ), array_keys( $config['strings'] + $pm_pl_config['strings'] + $pm_choices_config['strings'] ) );
+// And some only in a standalone form's config: checked with the form, below.
+$pm_missing = array_diff( array_unique( $pm_keys[1] ), array_keys( $config['strings'] + $pm_pl_config['strings'] + $pm_choices_config['strings'] ), array( 'applyReceivedNoPets', 'applyChoosePetsFirst' ) );
 pm_apps_same( array(), array_values( $pm_missing ), 'every message() key in the Widget script must have a translatable string' );
 
 // The token route hands out a fresh form token (page caches can't stale it).
@@ -1210,6 +1211,7 @@ function pm_apps_foster( array $override = array() ) {
 		array_merge(
 			array(
 				'type'    => 'foster',
+				'token'   => Purrfect_Match_Applications::issue_token( time() - 30, 'foster' ),
 				'pets'    => array(),
 				'answers' => pm_apps_foster_answers(),
 			),
@@ -1288,8 +1290,8 @@ pm_apps_reset_store();
 $GLOBALS['pm_wp']['mail'] = array();
 $GLOBALS['pm_wp']['meta'] = array();
 pm_apps_same( 403, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_submission() ) ), 'an Adoption form in Link mode refuses built-in adoptions, whatever Foster\'s mode' );
-pm_apps_same( 400, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_foster( array( 'type' => 'volunteer' ) ) ) ), 'an unknown type is refused' );
-pm_apps_same( 400, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_foster( array( 'type' => array( 'foster' ) ) ) ) ), 'a non-text type is refused' );
+pm_apps_same( 400, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_foster( array( 'type' => 'volunteer', 'token' => Purrfect_Match_Applications::issue_token( time() - 30 ) ) ) ) ), 'an unknown type is refused' );
+pm_apps_same( 400, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_foster( array( 'type' => array( 'foster' ), 'token' => Purrfect_Match_Applications::issue_token( time() - 30 ) ) ) ) ), 'a non-text type is refused' );
 pm_apps_same( array(), $GLOBALS['pm_wp']['posts'], 'nothing refused is stored' );
 
 $f_ok = pm_apps_call( $route, 'POST', pm_apps_foster() );
@@ -1422,5 +1424,88 @@ $f_data      = call_user_func( $f_exporter['callback'], 'Robin@example.test', 1 
 pm_apps_true( count( $f_data['data'] ) >= 2, 'a Foster applicant\'s applications are found by email' );
 $f_fields = array_column( $f_data['data'][0]['data'], 'value', 'name' );
 pm_apps_same( 'Healthy adults, Kittens', $f_fields['Which fosters could you take?'], 'and exported with their answers as labels' );
+
+/* ---- Standalone form shortcode and per-type tokens (Foster ticket 03) --- */
+
+/** Render [purrfect_match_form] with $atts; return html and, if any, its config. */
+function pm_apps_form( $atts ) {
+	$html = Purrfect_Match::instance()->render_form_shortcode( $atts );
+	$config = null;
+	if ( preg_match( '/data-pm-config="([^"]*)"/', $html, $m ) ) {
+		$config = json_decode( html_entity_decode( $m[1], ENT_QUOTES, 'UTF-8' ), true );
+	}
+	return array( $html, $config );
+}
+
+pm_apps_true( isset( $GLOBALS['pm_wp']['shortcodes']['purrfect_match_form'] ), 'the [purrfect_match_form] shortcode is registered' );
+pm_wp_save_settings( $base + array( 'foster_form_mode' => 'builtin' ) );
+pm_apps_same( '', pm_apps_form( array( 'type' => 'foster' ) )[0], 'with the module off, the form prints nothing' );
+pm_wp_save_settings( $base + array( 'applications' => '1', 'foster_form_mode' => 'builtin', 'adoption_form_mode' => 'builtin', 'brand' => '#1a6b54' ) );
+pm_apps_same( '', pm_apps_form( array( 'type' => 'volunteer' ) )[0], 'an unknown type prints nothing' );
+pm_apps_same( '', pm_apps_form( array( 'type' => array( 'foster' ) ) )[0], 'a non-text type prints nothing' );
+pm_apps_same( '', pm_apps_form( array( 'type' => 'fos ter' ) )[0], 'a misspelt type prints nothing' );
+pm_apps_same( 'foster', pm_apps_form( array( 'type' => ' Foster ' ) )[1]['type'], 'case and spaces around the type are fine' );
+$GLOBALS['pm_wp']['options'][ Purrfect_Match_Settings::OPTION ]['brand'] = 'red; background: url(x)'; // As an option written around the settings screen might hold.
+$settings->sanitize( array() ); // Clears the options cache.
+pm_apps_true( false !== strpos( pm_apps_form( array( 'type' => 'foster' ) )[0], 'style="--pm-brand: #e93396;' ), 'a brand colour that isn\'t a hex colour falls back to the default' );
+pm_wp_save_settings( $base + array( 'applications' => '1', 'foster_form_mode' => 'builtin', 'adoption_form_mode' => 'builtin', 'brand' => '#1a6b54' ) );
+
+list( $f_html, $f_config ) = pm_apps_form( array( 'type' => 'foster' ) );
+pm_apps_true( 1 === preg_match( '#^<div class="pm-wrap pm-form-only" id="pm-\d+" style="--pm-brand: \#1a6b54; --pm-brand-rgb: [^"]+; --pm-on-brand: [^"]+;" data-pm-form data-pm-config="[^"]*"><div class="pm-apply" data-pm-apply hidden></div><div class="pm-sr-only" data-pm-status role="status" aria-live="polite" aria-atomic="true"></div><noscript>#', $f_html ), 'Built-in: a form root with the brand colours, a live region and a no-script note' );
+pm_apps_same( 'foster', $f_config['type'], 'the form knows its type' );
+pm_apps_same( 'https://site.example.test/wp-json/purrfect-match/v1/applications', $f_config['applyUrl'], 'and where to send it' );
+pm_apps_true( false !== strpos( $f_config['tokenUrl'], '/applications/token' ) && false !== strpos( $f_config['tokenUrl'], 'type=foster' ), 'and asks for a Foster token' );
+pm_apps_same( Purrfect_Match_Questions::for_type( 'foster' ), $f_config['questions'], 'it renders the question set the server validates' );
+pm_apps_true( ! isset( $f_config['token'] ) && false === strpos( $f_html, 'token":"' ), 'the page never carries a form token (caches would stale it)' );
+pm_apps_true( isset( $f_config['strings']['applyChooseOne'], $f_config['strings']['applyReceivedNoPets'], $f_config['strings']['applyNext'] ), 'it carries the form\'s strings' );
+pm_apps_true( ! isset( $f_config['strings']['breed'] ) && ! isset( $f_config['pendingIds'] ) && ! isset( $f_config['source'] ), 'and nothing a Foster form doesn\'t use' );
+pm_apps_same( pm_apps_form( array() )[1]['type'], 'foster', 'with no type, the form is for Foster' );
+$f_again = pm_apps_form( array( 'type' => 'foster' ) )[0];
+pm_apps_true( preg_match( '/id="(pm-\d+)"/', $f_html, $f_a ) && preg_match( '/id="(pm-\d+)"/', $f_again, $f_b ) && $f_a[1] !== $f_b[1], 'two forms on a page get their own ids' );
+
+update_option( Purrfect_Match_Applications::PENDING_OPTION, array( '101' ) );
+list( , $a_config ) = pm_apps_form( array( 'type' => 'adoption' ) );
+pm_apps_same( 'adoption', $a_config['type'], 'an Adoption form works too' );
+pm_apps_same( array( '101' ), $a_config['pendingIds'], 'and knows which pets are pending, as the Widget does' );
+pm_apps_true( false !== strpos( $a_config['tokenUrl'], 'type=adoption' ), 'and asks for an Adoption token' );
+update_option( Purrfect_Match_Applications::PENDING_OPTION, array() );
+
+// Every message the form shows has a string in a Widget or form config.
+$pm_missing = array_diff( array_unique( $pm_keys[1] ), array_keys( $config['strings'] + $pm_pl_config['strings'] + $pm_choices_config['strings'] + $f_config['strings'] ) );
+pm_apps_same( array(), array_values( $pm_missing ), 'every message() key in the script has a translatable string' );
+
+pm_wp_save_settings( $base + array( 'applications' => '1', 'foster_form_mode' => 'off', 'foster_paused_message' => 'Our foster homes are full & so are we "for now".' ) );
+pm_apps_same( '<div class="pm-wrap pm-form-only" data-pm-form><p class="pm-form-paused">Our foster homes are full &amp; so are we &quot;for now&quot;.</p></div>', pm_apps_form( array( 'type' => 'foster' ) )[0], 'Off: the Foster paused message, escaped' );
+pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => 'off', 'applications_paused_message' => 'Adoptions paused.' ) );
+pm_apps_true( false !== strpos( pm_apps_form( array( 'type' => 'adoption' ) )[0], '>Adoptions paused.</p>' ), 'Off: Adoption shows its own paused message' );
+pm_wp_save_settings( $base + array( 'applications' => '1', 'foster_form_mode' => 'link' ) );
+pm_apps_same( '', pm_apps_form( array( 'type' => 'foster' ) )[0], 'Link with no form URL prints nothing (the default)' );
+pm_wp_save_settings( $base + array( 'applications' => '1', 'foster_form_mode' => 'link', 'foster_form_url' => 'https://forms.example.test/foster?a=1&b=2' ) );
+list( $f_link, $f_link_config ) = pm_apps_form( array( 'type' => 'foster' ) );
+pm_apps_true( 1 === preg_match( '#<a class="pm-btn pm-btn-brand" href="https://forms\.example\.test/foster\?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">Apply to foster<span class="pm-sr-only"> \(opens in a new tab\)</span></a>#', $f_link ), 'Link: a button to the hosted Foster form, escaped, saying it opens a new tab' );
+pm_apps_true( null === $f_link_config && false !== strpos( $f_link, 'data-pm-form' ), 'with no form code, and marked so the Widget script leaves it alone' );
+pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => 'link' ) );
+pm_apps_true( false !== strpos( pm_apps_form( array( 'type' => 'adoption' ) )[0], 'href="https://rescue.example.org/apply/"' ), 'Link: Adoption links its own form' );
+
+// Tokens: each type signs its own; Adoption's are unchanged.
+pm_apps_same( '1700000000.' . wp_hash( 'pm_apply|1700000000', 'nonce' ), Purrfect_Match_Applications::issue_token( 1700000000 ), 'an Adoption token is signed as before' );
+pm_apps_same( Purrfect_Match_Applications::issue_token( 1700000000 ), Purrfect_Match_Applications::issue_token( 1700000000, 'adoption' ), 'whether or not the type is named' );
+pm_apps_true( Purrfect_Match_Applications::issue_token( 1700000000, 'foster' ) !== Purrfect_Match_Applications::issue_token( 1700000000 ), 'a Foster token differs' );
+pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => 'builtin', 'foster_form_mode' => 'builtin' ) );
+$t_apps = new Purrfect_Match_Applications();
+$GLOBALS['pm_wp']['routes'] = array();
+$t_apps->register_routes();
+$t_foster = pm_apps_call( $token_route, 'GET', array( 'type' => 'foster' ) )->data['token'];
+$t_adopt  = pm_apps_call( $token_route, 'GET', array() )->data['token'];
+pm_apps_same( Purrfect_Match_Applications::issue_token( (int) strtok( $t_foster, '.' ), 'foster' ), $t_foster, 'the token route issues a Foster token for ?type=foster' );
+pm_apps_same( Purrfect_Match_Applications::issue_token( (int) strtok( $t_adopt, '.' ) ), $t_adopt, 'and an Adoption token by default' );
+pm_apps_same( Purrfect_Match_Applications::issue_token( (int) strtok( $t_adopt, '.' ) ), pm_apps_call( $token_route, 'GET', array( 'type' => 'volunteer' ) )->data['token'], 'and for an unknown type' );
+pm_apps_reset_store();
+$t_old = time() - 30;
+pm_apps_same( 403, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_foster( array( 'token' => Purrfect_Match_Applications::issue_token( $t_old ) ) ) ) ), 'an Adoption token never sends a Foster form' );
+pm_apps_reset_store();
+pm_apps_same( 403, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'token' => Purrfect_Match_Applications::issue_token( $t_old, 'foster' ) ) ) ) ), 'nor a Foster token an Adoption one' );
+pm_apps_reset_store();
+pm_apps_same( 200, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_foster( array( 'token' => Purrfect_Match_Applications::issue_token( $t_old, 'foster' ) ) ) ) ), 'a Foster token sends a Foster form' );
 
 echo "APPLICATIONS VERIFICATION PASSED\n";

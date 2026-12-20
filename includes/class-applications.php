@@ -246,28 +246,43 @@ class Purrfect_Match_Applications {
 	}
 
 	/**
-	 * A form token for a form opened at $time: "time.signature".
+	 * A form token for a form opened at $time: "time.signature". Each type
+	 * signs its own, so one type's token never sends another's form
+	 * (Adoption's signature is unchanged from before Foster).
 	 *
-	 * @param int $time Unix time the form was opened.
+	 * @param int    $time Unix time the form was opened.
+	 * @param string $type Application type.
 	 * @return string
 	 */
-	public static function issue_token( $time ) {
+	public static function issue_token( $time, $type = Purrfect_Match_Questions::TYPE_ADOPTION ) {
 		$time = (int) $time;
-		return $time . '.' . wp_hash( 'pm_apply|' . $time, 'nonce' );
+		$sign = Purrfect_Match_Questions::TYPE_ADOPTION === $type ? 'pm_apply|' . $time : 'pm_apply|' . $type . '|' . $time;
+		return $time . '.' . wp_hash( $sign, 'nonce' );
+	}
+
+	/**
+	 * The Application type a request names, when it's one this plugin knows.
+	 *
+	 * @param mixed $type Raw type.
+	 * @return string Type, or '' when unknown.
+	 */
+	protected static function known_type( $type ) {
+		return is_string( $type ) && in_array( $type, Purrfect_Match_Settings::application_types(), true ) ? $type : '';
 	}
 
 	/**
 	 * When a genuine, unexpired token was issued, or null.
 	 *
-	 * @param mixed $token Submitted token.
+	 * @param mixed  $token Submitted token.
+	 * @param string $type  Application type it was issued for.
 	 * @return int|null
 	 */
-	protected static function token_time( $token ) {
+	protected static function token_time( $token, $type = Purrfect_Match_Questions::TYPE_ADOPTION ) {
 		if ( ! is_string( $token ) || ! preg_match( '/^(\d{1,12})\.([a-f0-9]+)$/', $token, $m ) ) {
 			return null;
 		}
 		$time = (int) $m[1];
-		if ( ! hash_equals( self::issue_token( $time ), $token ) ) {
+		if ( ! hash_equals( self::issue_token( $time, $type ), $token ) ) {
 			return null;
 		}
 		$age = time() - $time;
@@ -278,12 +293,14 @@ class Purrfect_Match_Applications {
 	}
 
 	/**
-	 * GET: a fresh form token.
+	 * GET: a fresh form token, for ?type= (Adoption when absent or unknown).
 	 *
+	 * @param WP_REST_Request|null $request Request.
 	 * @return WP_REST_Response
 	 */
-	public function get_token() {
-		return new WP_REST_Response( array( 'token' => self::issue_token( time() ) ), 200 );
+	public function get_token( $request = null ) {
+		$type = $request ? self::known_type( $request->get_param( 'type' ) ) : '';
+		return new WP_REST_Response( array( 'token' => self::issue_token( time(), '' !== $type ? $type : Purrfect_Match_Questions::TYPE_ADOPTION ) ), 200 );
 	}
 
 	/**
@@ -305,7 +322,10 @@ class Purrfect_Match_Applications {
 			return new WP_Error( 'pm_paused', __( 'Applications aren\'t open on this site right now.', 'purrfect-match' ), array( 'status' => 403 ) );
 		}
 
-		$opened = self::token_time( $request->get_param( 'token' ) );
+		// The token is checked against the type the request names (the type
+		// itself is validated below, after the spam checks, as before).
+		$named  = self::known_type( $request->get_param( 'type' ) );
+		$opened = self::token_time( $request->get_param( 'token' ), '' !== $named ? $named : Purrfect_Match_Questions::TYPE_ADOPTION );
 		if ( null === $opened ) {
 			return new WP_Error( 'pm_bad_token', __( 'This form timed out. Please send it again; your answers are still here.', 'purrfect-match' ), array( 'status' => 403 ) );
 		}
@@ -327,8 +347,8 @@ class Purrfect_Match_Applications {
 			return new WP_Error( 'pm_rate_limited', __( 'We\'ve received several applications from your connection. Please try again in an hour.', 'purrfect-match' ), array( 'status' => 429 ) );
 		}
 
-		$type = $request->get_param( 'type' );
-		if ( ! is_string( $type ) || ! in_array( $type, Purrfect_Match_Settings::application_types(), true ) ) {
+		$type = $named;
+		if ( '' === $type ) {
 			return new WP_Error( 'pm_bad_type', __( 'This site doesn\'t take that kind of application.', 'purrfect-match' ), array( 'status' => 400 ) );
 		}
 		if ( ! in_array( $type, $builtin, true ) ) {

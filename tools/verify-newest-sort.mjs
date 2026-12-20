@@ -1348,6 +1348,146 @@ async function testBuiltinChoicesQuestion() {
 	assert.deepEqual( posts[ 0 ].payload.answers, { times: [ 'weekdays', 'weekends' ], skills: [], agreement: true }, 'the ticked option keys are sent as a list; an untouched group as an empty one' );
 }
 
+/* ---- Standalone form (Foster ticket 03) --------------------------------- */
+
+const FORM_TOKEN_URL = TOKEN_URL + '?type=foster';
+
+async function runForm( options ) {
+	const storage = options.storage || new MemoryStorage();
+	const config = Object.assign( { type: 'foster', applyUrl: APPLY_URL, tokenUrl: FORM_TOKEN_URL, questions: options.questions, strings: options.strings || {} }, options.config || {} );
+	const apply = element();
+	apply.hidden = true;
+	const status = element();
+	const root = element();
+	root.setAttribute( 'data-pm-config', JSON.stringify( config ) );
+	root.setAttribute( 'data-pm-form', '' );
+	root.id = 'pm-7';
+	root.hasAttribute = function ( name ) { return Object.prototype.hasOwnProperty.call( root.attributes, name ); };
+	root.querySelector = function ( selector ) {
+		return { '[data-pm-apply]': apply, '[data-pm-status]': status }[ selector ] || null;
+	};
+	const calls = [];
+	const document = {
+		readyState: 'complete',
+		addEventListener: function () {},
+		querySelectorAll: function ( selector ) { return selector === '.pm-wrap' ? [ root ] : []; }
+	};
+	const window = { localStorage: storage, location: { hash: '' }, addEventListener: function () {}, console: { error: function () {} } };
+	window.window = window;
+	function fetchStub( url, init ) {
+		const request = { url: String( url ), method: ( init && init.method ) || 'GET', payload: init && init.body ? JSON.parse( init.body ) : null };
+		calls.push( request );
+		return Promise.resolve( options.respond( request ) );
+	}
+	vm.runInContext( runtimeSource, vm.createContext( { document: document, fetch: fetchStub, window: window } ), { filename: runtimePath } );
+	await settle();
+	return { root: root, apply: apply, status: status, calls: calls, storage: storage };
+}
+
+const FOSTER_QUESTIONS = {
+	about: { title: 'About you', questions: [
+		{ key: 'first_name', label: 'First name', kind: 'text', required: true, max: 100, options: [], help: '' }
+	] },
+	home: { title: 'Home', questions: [
+		{ key: 'can_foster', label: 'Which fosters could you take?', kind: 'choices', required: true, max: 0, options: { adults: 'Healthy adults', kittens: 'Kittens' }, help: '' }
+	] },
+	review: { title: 'Review', questions: [
+		{ key: 'agreement', label: 'I understand.', kind: 'checkbox', required: true, max: 1, options: [], help: '' }
+	] }
+};
+
+async function testStandaloneFosterForm() {
+	const storage = new MemoryStorage();
+	seedShortlist( storage, [ [ 'pick-01', 'Pick 01' ] ] );
+	const before = storage.getItem( SHORTLIST_KEY );
+	const posts = [];
+	const result = await runForm( {
+		storage: storage,
+		questions: FOSTER_QUESTIONS,
+		strings: { applyReceivedNoPets: 'Got it, thanks.' },
+		respond: function ( request ) {
+			if ( request.url === FORM_TOKEN_URL ) {
+				return response( { token: 'foster.t' } );
+			}
+			posts.push( request );
+			return response( { ok: true, pets: [] } );
+		}
+	} );
+	assert.equal( result.apply.hidden, false, 'a standalone form shows straight away, with no grid' );
+	assert.equal( result.calls[ 0 ].url, FORM_TOKEN_URL, 'it fetches a Foster form token when it mounts' );
+	assert.match( result.apply.innerHTML, /Step 1 of 3[\s\S]*About you/, 'a Foster form with no pet named skips the Pets step' );
+	assert.doesNotMatch( result.apply.innerHTML, /apply-close|Cancel/, 'a standalone form has nowhere to cancel back to' );
+	assert.equal( result.status.textContent, '', 'mounting on page load announces nothing (and moves no focus)' );
+	assert.match( result.apply.innerHTML, /id="pm-7-apply-first_name"/, 'field ids carry the form\'s own id' );
+
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	assert.match( result.apply.innerHTML, /data-pm-q="first_name"[^>]*aria-invalid="true"/, 'the same validation as in a Widget' );
+	assert.match( result.status.textContent, /Please check the highlighted answers/ );
+	result.root.dispatch( 'input', { target: field( 'first_name', 'Robin' ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	assert.match( result.apply.innerHTML, /Step 2 of 3[\s\S]*<fieldset class="pm-apply-field pm-apply-choices"/, 'Next moves on; the choices group renders' );
+	result.root.dispatch( 'change', { target: field( 'can_foster', 'kittens', true ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	assert.match( result.apply.innerHTML, /Step 3 of 3/ );
+	assert.doesNotMatch( result.apply.innerHTML, /<dt>Pets<\/dt>/, 'the Review lists no Pets row when the form names none' );
+	assert.match( result.apply.innerHTML, /<dt>First name<\/dt><dd>Robin<\/dd>[\s\S]*<dt>Which fosters could you take\?<\/dt><dd>Kittens<\/dd>/, 'Review shows every answer' );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-back' ) } );
+	assert.match( result.apply.innerHTML, /Step 2 of 3/, 'Back works' );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	result.root.dispatch( 'change', { target: field( 'agreement', '1', true ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-submit' ) } );
+	await settle();
+	await settle();
+	assert.equal( posts.length, 1, 'Send posts once' );
+	assert.deepEqual( posts[ 0 ].payload, { type: 'foster', token: 'foster.t', website: '', pets: [], answers: { first_name: 'Robin', can_foster: [ 'kittens' ], agreement: true } }, 'a Foster form sends its type, its token, no pets and its answers' );
+	assert.match( result.apply.innerHTML, /Thank you![\s\S]*Got it, thanks\./, 'the thanks makes sense with no pet named' );
+	assert.doesNotMatch( result.apply.innerHTML, /Back to pets/, 'and offers no way back to a grid that isn\'t there' );
+	assert.equal( storage.getItem( SHORTLIST_KEY ), before, 'a Foster form never touches the adoption Shortlist' );
+}
+
+async function testStandaloneAdoptionForm() {
+	const empty = await runForm( {
+		config: { type: 'adoption', tokenUrl: TOKEN_URL },
+		questions: QUESTIONS,
+		strings: { applyChoosePetsFirst: 'Pick some pets first.' },
+		respond: function () { return response( { token: 't' } ); }
+	} );
+	assert.match( empty.apply.innerHTML, /<p class="pm-apply-empty">Pick some pets first\.<\/p>/, 'an Adoption form with an empty Shortlist says where to start' );
+	assert.equal( empty.calls.length, 0, 'and fetches no token' );
+
+	const storage = new MemoryStorage();
+	storage.setItem( SHORTLIST_KEY + ':pawlytics', JSON.stringify( { v: 1, pets: [ { id: 'pl-1', name: 'Plum', photo: '', breed: '', age: '', org: '', t: Date.now() }, { id: 'pl-2', name: 'Pear', photo: '', breed: '', age: '', org: '', t: Date.now() } ] } ) );
+	seedShortlist( storage, [ [ 'pick-01', 'Other source' ] ] );
+	const posts = [];
+	const result = await runForm( {
+		storage: storage,
+		config: { type: 'adoption', tokenUrl: TOKEN_URL, source: 'pawlytics', pendingIds: [ 'pl-1' ] },
+		questions: { review: QUESTIONS.review },
+		respond: function ( request ) {
+			if ( request.url === TOKEN_URL ) {
+				return response( { token: 'adopt.t' } );
+			}
+			posts.push( request );
+			return response( { ok: true, pets: [ 'Plum' ] } );
+		}
+	} );
+	assert.match( result.apply.innerHTML, /Step 1 of 2[\s\S]*Plum[\s\S]*\(an application is already approved\)[\s\S]*data-pm-action="apply-remove" data-pm-id="pl-1"/, 'an Adoption form applies for the Shortlist of its own Listing source, as in a Widget' );
+	assert.doesNotMatch( result.apply.innerHTML, /Other source/, 'never another source\'s Shortlist' );
+	result.root.dispatch( 'click', { target: petAction( 'apply-remove', 'pl-2' ) } );
+	assert.doesNotMatch( result.apply.innerHTML, /Pear/, 'Remove takes a pet off the application' );
+	assert.deepEqual( JSON.parse( storage.getItem( SHORTLIST_KEY + ':pawlytics' ) ).pets.map( function ( p ) { return p.id; } ), [ 'pl-1' ], 'and off the Shortlist, as in a Widget' );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	result.root.dispatch( 'change', { target: field( 'agreement', '1', true ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-submit' ) } );
+	await settle();
+	await settle();
+	assert.deepEqual( posts[ 0 ].payload.pets, [ { id: 'pl-1', name: 'Plum' } ] );
+	assert.equal( posts[ 0 ].payload.type, 'adoption' );
+	assert.match( result.apply.innerHTML, /We received your application for Plum\./ );
+	assert.equal( JSON.parse( storage.getItem( SHORTLIST_KEY + ':pawlytics' ) ).pets.length, 0, 'a sent Adoption clears its Shortlist' );
+	assert.equal( JSON.parse( storage.getItem( SHORTLIST_KEY ) ).pets.length, 1, 'and only its own' );
+}
+
 async function testBuiltinOpensFromHashAndCancels() {
 	const storage = new MemoryStorage();
 	storage.setItem( SHORTLIST_KEY, JSON.stringify( { v: 1, pets: [ { id: 'pick-01', name: 'Pick 01', photo: '', breed: '', age: '', org: organizationId, t: Date.now() } ] } ) );
@@ -1608,6 +1748,8 @@ async function main() {
 	await testBuiltinApplication();
 	await testBuiltinApplicationServerErrors();
 	await testBuiltinChoicesQuestion();
+	await testStandaloneFosterForm();
+	await testStandaloneAdoptionForm();
 	await testBuiltinOpensFromHashAndCancels();
 	await testAdoptionPending();
 	await testHostedFormPrefill();

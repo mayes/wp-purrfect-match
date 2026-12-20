@@ -190,6 +190,7 @@ class Purrfect_Match {
 		add_action( 'wp_footer', array( $this, 'print_late_styles' ), 1 );
 		add_action( 'admin_enqueue_scripts', array( $this, 'admin_assets' ) );
 		add_shortcode( 'purrfect_match', array( $this, 'render_shortcode' ) );
+		add_shortcode( 'purrfect_match_form', array( $this, 'render_form_shortcode' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( PURRFECT_MATCH_FILE ), array( $this, 'action_links' ) );
 		add_action( 'admin_notices', array( $this, 'maybe_setup_notice' ) );
 	}
@@ -712,5 +713,88 @@ class Purrfect_Match {
 		include PURRFECT_MATCH_PATH . 'templates/widget.php';
 
 		return ob_get_clean();
+	}
+
+	/**
+	 * [purrfect_match_form type="foster|adoption"]: one Application type's
+	 * form on its own, without a grid. Built-in: the step-by-step form (the
+	 * same code the Widget uses). Link: a button to the hosted form. Off: the
+	 * paused message. An unknown type, the module off, or Link with no form
+	 * URL prints nothing.
+	 *
+	 * @param array|string $atts Shortcode attributes.
+	 * @return string
+	 */
+	public function render_form_shortcode( $atts ) {
+		$atts = shortcode_atts( array( 'type' => Purrfect_Match_Questions::TYPE_FOSTER ), is_array( $atts ) ? $atts : array(), 'purrfect_match_form' );
+		$type = is_string( $atts['type'] ) ? strtolower( trim( $atts['type'] ) ) : '';
+		$mode = Purrfect_Match_Settings::form_mode( $type );
+		if ( null === $mode ) {
+			return '';
+		}
+		$options = Purrfect_Match_Settings::get_options();
+		$adopt   = Purrfect_Match_Questions::TYPE_ADOPTION === $type;
+
+		if ( Purrfect_Match_Settings::FORM_MODE_OFF === $mode ) {
+			$paused = $adopt ? $options['applications_paused_message'] : $options[ $type . '_paused_message' ];
+			return '<div class="pm-wrap pm-form-only" data-pm-form><p class="pm-form-paused">' . esc_html( (string) $paused ) . '</p></div>';
+		}
+
+		$hex    = preg_match( '/^#[0-9a-fA-F]{6}$/', (string) $options['brand'] ) ? (string) $options['brand'] : '#e93396';
+		$brand  = $this->brand_tokens( $hex );
+		$style  = '--pm-brand: ' . $hex . '; --pm-brand-rgb: ' . $brand['rgb'] . '; --pm-on-brand: ' . $brand['contrast'] . ';';
+		if ( Purrfect_Match_Settings::FORM_MODE_LINK === $mode ) {
+			$url = esc_url( (string) $options[ $type . '_form_url' ] );
+			if ( '' === $url ) {
+				return '';
+			}
+			$label = $adopt ? __( 'Apply to adopt', 'purrfect-match' ) : __( 'Apply to foster', 'purrfect-match' );
+			return '<div class="pm-wrap pm-form-only" style="' . esc_attr( $style ) . '" data-pm-form><p><a class="pm-btn pm-btn-brand" href="' . $url . '" target="_blank" rel="noopener noreferrer">' . esc_html( $label ) . '<span class="pm-sr-only"> ' . esc_html__( '(opens in a new tab)', 'purrfect-match' ) . '</span></a></p></div>';
+		}
+
+		if ( ! $this->enqueued ) {
+			if ( ! wp_style_is( 'purrfect-match', 'registered' ) || ! wp_script_is( 'purrfect-match', 'registered' ) ) {
+				$this->register_assets();
+			}
+			wp_enqueue_style( 'purrfect-match' );
+			wp_enqueue_script( 'purrfect-match' );
+			$this->enqueued = true;
+		}
+		$this->instance_count++;
+		$instance_id = 'pm-' . $this->instance_count;
+
+		// Only what the form needs; no form token (page caches would serve a
+		// stale one: the form fetches its own).
+		$strings = array();
+		foreach ( $this->frontend_strings() as $key => $text ) {
+			if ( 0 === strpos( $key, 'apply' ) || in_array( $key, array( 'back', 'newTab' ), true ) ) {
+				$strings[ $key ] = $text;
+			}
+		}
+		$strings['applyReceivedNoPets'] = __( 'We received your application. We\'ll be in touch by email.', 'purrfect-match' );
+		$strings['applyChoosePetsFirst'] = __( 'Choose the pets you\'d like to adopt first, then come back to this form.', 'purrfect-match' );
+		if ( in_array( 'choices', array_column( Purrfect_Match_Questions::flat( $type ), 'kind' ), true ) ) {
+			$strings['applyChooseOne'] = __( 'Please choose at least one.', 'purrfect-match' );
+		}
+		$config = array(
+			'type'      => $type,
+			'applyUrl'  => esc_url_raw( rest_url( Purrfect_Match_REST::NS . '/applications' ) ),
+			'tokenUrl'  => esc_url_raw( add_query_arg( array( 'type' => $type ), rest_url( Purrfect_Match_REST::NS . '/applications/token' ) ) ),
+			'questions' => Purrfect_Match_Questions::for_type( $type ),
+			'strings'   => $strings,
+		);
+		if ( $adopt ) {
+			// An Adoption form applies for the visitor's Shortlist, as in the Widget.
+			$config['pendingIds'] = Purrfect_Match_Applications::pending_pet_ids();
+			if ( Purrfect_Match_Pawlytics_Sync::source_is_pawlytics() ) {
+				$config['source'] = 'pawlytics';
+			}
+		}
+
+		return '<div class="pm-wrap pm-form-only" id="' . esc_attr( $instance_id ) . '" style="' . esc_attr( $style ) . '" data-pm-form data-pm-config="' . esc_attr( wp_json_encode( $config ) ) . '">'
+			. '<div class="pm-apply" data-pm-apply hidden></div>'
+			. '<div class="pm-sr-only" data-pm-status role="status" aria-live="polite" aria-atomic="true"></div>'
+			. '<noscript><p>' . esc_html__( 'This form needs JavaScript. Please turn it on, or contact us to apply.', 'purrfect-match' ) . '</p></noscript>'
+			. '</div>';
 	}
 }

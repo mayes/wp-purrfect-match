@@ -1288,3 +1288,8 @@
 /* "Tick any that apply" questions. */
 .pm-wrap .pm-apply-choices { margin: 0 0 1rem; padding: 0; border: 0; min-width: 0; }
 .pm-wrap .pm-apply-choices .pm-apply-check { display: flex; gap: .5rem; align-items: flex-start; margin: .35rem 0; }
+
+/* A standalone application form ([purrfect_match_form]). */
+.pm-wrap.pm-form-only { max-width: 42rem; }
+.pm-wrap .pm-form-paused,
+.pm-wrap .pm-apply-empty { margin: 0; padding: 1rem 1.25rem; border: 1px solid var(--pm-line); border-radius: var(--pm-radius-md); background: var(--pm-surface); color: var(--pm-ink); }
