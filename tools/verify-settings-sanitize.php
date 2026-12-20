@@ -20,6 +20,7 @@ define( 'ABSPATH', __DIR__ . DIRECTORY_SEPARATOR );
 function __( $text ) {
 	return $text;
 }
+function sanitize_title( $t ) { return trim( (string) preg_replace( '/[^a-z0-9]+/', '-', strtolower( strip_tags( (string) $t ) ) ), '-' ); }
 function absint( $value ) {
 	return abs( (int) $value );
 }

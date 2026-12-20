@@ -43,6 +43,13 @@ class Purrfect_Match {
 	public $pawlytics;
 
 	/**
+	 * The Pawlytics sync and the Pet post type.
+	 *
+	 * @var Purrfect_Match_Pawlytics_Sync
+	 */
+	public $pawlytics_sync;
+
+	/**
 	 * Built-in Applications (module on only).
 	 *
 	 * @var Purrfect_Match_Applications
@@ -119,6 +126,8 @@ class Purrfect_Match {
 
 		$this->pawlytics = new Purrfect_Match_Pawlytics();
 		$this->pawlytics->hooks();
+		$this->pawlytics_sync = new Purrfect_Match_Pawlytics_Sync();
+		$this->pawlytics_sync->hooks();
 
 		$this->applications = new Purrfect_Match_Applications();
 		$this->applications->hooks();

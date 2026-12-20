@@ -50,6 +50,7 @@ class Purrfect_Match_Settings {
 			// Listing source / query.
 			'listing_source'      => 'petfinder',
 			'pawlytics_key'       => '',
+			'pet_page_base'       => 'pets',
 			'organization'        => '',
 			'type'                => 'cat',
 			'status'              => 'adoptable',
@@ -603,6 +604,7 @@ class Purrfect_Match_Settings {
 		$listing_fields = array(
 			'listing_source' => array( __( 'Listing source', 'purrfect-match' ), 'listing_source', __( 'Where your pets come from. Petfinder (the default) loads them in each visitor\'s browser. Pawlytics reads your own Pawlytics records from this server with your API key and keeps them on this site.', 'purrfect-match' ) ),
 			'pawlytics_key'  => array( __( 'Pawlytics API key', 'purrfect-match' ), 'secret', __( 'Only for the Pawlytics source. Stored on this site and never shown again, shown to visitors or sent anywhere but Pawlytics. You can instead set PURRFECT_MATCH_PAWLYTICS_KEY in wp-config.php.', 'purrfect-match' ) ),
+			'pet_page_base'  => array( __( 'Pet page address', 'purrfect-match' ), 'text', __( 'Only for the Pawlytics source: the first part of each Pet\'s page address, e.g. "pets" gives /pets/name-a1b2c3/. Letters, numbers and dashes.', 'purrfect-match' ) ),
 			'organization' => array( __( 'Petfinder organization ID(s)', 'purrfect-match' ), 'text', __( 'Your Petfinder display ID (e.g. XY1234) or UUID. Separate multiple with commas.', 'purrfect-match' ) ),
 			'type'         => array( __( 'Animal type', 'purrfect-match' ), 'type', __( 'Which kind of animal to list.', 'purrfect-match' ) ),
 			'status'       => array( __( 'Adoption status', 'purrfect-match' ), 'status', '' ),
@@ -969,6 +971,8 @@ class Purrfect_Match_Settings {
 		// Constrained selects.
 		$out['listing_source'] = isset( $input['listing_source'] ) && is_string( $input['listing_source'] ) && in_array( $input['listing_source'], self::listing_sources(), true ) ? $input['listing_source'] : $defaults['listing_source'];
 		$out['pawlytics_key']  = self::sanitize_pawlytics_key( $input );
+		$base                  = isset( $input['pet_page_base'] ) && is_string( $input['pet_page_base'] ) ? sanitize_title( $input['pet_page_base'] ) : '';
+		$out['pet_page_base']  = '' !== $base ? $base : $defaults['pet_page_base'];
 		$out['type']   = in_array( ( isset( $input['type'] ) ? $input['type'] : '' ), self::allowed_types(), true ) ? $input['type'] : $defaults['type'];
 		$out['status'] = in_array( ( isset( $input['status'] ) ? $input['status'] : '' ), self::allowed_statuses(), true ) ? $input['status'] : $defaults['status'];
 

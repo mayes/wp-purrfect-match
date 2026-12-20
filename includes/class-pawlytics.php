@@ -89,19 +89,29 @@ class Purrfect_Match_Pawlytics {
 	}
 
 	/**
-	 * Ask Pawlytics for the organization behind the key. One request, to
-	 * /organization only. Messages are fixed sentences: never the key, the
-	 * response body or the transport error (which can contain the key).
+	 * One GET to the Pawlytics API. The only place the key leaves the site:
+	 * sent as a Bearer token to BASE only, never following a redirect, with a
+	 * short timeout. The result carries a code and the decoded answer, never
+	 * the raw body or the transport error (which can contain the key).
 	 *
-	 * @return array { ok: bool, code: string, message: string, name?: string, retry_after?: int }
+	 * @param string $path  Path under BASE, e.g. '/organization'.
+	 * @param array  $query Query parameters.
+	 * @return array { code: string, data: array|null, retry_after: int } code is 'ok', 'no_key',
+	 *               'rejected', 'forbidden', 'rate_limited', 'unreachable' or 'unexpected'.
 	 */
-	public static function test_connection() {
-		$key = self::key();
+	public static function request( $path, array $query = array() ) {
+		$result = array(
+			'code'        => 'unreachable',
+			'data'        => null,
+			'retry_after' => 0,
+		);
+		$key    = self::key();
 		if ( '' === $key ) {
-			return self::failure( 'no_key', __( 'Add your Pawlytics API key first, save, then test.', 'purrfect-match' ) );
+			$result['code'] = 'no_key';
+			return $result;
 		}
 		$response = wp_remote_get(
-			self::BASE . '/organization',
+			self::BASE . $path . ( $query ? '?' . http_build_query( $query, '', '&', PHP_QUERY_RFC3986 ) : '' ),
 			array(
 				'timeout'     => 10,
 				'redirection' => 0,
@@ -112,33 +122,77 @@ class Purrfect_Match_Pawlytics {
 			)
 		);
 		if ( is_wp_error( $response ) ) {
-			return self::failure( 'unreachable', __( 'Couldn\'t reach Pawlytics. Check the site can make outgoing requests, then try again.', 'purrfect-match' ) );
+			return $result;
 		}
 		$status = (int) wp_remote_retrieve_response_code( $response );
 		if ( 401 === $status ) {
-			return self::failure( 'rejected', __( 'Pawlytics didn\'t accept this key. Check it was copied in full.', 'purrfect-match' ) );
-		}
-		if ( 403 === $status ) {
-			return self::failure( 'forbidden', __( 'Pawlytics says API access isn\'t available for this key. Ask Pawlytics to turn it on for your organization.', 'purrfect-match' ) );
-		}
-		if ( 429 === $status ) {
-			$result                = self::failure( 'rate_limited', __( 'Pawlytics is busy right now. Try again in a minute.', 'purrfect-match' ) );
+			$result['code'] = 'rejected';
+		} elseif ( 403 === $status ) {
+			$result['code'] = 'forbidden';
+		} elseif ( 429 === $status ) {
+			$result['code']        = 'rate_limited';
 			$result['retry_after'] = (int) wp_remote_retrieve_header( $response, 'retry-after' );
+		} elseif ( 200 === $status ) {
+			$data = json_decode( wp_remote_retrieve_body( $response ), true );
+			if ( is_array( $data ) ) {
+				$result['code'] = 'ok';
+				$result['data'] = $data;
+			} else {
+				$result['code'] = 'unexpected';
+			}
+		}
+		return $result;
+	}
+
+	/**
+	 * The fixed sentence for a request code: never the key, the response or
+	 * the transport error.
+	 *
+	 * @param string $code Result code.
+	 * @return string
+	 */
+	public static function message_for( $code ) {
+		switch ( $code ) {
+			case 'no_key':
+				return __( 'Add your Pawlytics API key first, save, then try again.', 'purrfect-match' );
+			case 'rejected':
+				return __( 'Pawlytics didn\'t accept this key. Check it was copied in full.', 'purrfect-match' );
+			case 'forbidden':
+				return __( 'Pawlytics says API access isn\'t available for this key. Ask Pawlytics to turn it on for your organization.', 'purrfect-match' );
+			case 'rate_limited':
+				return __( 'Pawlytics is busy right now. Try again in a minute.', 'purrfect-match' );
+			case 'unexpected':
+				return __( 'Pawlytics answered, but not in the shape expected. Try again later.', 'purrfect-match' );
+			default:
+				return __( 'Couldn\'t reach Pawlytics. Check the site can make outgoing requests, then try again.', 'purrfect-match' );
+		}
+	}
+
+	/**
+	 * Ask Pawlytics for the organization behind the key. One request, to
+	 * /organization only.
+	 *
+	 * @return array { ok: bool, code: string, message: string, name?: string, retry_after?: int }
+	 */
+	public static function test_connection() {
+		$response = self::request( '/organization' );
+		if ( 'ok' !== $response['code'] ) {
+			$result = self::failure( $response['code'], self::message_for( $response['code'] ) );
+			if ( 'rate_limited' === $response['code'] ) {
+				$result['retry_after'] = $response['retry_after'];
+			}
 			return $result;
 		}
-		if ( 200 !== $status ) {
-			return self::failure( 'unreachable', __( 'Pawlytics didn\'t answer as expected. Try again later.', 'purrfect-match' ) );
-		}
-		$data = json_decode( wp_remote_retrieve_body( $response ), true );
+		$data = $response['data'];
 		$name = '';
-		if ( is_array( $data ) && isset( $data['name'] ) && is_string( $data['name'] ) ) {
+		if ( isset( $data['name'] ) && is_string( $data['name'] ) ) {
 			$name = $data['name'];
-		} elseif ( is_array( $data ) && isset( $data['organization']['name'] ) && is_string( $data['organization']['name'] ) ) {
+		} elseif ( isset( $data['organization']['name'] ) && is_string( $data['organization']['name'] ) ) {
 			$name = $data['organization']['name'];
 		}
 		$name = Purrfect_Match_REST::clean_text( $name, 200 );
 		if ( '' === $name ) {
-			return self::failure( 'unexpected', __( 'Pawlytics answered, but not with an organization. Try again later.', 'purrfect-match' ) );
+			return self::failure( 'unexpected', self::message_for( 'unexpected' ) );
 		}
 		return array(
 			'ok'      => true,
@@ -234,6 +288,10 @@ class Purrfect_Match_Pawlytics {
 			$url = wp_nonce_url( add_query_arg( array( 'action' => self::TEST_ACTION ), admin_url( 'admin-post.php' ) ), self::TEST_ACTION );
 			echo '<p><a class="button" href="' . esc_url( $url ) . '">' . esc_html__( 'Test connection', 'purrfect-match' ) . '</a> ';
 			echo '<span class="description">' . esc_html__( 'Tests the saved key; save your changes first.', 'purrfect-match' ) . '</span></p>';
+		}
+
+		if ( '' !== $source && Purrfect_Match_Pawlytics_Sync::source_is_pawlytics() ) {
+			Purrfect_Match_Pawlytics_Sync::render_sync_controls();
 		}
 
 		$kept = get_transient( self::RESULT_TRANSIENT . get_current_user_id() );

@@ -173,6 +173,23 @@ if ( ! function_exists( 'update_post_meta' ) ) {
 		return true;
 	}
 }
+if ( ! function_exists( 'delete_post_meta' ) ) {
+	function delete_post_meta( $id, $key ) {
+		unset( $GLOBALS['pm_wp']['meta'][ $id ][ $key ] );
+		return true;
+	}
+}
+if ( ! function_exists( 'wp_update_post' ) ) {
+	function wp_update_post( $postarr ) {
+		$id = (int) $postarr['ID'];
+		unset( $postarr['ID'] );
+		if ( ! isset( $GLOBALS['pm_wp']['posts'][ $id ] ) ) {
+			return 0;
+		}
+		$GLOBALS['pm_wp']['posts'][ $id ] = array_merge( $GLOBALS['pm_wp']['posts'][ $id ], wp_unslash( $postarr ) ); // As core: callers wp_slash().
+		return $id;
+	}
+}
 if ( ! function_exists( 'wp_delete_post' ) ) {
 	function wp_delete_post( $id ) {
 		if ( $GLOBALS['pm_wp']['delete_fails'] ) {
@@ -356,6 +373,9 @@ if ( ! function_exists( 'get_post' ) ) {
 			'ID'            => $id,
 			'post_type'     => $post['post_type'],
 			'post_title'    => isset( $post['post_title'] ) ? $post['post_title'] : '',
+			'post_content'  => isset( $post['post_content'] ) ? $post['post_content'] : '',
+			'post_status'   => isset( $post['post_status'] ) ? $post['post_status'] : 'publish',
+			'post_name'     => isset( $post['post_name'] ) ? $post['post_name'] : '',
 			'post_date_gmt' => isset( $post['post_date_gmt'] ) ? $post['post_date_gmt'] : gmdate( 'Y-m-d H:i:s' ),
 		);
 	}
@@ -457,6 +477,22 @@ if ( ! function_exists( 'wp_unslash' ) ) {
 		return is_string( $value ) ? stripslashes( $value ) : $value;
 	}
 }
+if ( ! function_exists( 'sanitize_title' ) ) {
+	function sanitize_title( $title ) {
+		return trim( (string) preg_replace( '/[^a-z0-9]+/', '-', strtolower( strip_tags( (string) $title ) ) ), '-' );
+	}
+}
+if ( ! function_exists( 'human_time_diff' ) ) {
+	function human_time_diff( $from, $to = 0 ) {
+		$diff = abs( ( $to ? $to : time() ) - $from );
+		return $diff < 60 ? '1 min' : floor( $diff / 60 ) . ' mins';
+	}
+}
+if ( ! function_exists( 'flush_rewrite_rules' ) ) {
+	function flush_rewrite_rules() {
+		$GLOBALS['pm_wp']['rewrite_flushes'] = isset( $GLOBALS['pm_wp']['rewrite_flushes'] ) ? $GLOBALS['pm_wp']['rewrite_flushes'] + 1 : 1;
+	}
+}
 if ( ! function_exists( 'wp_slash' ) ) {
 	function wp_slash( $value ) {
 		if ( is_array( $value ) ) {
@@ -550,7 +586,8 @@ if ( ! function_exists( 'esc_url' ) ) {
 if ( ! function_exists( 'esc_url_raw' ) ) {
 	function esc_url_raw( $url ) {
 		$url = trim( (string) $url );
-		return ( '' === $url || preg_match( '#^https?://#i', $url ) ) ? $url : '';
+		// As core: a safe-protocol allow-list wider than the web (ftp, mailto, tel…), so callers needing web-only must check themselves.
+		return ( '' === $url || preg_match( '#^(https?|ftps?)://#i', $url ) || preg_match( '#^(mailto|tel):#i', $url ) ) ? $url : '';
 	}
 }
 if ( ! function_exists( 'sanitize_text_field' ) ) {

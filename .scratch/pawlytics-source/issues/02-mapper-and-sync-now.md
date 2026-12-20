@@ -4,8 +4,15 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved (pending review)
 
 - [ ] A fixture whose sensitive fields hold sentinel strings: none survive in posts, post meta, the cache or any output
 - [ ] Running the sync twice changes nothing; a staff edit to the Story survives; a removed Pet is unpublished, not deleted
 - [ ] Pet page address base is a setting (default `pets`)
+
+## Comments
+
+- Built in `includes/class-pawlytics-sync.php`: `map_pet()` (allow-list), `run()` (read everything first, write only after a complete read, transient lock, 50-page cap), `register_post_type()` (only while Pawlytics is the source), `maybe_flush_rewrites()` (once per change), Sync now, and the last-result line.
+- The Pawlytics client now has one `request()` used by Test connection and the sync; `message_for()` gives the fixed sentence per failure code.
+- Keyed on the record `id`, with the animal's own id kept as `_pm_pl_alt_id` until a live key shows which one the change feed uses (ticket 04).
+- A staff-drafted Pet that drops out of Pawlytics is left alone (not marked), so it never re-publishes by itself.
