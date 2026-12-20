@@ -64,6 +64,13 @@ class Purrfect_Match {
 	public $pet_outcomes;
 
 	/**
+	 * Organization details from Pawlytics ([purrfect_match_org]).
+	 *
+	 * @var Purrfect_Match_Pawlytics_Org
+	 */
+	public $pawlytics_org;
+
+	/**
 	 * Built-in Applications (module on only).
 	 *
 	 * @var Purrfect_Match_Applications
@@ -146,6 +153,8 @@ class Purrfect_Match {
 		$this->pet_pages->hooks();
 		$this->pet_outcomes = new Purrfect_Match_Pet_Outcomes();
 		$this->pet_outcomes->hooks();
+		$this->pawlytics_org = new Purrfect_Match_Pawlytics_Org();
+		$this->pawlytics_org->hooks();
 
 		$this->applications = new Purrfect_Match_Applications();
 		$this->applications->hooks();

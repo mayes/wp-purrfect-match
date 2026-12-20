@@ -8,3 +8,8 @@
 
 - [ ] Uninstall leaves no Pet post, meta, option or transient behind
 - [ ] `php tools/verify-release-archive.php` passes with the new files; readme statements are accurate
+
+## Notes from earlier tickets
+
+- `readme.txt` has nothing on Pawlytics yet: add the External services entry (api.pawlytics.com, what is sent: the API key; what is kept: the allow-listed fields), the Privacy note, the Pet pages, the change-feed schedule, `[purrfect_match_org]` and the Needs a decision list.
+- uninstall already removes the sync options, cursor, wait, lock, last result, organization copy and rewrite state, and clears the schedule; Pet posts and their meta and `purrfect_match_died_pets` are still to do.

@@ -393,6 +393,10 @@ function pm_pl_serve( array $pages, array $fail = array(), array $feed = array()
 	$GLOBALS['pm_wp']['http']       = function ( $url ) use ( $pages, $fail, $feed ) {
 		$parts = wp_parse_url( $url );
 		parse_str( isset( $parts['query'] ) ? $parts['query'] : '', $q );
+		// The organization: $feed['org'] = array( code, body ).
+		if ( '/rest/organization' === $parts['path'] && isset( $feed['org'] ) ) {
+			return array( 'code' => $feed['org'][0], 'body' => $feed['org'][1], 'headers' => array() );
+		}
 		// The change feed: no cursor gives the starting cursor; "f<n>" reads page n of $feed['pages'].
 		if ( '/rest/changes' === $parts['path'] ) {
 			$n   = isset( $q['cursor'] ) ? (int) substr( $q['cursor'], 1 ) : -1;
@@ -488,9 +492,10 @@ pm_pl_same(
 		'https://api.pawlytics.com/rest/pets?status=adoptable&limit=100',
 		'https://api.pawlytics.com/rest/pets?status=adoptable&limit=100&cursor=c1',
 		'https://api.pawlytics.com/rest/pets?status=in-foster&limit=100',
+		'https://api.pawlytics.com/rest/organization',
 	),
 	array_column( $GLOBALS['pm_wp']['http_calls'], 0 ),
-	'it takes the change feed\'s starting cursor first, then reads adoptable then in-foster, page by page by cursor'
+	'it takes the change feed\'s starting cursor first, then reads adoptable then in-foster, page by page by cursor, then the organization\'s details'
 );
 pm_pl_same( 4, count( pm_pl_pets() ), 'one post per Pet (every species: filtering by Animal type belongs to the Widget)' );
 $post_a = pm_pl_post_for( $PET_A );
@@ -890,7 +895,7 @@ $ALT_A = 'b1b2c3d4-0000-4000-8000-000000000001';
 
 // A full run takes the starting cursor first and saves it last.
 $run = pm_s4_fresh( $s4_list );
-pm_pl_same( array( '/changes', '/pets?status=adoptable&limit=100', '/pets?status=in-foster&limit=100' ), pm_s4_urls(), 'a full sync asks for the change feed\'s starting cursor before it reads any Pets' );
+pm_pl_same( array( '/changes', '/pets?status=adoptable&limit=100', '/pets?status=in-foster&limit=100', '/organization' ), pm_s4_urls(), 'a full sync asks for the change feed\'s starting cursor before it reads any Pets' );
 $state = get_option( PM_S4_CURSOR );
 pm_pl_same( 'f0', $state['cursor'], 'and, once the Pets are written, saves that cursor' );
 pm_pl_true( $state['full'] >= time() - 5, 'with the time of the full read' );
@@ -1249,7 +1254,7 @@ $GLOBALS['pm_wp']['posts'][ $P['b'] ]['post_status'] = 'publish';
 $before = pm_s4_state();
 $serve_gone( array( $o['e'] ) );
 $run = Purrfect_Match_Pawlytics_Sync::run();
-pm_pl_same( array( '/changes', '/pets?status=adoptable&limit=100', '/pets?status=in-foster&limit=100' ), pm_s4_urls(), 'a Pet whose outcome is settled costs no more requests' );
+pm_pl_same( array( '/changes', '/pets?status=adoptable&limit=100', '/pets?status=in-foster&limit=100', '/organization' ), pm_s4_urls(), 'a Pet whose outcome is settled costs no more requests' );
 pm_pl_same( array( 'publish', 0 ), array( $GLOBALS['pm_wp']['posts'][ $P['b'] ]['post_status'], $run['unpublished'] ), 'and a memorial staff published is not taken down again' );
 $GLOBALS['pm_wp']['posts'][ $P['b'] ]['post_status'] = 'draft';
 
@@ -1618,6 +1623,126 @@ $GLOBALS['pm_wp']['meta'][ $post_ga ]['_pm_pl_images'] = array( array( array( 'u
 $pg2 = Purrfect_Match_Pet_Pages::gallery_html( $post_ga );
 pm_pl_true( 1 === substr_count( $pg2, '<li>' ) && false === stripos( $pg2, 'javascript' ) && false === strpos( $pg2, 'ftp:' ) && false !== strpos( $pg2, 'src="https://img.example.test/only-256.jpg"' ), 'only web photo links are shown, and a small-only photo still shows' );
 pm_pl_same( '', Purrfect_Match_Pet_Pages::gallery_html( $post_gb ), 'a Pet with no photos has no gallery' );
+
+/* ---- Ticket 08: organization details ------------------------------------------------- */
+
+$ORG = array(
+	'id'                => 'SENTINEL-org-id',
+	'name'              => 'Example <b>Rescue</b> & Friends',
+	'about'             => "We rescue cats.\nAnd dogs <i>too</i>.",
+	'mission_statement' => 'Every pet a home.',
+	'phone'             => '(555) 010-0199',
+	'email'             => 'hello@rescue.example.test',
+	'website'           => 'https://www.rescue.example.test/',
+	'primary_address'   => array( 'address1' => '1 Main St', 'address2' => 'Unit 2', 'city' => 'Springfield', 'state' => 'XY', 'postal_code' => '00001', 'country' => 'US', 'notes' => 'SENTINEL-addr-note' ),
+	'logo'              => array( 'url' => 'https://img.example.test/logo.png', 'id' => 'SENTINEL-logo-id' ),
+	'locations'         => array( array( 'name' => 'SENTINEL-location', 'phone' => 'SENTINEL-555' ) ),
+	'nonprofit_501_c_3' => 'SENTINEL-ein',
+	'people'            => array( array( 'email' => 'SENTINEL-person@example.test' ) ),
+);
+$mapped_org = Purrfect_Match_Pawlytics_Org::map( $ORG );
+pm_pl_same(
+	array(
+		'name'    => 'Example <b>Rescue</b> & Friends',
+		'about'   => "We rescue cats.\nAnd dogs <i>too</i>.",
+		'mission' => 'Every pet a home.',
+		'phone'   => '(555) 010-0199',
+		'email'   => 'hello@rescue.example.test',
+		'website' => 'https://www.rescue.example.test/',
+		'address' => array( 'street' => '1 Main St, Unit 2', 'locality' => 'Springfield', 'region' => 'XY', 'postal' => '00001', 'country' => 'US' ),
+		'logo'    => 'https://img.example.test/logo.png',
+	),
+	$mapped_org,
+	'the organization\'s details are copied through an allow-list, as plain text'
+);
+pm_pl_true( false === strpos( json_encode( $mapped_org ), 'SENTINEL' ), 'nothing else from the answer survives' );
+pm_pl_same( 'Example <b>Rescue</b> & Friends', Purrfect_Match_Pawlytics_Org::map( array( 'organization' => $ORG ) )['name'], 'an answer wrapped in "organization" is read too' );
+foreach ( array( 'no name' => array( 'about' => 'x' ), 'an empty name' => array( 'name' => '  ' ), 'not a record' => 'x', 'a list name' => array( 'name' => array( 'x' ) ) ) as $why => $bad ) {
+	pm_pl_same( null, Purrfect_Match_Pawlytics_Org::map( $bad ), 'an answer with ' . $why . ' gives nothing' );
+}
+$odd = Purrfect_Match_Pawlytics_Org::map( array( 'name' => 'X', 'email' => 'not an email', 'website' => 'javascript:alert(1)', 'logo' => 'ftp://x.test/l.png', 'primary_address' => '9 Side Rd, Town', 'phone' => array( '1' ) ) );
+pm_pl_same( array( '', '', '', array( 'street' => '9 Side Rd, Town' ), '' ), array( $odd['email'], $odd['website'], $odd['logo'], $odd['address'], $odd['phone'] ), 'a bad email, a non-web link or logo, and a phone that isn\'t text are dropped; an address given as text is kept' );
+pm_pl_same( array( 'street' => '5 Elm', 'locality' => 'Town', 'postal' => '9' ), Purrfect_Match_Pawlytics_Org::map( array( 'name' => 'X', 'primary_address' => array( 'line1' => '5 Elm', 'locality' => 'Town', 'zip' => '9' ) ) )['address'], 'other common address key names are understood' );
+
+// A full sync keeps the details; an outage or a bad answer keeps the last good copy.
+pm_s4_fresh( pm_o_pets( array() ) );
+unset( $GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Org::OPTION ] );
+pm_pl_serve( pm_o_pets( array() ), array(), array( 'pages' => array(), 'org' => array( 200, json_encode( $ORG ) ) ) );
+Purrfect_Match_Pawlytics_Sync::run();
+$kept_org = get_option( Purrfect_Match_Pawlytics_Org::OPTION );
+pm_pl_true( 'Example <b>Rescue</b> & Friends' === $kept_org['name'] && $kept_org['time'] >= time() - 5, 'a full sync keeps the organization\'s details, with the time' );
+pm_pl_true( false === strpos( json_encode( $GLOBALS['pm_wp']['options'] ), 'SENTINEL' ), 'and nothing else from the answer is stored' );
+foreach ( array( 'an outage' => array( 503, '' ), 'a rate limit' => array( 429, '' ), 'an answer without a name' => array( 200, '{"about":"x"}' ), 'an unreadable answer' => array( 200, 'nope' ) ) as $why => $answer ) {
+	pm_pl_serve( pm_o_pets( array() ), array(), array( 'pages' => array(), 'org' => $answer ) );
+	unset( $GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::RETRY_OPTION ] );
+	$run = Purrfect_Match_Pawlytics_Sync::run();
+	pm_pl_true( $run['ok'] && $kept_org === get_option( Purrfect_Match_Pawlytics_Org::OPTION ), $why . ' from /organization keeps the last good copy (and doesn\'t fail the Pet sync)' );
+}
+
+// The settings page says when, and whether the last refresh failed.
+ob_start();
+$settings->render_field( array( 'key' => 'pawlytics_key', 'type' => 'secret', 'desc' => '' ) );
+$org_field = ob_get_clean();
+pm_pl_true( 1 === preg_match( '/Organization details updated [^<]+ ago\./', $org_field ), 'the settings page shows when the organization\'s details were last updated' );
+pm_pl_true( false !== strpos( $org_field, 'couldn&#039;t be refreshed' ) || false !== strpos( $org_field, "couldn't be refreshed" ), 'and that the last refresh failed, keeping the last copy' );
+pm_pl_serve( pm_o_pets( array() ), array(), array( 'pages' => array(), 'org' => array( 200, json_encode( $ORG ) ) ) );
+Purrfect_Match_Pawlytics_Sync::run();
+ob_start();
+$settings->render_field( array( 'key' => 'pawlytics_key', 'type' => 'secret', 'desc' => '' ) );
+pm_pl_true( false === strpos( ob_get_clean(), 'be refreshed' ), 'a good refresh clears the warning' );
+$kept_org = get_option( Purrfect_Match_Pawlytics_Org::OPTION );
+
+// The shortcode.
+pm_pl_true( isset( $GLOBALS['pm_wp']['shortcodes']['purrfect_match_org'] ), 'the [purrfect_match_org] shortcode is registered' );
+$org_sc = new Purrfect_Match_Pawlytics_Org();
+$all    = $org_sc->render_shortcode( array() );
+pm_pl_true( 0 === strpos( $all, '<div class="pm-wrap pm-org">' ), 'it prints the details in the plugin\'s wrapper' );
+foreach ( array(
+	'<img class="pm-org-logo" src="https://img.example.test/logo.png" alt="Example &lt;b&gt;Rescue&lt;/b&gt; &amp; Friends logo"',
+	'<p class="pm-org-name">Example &lt;b&gt;Rescue&lt;/b&gt; &amp; Friends</p>',
+	'<p class="pm-org-about">We rescue cats.<br>' . "\n" . 'And dogs &lt;i&gt;too&lt;/i&gt;.</p>',
+	'<p class="pm-org-mission">Every pet a home.</p>',
+	'<p class="pm-org-phone"><a href="tel:5550100199">(555) 010-0199</a></p>',
+	'<p class="pm-org-email"><a href="mailto:hello@rescue.example.test">hello@rescue.example.test</a></p>',
+	'<p class="pm-org-website"><a href="https://www.rescue.example.test/">rescue.example.test</a></p>',
+	'<address class="pm-org-address">1 Main St, Unit 2<br>Springfield, XY 00001<br>US</address>',
+) as $piece ) {
+	pm_pl_true( false !== strpos( $all, $piece ), 'it prints ' . strip_tags( substr( $piece, 0, 40 ) ) . '… escaped' );
+}
+pm_pl_true( false === strpos( $all, '<b>' ) && false === strpos( $all, '<i>' ), 'no markup from Pawlytics gets through' );
+pm_pl_same( '<div class="pm-wrap pm-org"><p class="pm-org-phone"><a href="tel:5550100199">(555) 010-0199</a></p><p class="pm-org-name">Example &lt;b&gt;Rescue&lt;/b&gt; &amp; Friends</p></div>', $org_sc->render_shortcode( array( 'show' => 'phone, NAME, bogus' ) ), 'show= picks the fields, in its order, ignoring unknown ones' );
+update_option( Purrfect_Match_Pawlytics_Org::OPTION, array( 'name' => 'Only Name', 'about' => '', 'mission' => '', 'phone' => '', 'email' => '', 'website' => '', 'address' => array(), 'logo' => '', 'time' => time() ) );
+pm_pl_same( '<div class="pm-wrap pm-org"><p class="pm-org-name">Only Name</p></div>', $org_sc->render_shortcode( array() ), 'missing values print nothing' );
+pm_pl_same( '<span class="pm-org-fallback">Call us</span>', $org_sc->render_shortcode( array( 'show' => 'phone', 'fallback' => 'Call us' ) ), 'and when nothing asked for is there, the fallback shows instead' );
+pm_pl_same( '', $org_sc->render_shortcode( array( 'show' => 'phone' ) ), 'or nothing, without one' );
+update_option( Purrfect_Match_Pawlytics_Org::OPTION, array( 'name' => 'Old Copy', 'phone' => 'ask at the desk' ) );
+pm_pl_same( '<div class="pm-wrap pm-org"><p class="pm-org-name">Old Copy</p><p class="pm-org-phone">ask at the desk</p></div>', $org_sc->render_shortcode( array( 'show' => 'name,phone,email' ) ), 'an older, partial copy prints what it has, and a phone with no number is text, not a call link' );
+pm_pl_same( array( '@type' => 'AnimalShelter', 'name' => 'Old Copy', 'telephone' => 'ask at the desk' ), Purrfect_Match_Pawlytics_Org::publisher( array( 'org_name' => '', 'org_website' => '' ) ), 'and makes a publisher without notices' );
+delete_option( Purrfect_Match_Pawlytics_Org::OPTION );
+pm_pl_same( '<span class="pm-org-fallback">&lt;b&gt;Soon&lt;/b&gt;</span>', $org_sc->render_shortcode( array( 'fallback' => '<b>Soon</b>' ) ), 'with nothing kept yet, the fallback (escaped)' );
+update_option( Purrfect_Match_Pawlytics_Org::OPTION, $kept_org );
+pm_wp_save_settings( $base + array( 'listing_source' => 'petfinder' ) );
+pm_pl_same( '', $org_sc->render_shortcode( array() ), 'on a Petfinder site it prints nothing' );
+
+// The structured data's publisher uses the details.
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY, 'org_name' => 'Settings Name', 'org_website' => 'https://settings.example.test/', 'seo' => 1 ) );
+pm_pl_same(
+	array(
+		'@type'     => 'AnimalShelter',
+		'name'      => 'Example <b>Rescue</b> & Friends',
+		'url'       => 'https://www.rescue.example.test/',
+		'logo'      => 'https://img.example.test/logo.png',
+		'telephone' => '(555) 010-0199',
+		'email'     => 'hello@rescue.example.test',
+		'address'   => array( '@type' => 'PostalAddress', 'streetAddress' => '1 Main St, Unit 2', 'addressLocality' => 'Springfield', 'addressRegion' => 'XY', 'postalCode' => '00001', 'addressCountry' => 'US' ),
+	),
+	Purrfect_Match_Pawlytics_Org::publisher( Purrfect_Match_Settings::get_options() ),
+	'the publisher is the organization as Pawlytics describes it'
+);
+delete_option( Purrfect_Match_Pawlytics_Org::OPTION );
+pm_pl_same( array( '@type' => 'AnimalShelter', 'name' => 'Settings Name', 'url' => 'https://settings.example.test/' ), Purrfect_Match_Pawlytics_Org::publisher( Purrfect_Match_Settings::get_options() ), 'without kept details, the Organization settings' );
+update_option( Purrfect_Match_Pawlytics_Org::OPTION, $kept_org );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) );
 
 /* ---- The wp-config constant overrides the option ---------------------------- */
 

@@ -1266,3 +1266,9 @@
 .pm-wrap .pm-gallery-link { display: block; border-radius: .5rem; overflow: hidden; }
 .pm-wrap .pm-gallery-link:focus-visible { outline: 3px solid var(--pm-brand); outline-offset: 2px; }
 .pm-wrap .pm-gallery img { display: block; width: 100%; height: auto; aspect-ratio: 1 / 1; object-fit: cover; }
+
+/* [purrfect_match_org]: the organization's details. */
+.pm-wrap.pm-org { display: grid; gap: .5rem; }
+.pm-wrap .pm-org-logo { max-width: 12rem; height: auto; }
+.pm-wrap .pm-org-name { font-weight: 800; margin: 0; }
+.pm-wrap .pm-org-address { font-style: normal; }

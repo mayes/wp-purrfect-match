@@ -32,6 +32,7 @@ require_once PURRFECT_MATCH_PATH . 'includes/class-pawlytics.php';
 require_once PURRFECT_MATCH_PATH . 'includes/class-pawlytics-sync.php';
 require_once PURRFECT_MATCH_PATH . 'includes/class-pet-pages.php';
 require_once PURRFECT_MATCH_PATH . 'includes/class-pet-outcomes.php';
+require_once PURRFECT_MATCH_PATH . 'includes/class-pawlytics-org.php';
 require_once PURRFECT_MATCH_PATH . 'includes/class-applications.php';
 require_once PURRFECT_MATCH_PATH . 'includes/class-application-admin.php';
 require_once PURRFECT_MATCH_PATH . 'includes/class-application-emails.php';

@@ -423,15 +423,8 @@ class Purrfect_Match_Pet_Pages {
 		if ( '' !== $story ) {
 			$page['description'] = $story;
 		}
-		$options = Purrfect_Match_Settings::get_options();
-		if ( '' !== (string) $options['org_name'] ) {
-			$publisher = array(
-				'@type' => 'AnimalShelter',
-				'name'  => Purrfect_Match_REST::clean_text( (string) $options['org_name'], 200 ),
-			);
-			if ( '' !== (string) $options['org_website'] ) {
-				$publisher['url'] = esc_url_raw( (string) $options['org_website'] );
-			}
+		$publisher = Purrfect_Match_Pawlytics_Org::publisher( Purrfect_Match_Settings::get_options() );
+		if ( $publisher ) {
 			$page['publisher'] = $publisher;
 		}
 

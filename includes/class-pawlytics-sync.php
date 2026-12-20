@@ -471,6 +471,8 @@ class Purrfect_Match_Pawlytics_Sync {
 			delete_option( self::CURSOR_OPTION );
 		}
 		delete_option( self::RETRY_OPTION );
+		// The organization's details ride along with each full read; a failure keeps the last good copy.
+		Purrfect_Match_Pawlytics_Org::refresh();
 		return $result;
 	}
 
@@ -917,6 +919,16 @@ class Purrfect_Match_Pawlytics_Sync {
 		echo '<p><a class="button" href="' . esc_url( $url ) . '">' . esc_html__( 'Sync now', 'purrfect-match' ) . '</a> ';
 		echo '<span class="description">' . esc_html__( 'Reads your Pets from Pawlytics now.', 'purrfect-match' ) . '</span></p>';
 
+		$org = Purrfect_Match_Pawlytics_Org::get();
+		if ( $org && isset( $org['time'] ) ) {
+			/* translators: %s: how long ago, e.g. "5 mins". */
+			echo '<p class="description">' . esc_html( sprintf( __( 'Organization details updated %s ago.', 'purrfect-match' ), human_time_diff( (int) $org['time'], time() ) ) ) . '</p>';
+		}
+		$org_error = get_option( Purrfect_Match_Pawlytics_Org::ERROR );
+		if ( is_string( $org_error ) && '' !== $org_error ) {
+			/* translators: %s: why, e.g. "Couldn't reach Pawlytics…". */
+			echo '<p class="pm-pawlytics-result is-error">' . esc_html( sprintf( __( 'The organization details couldn\'t be refreshed: %s The last copy is still shown.', 'purrfect-match' ), Purrfect_Match_Pawlytics::message_for( $org_error ) ) ) . '</p>';
+		}
 		$ok = get_option( self::LAST_OK_OPTION );
 		if ( is_array( $ok ) && isset( $ok['time'] ) ) {
 			self::print_result_line( $ok );

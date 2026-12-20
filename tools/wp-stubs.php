@@ -31,6 +31,7 @@
  *   $GLOBALS['pm_wp']['mail']            emails sent: list of array( to, subject, message, headers )
  *   $GLOBALS['pm_wp']['cron']            scheduled events: hook => list of array( time, recurrence ) (duplicates kept, as in WordPress);
  *                                        a single event has recurrence 'single'
+ *   $GLOBALS['pm_wp']['shortcodes']      add_shortcode calls: tag => callback
  *   $GLOBALS['pm_wp']['is_admin']        true: is_admin() answers true
  *   $GLOBALS['pm_wp']['screen']          admin screen id for get_current_screen() ('' for none)
  *   $GLOBALS['pm_wp']['query']           the request: array( 'singular' => post type|'', 'id' => int, 'loop' => bool ) for is_singular/get_the_ID
@@ -783,7 +784,9 @@ if ( ! function_exists( 'add_filter' ) ) {
 	}
 }
 if ( ! function_exists( 'add_shortcode' ) ) {
-	function add_shortcode() {}
+	function add_shortcode( $tag = '', $callback = null ) {
+		$GLOBALS['pm_wp']['shortcodes'][ $tag ] = $callback;
+	}
 }
 if ( ! function_exists( 'register_activation_hook' ) ) {
 	function register_activation_hook() {}
