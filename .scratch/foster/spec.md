@@ -65,4 +65,5 @@ Petfinder sites get piece 2 only: Petfinder has no needs-foster flag.
 3. **One retention period for all types** (recommended), or a separate one for Foster?
    - **Answer (maintainer):** one retention period for all types.
 4. **The Foster question set** in `question-sets.md`: use as drafted (recommended), or adjust?
+   - **Answer (maintainer):** use as drafted.
 5. **Staff capability:** the same "review applications" capability for both types (recommended), or a separate one for foster coordinators?
