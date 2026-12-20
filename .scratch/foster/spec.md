@@ -36,7 +36,7 @@ Petfinder sites get piece 2 only: Petfinder has no needs-foster flag.
 
 - **Types.** `Purrfect_Match_Questions::TYPE_FOSTER = 'foster'` with the question set from `question-sets.md`; `Application_Admin::types()` gains Foster. Everything keyed by type (wording, recipients, mode) follows the pattern already used for Adoption: `foster_form_mode`, `foster_form_url`, `foster_prefill_param`, `foster_recipients`, `foster_paused_message`, and wording under the existing wording setting.
 - **New question kind `choices`** (tick any that apply): a fieldset with a legend and checkboxes; the server accepts only listed values, stores a list, and shows it joined in review, emails, CSV and the privacy export. Required means at least one ticked.
-- **Pets on a Foster application are optional.** The Shortlist stays an adoption tool; "Apply to foster" on a needs-foster Card opens the Foster form with that one Pet named (removable). The cap is 1 Pet per Foster application unless the maintainer prefers otherwise.
+- **Pets on a Foster application are optional.** The Shortlist stays an adoption tool; "Apply to foster" on a needs-foster Card opens the Foster form with that one Pet named (removable). At most 1 Pet per Foster application (maintainer's decision).
 - **Needs-foster list** (Pawlytics only): `[purrfect_match needs_foster="1"]` filters the Widget's Cards to `_pm_pl_needs_foster = 1` on the server (no second data path, ADR 0010). Ignored on Petfinder. Cards in that list get `fosterCta` and render Apply to foster (Built-in: opens the Foster form; Link: the hosted foster form with `pet` and `pet_id`). Empty list: a friendly "No cats need a foster right now" panel with the general Apply to foster.
 - **Standalone form:** `[purrfect_match_form type="foster"]` renders the built-in form outside a Widget (the form code moves behind a small mount function the Widget also uses). Off: the paused message. Link: a button to the hosted form.
 - **REST:** the existing `/applications` route takes `type`; validation, spam checks (token, fill time, honeypot, hourly limit), emails and retention are shared. The token is per type.
@@ -59,6 +59,7 @@ Petfinder sites get piece 2 only: Petfinder has no needs-foster flag.
 ## Questions for the maintainer (each with a recommendation)
 
 1. **Pets on a Foster application:** optional, at most 1 (recommended), or up to the Shortlist cap?
+   - **Answer (maintainer):** optional, at most 1.
 2. **Needs-foster list on Petfinder sites:** leave it Pawlytics-only (recommended; Petfinder has no such flag)?
 3. **One retention period for all types** (recommended), or a separate one for Foster?
 4. **The Foster question set** in `question-sets.md`: use as drafted (recommended), or adjust?
