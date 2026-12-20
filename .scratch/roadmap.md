@@ -7,7 +7,7 @@ Decided in grilling rounds 1–6 (2026-12-04). Each step gets its own spec in `.
 | 1 | Applications engine: Adoption Application type, Shortlist, form modes (Off / Link to a hosted form / Built-in), staff review, privacy tools | `.scratch/applications/` | 01–10 all done on `feature/applications` (PR #24): shippable after a staging smoke test |
 | 2 | Pawlytics Listing source: Pet posts and Pet pages, pet SEO, Good-with and Sex filters, real ages, photo galleries, organization details, change-feed refresh, and the Adopted gallery (adopted Pets linking to their Success stories; "Recently adopted" strip on Pet pages) | `.scratch/pawlytics-source/` | tickets 01–12 built on `feature/pawlytics-source` (PR #25); needs a live-key check (outcome and event names, change-feed shape, fee unit, photo URLs) and a staging run-through |
 | — | Design and accessibility audit (WCAG 2.2 AA) on the real staging site, after steps 1–2, before go-live | — | planned |
-| 3 | Foster: needs-foster listing + Foster Application type | `.scratch/foster/` | spec and tickets drafted (needs-triage): five questions for the maintainer in the spec |
+| 3 | Foster: needs-foster listing + Foster Application type | `.scratch/foster/` | spec answered; ticket 01 (choices kind) built on `feature/foster`, tickets 02–05 ready-for-agent |
 | 4 | Rehoming Application type (photos, private) | | planned |
 | 5 | Volunteer Application type | | planned |
 | 6 | Managed in WordPress Listing source (staff edit the same Pet posts) | | planned |

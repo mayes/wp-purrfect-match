@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 - [ ] Adoption-only sites: Widget output and settings behaviour unchanged (parity)
 - [ ] Each Foster setting saves through the sanitize callback with the same allow-lists and clamps as Adoption's

@@ -1,6 +1,6 @@
 # Spec: Foster (roadmap step 3): a Needs-foster list and the Foster Application type
 
-**Status:** needs-triage (drafted while the maintainer was away; the decisions in "Questions for the maintainer" need an answer before building)
+**Status:** ready-for-agent (the maintainer answered all five questions below)
 
 Roadmap step 3 (`.scratch/roadmap.md`). Builds on step 1 (Applications engine, ADR 0007) and step 2 (Pawlytics Listing source, ADR 0008–0010). Question set: `.scratch/applications/question-sets.md` → Foster. Glossary: **Application type**, **Application**, **Shortlist**, **Needs a decision**, **Site number**.
 
@@ -67,3 +67,4 @@ Petfinder sites get piece 2 only: Petfinder has no needs-foster flag.
 4. **The Foster question set** in `question-sets.md`: use as drafted (recommended), or adjust?
    - **Answer (maintainer):** use as drafted.
 5. **Staff capability:** the same "review applications" capability for both types (recommended), or a separate one for foster coordinators?
+   - **Answer (maintainer):** the same capability for both types.

@@ -4,7 +4,7 @@
 
 **Blocked by:** 02
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 - [ ] The form works the same in a Widget and standalone (fake-DOM test for both)
 - [ ] Unknown `type` prints nothing; Adoption works too

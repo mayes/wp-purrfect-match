@@ -4,7 +4,7 @@
 
 **Blocked by:** 02, 04
 
-**Status:** needs-triage
+**Status:** ready-for-agent
 
 - [ ] Readme and privacy statements match the code
 - [ ] CSV and privacy export verified with a Foster application
