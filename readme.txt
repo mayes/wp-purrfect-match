@@ -4,7 +4,7 @@ Tags: petfinder, adoption, pets, animal shelter, rescue
 Requires at least: 5.6
 Tested up to: 6.8
 Requires PHP: 7.0
-Stable tag: 1.8.3
+Stable tag: 1.9.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -315,6 +315,20 @@ subject to Petfinder's terms and policies:
 
 == Changelog ==
 
+= 1.9.0 =
+* Important: if your site has its own CSS for this plugin, a rule like `.pm-title { … }` now needs the wrapper in front: `.pm-wrap .pm-title { … }`.
+* Important: with Applications or Pawlytics in use, deleting the plugin also deletes every stored application and Pet page. Export the applications you need first.
+* New: Applications (off by default). Visitors select several pets and apply in a built-in step-by-step form, or in your own hosted form. Staff review applications in wp-admin with statuses, private notes, emails and CSV export.
+* New: foster applications, with their own questions, recipients and mode, and `[purrfect_match_form type="foster"]` for a form on its own page.
+* New: an "Adoption pending" badge on pets with an approved application, and a way to pause applications with your own message.
+* New: Pawlytics as an optional Listing source. Each pet gets a page on your site, with Sex and Good with filters, real ages and photo galleries.
+* New with Pawlytics: a Featured strip, a needs-foster list, the Adopted gallery with Success stories, your organization's details and live figures such as "adopted this year".
+* New: personal-data export and erase, automatic deletion of closed applications, and suggested privacy-policy wording.
+* Fix: themes can no longer restyle the widget's headings, buttons and text by accident, or shrink its text on sites with a small root font size.
+* Fix: listings that never answer now give up after 20 seconds and show your fallback links, instead of loading forever.
+* Fix: with the Shared cache setting off, its endpoint no longer stores or serves pets.
+* Dev: automated checks now run on every pull request, with new verifiers for the stylesheet, settings, shared cache, applications, Pawlytics and release ZIP.
+
 = 1.8.3 =
 * Fix: the settings screen preview and the Petfinder Explorer now pick the same readable text color on your brand color as the live widget (one shared calculation instead of three).
 * Dev: the brand-contrast verifier checks the settings preview against the widget for 4,096 colors.
@@ -427,6 +441,9 @@ subject to Petfinder's terms and policies:
 * Initial release: shortcode, settings page, client-side Petfinder GraphQL data layer, and the filterable "Find your purr-fect match" grid.
 
 == Upgrade Notice ==
+
+= 1.9.0 =
+Adds optional applications, foster forms and a Pawlytics source, all off by default, and stops themes restyling the widget. If you wrote your own CSS for this plugin, put .pm-wrap in front of each rule.
 
 = 1.8.3 =
 The settings preview now shows exactly the button text color your visitors will see.
