@@ -749,7 +749,7 @@ class Purrfect_Match_Settings {
 		$performance_fields = array(
 			'server_cache'  => array( __( 'Shared cache', 'purrfect-match' ), 'checkbox', __( 'Serve a cached copy of the listings from this site so visitors don’t each call Petfinder. Refreshed automatically when a logged-in editor/admin views a page with the widget.', 'purrfect-match' ) ),
 			'cache_minutes' => array( __( 'Cache lifetime (minutes)', 'purrfect-match' ), 'number', __( 'How long a cached copy stays fresh before it’s refreshed.', 'purrfect-match' ) ),
-			'seo'           => array( __( 'SEO structured data', 'purrfect-match' ), 'checkbox', __( 'Output Schema.org data (your shelter as an AnimalShelter, plus a pet ItemList; with Pawlytics, each Pet page as well) to help search engines and AI assistants understand your listings.', 'purrfect-match' ) ),
+			'seo'           => array( __( 'SEO structured data', 'purrfect-match' ), 'checkbox', __( 'Output Schema.org data (your shelter as an AnimalShelter, plus a pet ItemList; with Pawlytics, each Pet page as well, and its photo for shared links) to help search engines and AI assistants understand your listings.', 'purrfect-match' ) ),
 		);
 
 		$this->add_fields( 'pm_section_performance', $performance_fields );
