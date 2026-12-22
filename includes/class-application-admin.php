@@ -431,6 +431,9 @@ class Purrfect_Match_Application_Admin {
 		$emails = get_post_meta( $post->ID, Purrfect_Match_Application_Emails::META_RESULT, true );
 		$staff_failed     = is_array( $emails ) && false === $emails['staff'];
 		$applicant_failed = is_array( $emails ) && false === $emails['applicant']; // null: not attempted.
+		if ( is_array( $emails ) && Purrfect_Match_Application_Emails::SKIPPED === $emails['applicant'] ) {
+			echo '<p class="description">' . esc_html__( 'No confirmation was sent: this address had already been sent several today. The application itself is saved.', 'purrfect-match' ) . '</p>';
+		}
 		if ( $staff_failed || $applicant_failed ) {
 			echo '<div class="notice notice-warning inline"><p>';
 			if ( $staff_failed ) {

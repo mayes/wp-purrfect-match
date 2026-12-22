@@ -100,6 +100,10 @@ if ( ! class_exists( 'WP_REST_Response' ) ) {
 			$this->data   = $data;
 			$this->status = $status;
 		}
+		public $headers = array();
+		public function header( $name, $value ) {
+			$this->headers[ $name ] = $value;
+		}
 	}
 }
 if ( ! class_exists( 'WP_Error' ) ) {
@@ -158,6 +162,9 @@ if ( ! function_exists( 'pm_wp_kses_fields' ) ) {
 }
 if ( ! function_exists( 'wp_insert_post' ) ) {
 	function wp_insert_post( $postarr, $wp_error = false ) {
+		if ( isset( $GLOBALS['pm_wp']['on_insert'] ) ) {
+			call_user_func( $GLOBALS['pm_wp']['on_insert'] ); // What another request sees meanwhile.
+		}
 		if ( $GLOBALS['pm_wp']['insert_fails'] ) {
 			return $wp_error ? new WP_Error( 'db_insert_error', 'Could not insert post into the database.' ) : 0;
 		}

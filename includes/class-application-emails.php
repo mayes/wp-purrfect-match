@@ -28,6 +28,12 @@ class Purrfect_Match_Application_Emails {
 	/** Meta key: array( 'staff' => bool, 'applicant' => bool|null ); null: not attempted (no valid address). */
 	const META_RESULT = '_pm_emails';
 
+	/** The applicant's result when their address has had enough confirmations for a day. */
+	const SKIPPED = 'skipped';
+
+	/** Confirmations one address can be sent in a day, however many forms name it. */
+	const DAILY_CONFIRMATIONS = 3;
+
 	/** Every email is plain text. */
 	const CONTENT_TYPE = 'Content-Type: text/plain; charset=UTF-8';
 
@@ -65,10 +71,8 @@ class Purrfect_Match_Application_Emails {
 		$email      = self::answer( $answers, 'email' );
 		$email      = is_email( $email ) ? $email : '';
 		$names      = array();
-		$safe_names = array();
 		foreach ( $pets as $pet ) {
-			$names[]      = self::line( $pet['name'] );
-			$safe_names[] = self::safe_name( $pet['name'] );
+			$names[] = self::line( $pet['name'] );
 		}
 		$pet_list = implode( ', ', $names );
 		$copy     = self::copy( $type, $name, $pet_list );
@@ -92,14 +96,16 @@ class Purrfect_Match_Application_Emails {
 			'applicant' => null,
 		);
 
-		if ( '' !== $email ) {
+		if ( '' !== $email && ! self::may_confirm( $email ) ) {
+			$result['applicant'] = self::SKIPPED;
+		} elseif ( '' !== $email ) {
 			$first = self::safe_name( self::answer( $answers, 'first_name' ) );
 			$body  = implode(
 				"\n\n",
 				array(
 					/* translators: %s: applicant's first name. */
 					'' !== $first ? sprintf( __( 'Hi %s,', 'purrfect-match' ), $first ) : __( 'Hello,', 'purrfect-match' ),
-					self::thanks( $type, implode( ', ', $safe_names ), $site ),
+					self::thanks( $type, self::known_names( $pets ), $site ),
 					__( 'You can reply to this email with any questions.', 'purrfect-match' ),
 					$site,
 				)
@@ -191,15 +197,56 @@ class Purrfect_Match_Application_Emails {
 	}
 
 	/**
-	 * A name safe to send to an address the visitor typed: letters, numbers,
-	 * spaces and simple punctuation only (no dots, slashes or @, so no links
-	 * or addresses), at most 40 characters.
+	 * How the confirmation names the Pets. The address was typed by a visitor
+	 * and may be a stranger's, so nothing else they sent is repeated: names
+	 * come from this site's own Pet pages, or the Pets aren't named.
+	 *
+	 * @param array $pets Submitted Pets.
+	 * @return string '' for none.
+	 */
+	protected static function known_names( array $pets ) {
+		if ( ! $pets ) {
+			return '';
+		}
+		$names = array();
+		foreach ( Purrfect_Match_Pawlytics_Sync::source_is_pawlytics() ? $pets : array() as $pet ) {
+			$post_id = Purrfect_Match_Pet_Pages::post_for( $pet['id'] );
+			if ( $post_id ) {
+				$names[] = self::line( Purrfect_Match_Pet_Pages::title( $post_id ) );
+			}
+		}
+		return count( $names ) === count( $pets ) ? implode( ', ', $names ) : _n( 'the pet you chose', 'the pets you chose', count( $pets ), 'purrfect-match' );
+	}
+
+	/**
+	 * Whether this address may be sent another confirmation today; counts it
+	 * if so. Kept as a keyed hash, never the address.
+	 *
+	 * @param string $email Applicant's address.
+	 * @return bool
+	 */
+	protected static function may_confirm( $email ) {
+		$key  = 'pm_apply_mail_' . substr( wp_hash( 'pm_apply_mail|' . Purrfect_Match_Applications::normalize_email( $email ), 'nonce' ), 0, 20 );
+		$sent = get_transient( $key );
+		$sent = is_array( $sent ) ? $sent : array( 'count' => 0, 'started' => time() );
+		if ( $sent['count'] >= self::DAILY_CONFIRMATIONS ) {
+			return false;
+		}
+		$sent['count']++;
+		set_transient( $key, $sent, max( 1, DAY_IN_SECONDS - ( time() - $sent['started'] ) ) );
+		return true;
+	}
+
+	/**
+	 * A first name safe to send to an address the visitor typed: letters,
+	 * spaces and simple punctuation only (no digits, dots, slashes or @, so no
+	 * phone numbers, links or addresses), at most 40 characters.
 	 *
 	 * @param string $text Name.
 	 * @return string
 	 */
 	protected static function safe_name( $text ) {
-		$text = (string) preg_replace( "/[^\\p{L}\\p{M}\\p{N} '’&()-]+/u", ' ', (string) $text );
+		$text = (string) preg_replace( "/[^\\p{L}\\p{M} '’-]+/u", ' ', (string) $text );
 		return Purrfect_Match_REST::clean_text( $text, 40 );
 	}
 

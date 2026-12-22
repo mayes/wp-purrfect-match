@@ -1561,6 +1561,18 @@ Purrfect_Match_Pawlytics_Sync::render_sync_controls();
 pm_pl_true( false === strpos( ob_get_clean(), 'pm_bring_back' ), 'then there is nothing to say' );
 $GLOBALS['pm_wp']['hooks'] = $kept_hooks;
 
+// The applicant's confirmation names Pets from this site's own pages, never as typed.
+$mail_for = function ( array $pets ) {
+	$GLOBALS['pm_wp']['mail']       = array();
+	$GLOBALS['pm_wp']['transients'] = array();
+	Purrfect_Match_Application_Emails::send_new( 1, 'adoption', $pets, array( 'first_name' => 'Sam', 'last_name' => 'R', 'email' => 'sam@example.test' ) );
+	return end( $GLOBALS['pm_wp']['mail'] )['message'];
+};
+$GLOBALS['pm_wp']['posts'][ $post_lc ]['post_status'] = 'publish';
+$named = $mail_for( array( array( 'id' => $del['id'], 'name' => 'Call 555-0100' ), array( 'id' => $lc['id'], 'name' => 'x' ) ) );
+pm_pl_true( false !== strpos( $named, 'adopt Deleted Here, Left Care. ' ) && false === strpos( $named, '555' ), 'listed Pets are named as the site names them' );
+pm_pl_true( false !== strpos( $mail_for( array( array( 'id' => $del['id'], 'name' => 'x' ), array( 'id' => 'nope', 'name' => 'Call 555-0100' ) ) ), 'adopt the pets you chose. ' ), 'if any isn\'t listed, none is named' );
+
 // Setup is judged by the chosen source.
 $setup = function ( array $o ) use ( $base ) {
 	unset( $GLOBALS['pm_wp']['options'][ Purrfect_Match_Settings::OPTION ] ); // A blank key keeps the saved one.

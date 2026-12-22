@@ -61,6 +61,12 @@ class Purrfect_Match_Applications {
 	const HOURLY_LIMIT = 10;
 
 	/**
+	 * Refused attempts (a missing answer, say) an address may make in an hour.
+	 * Counted apart, so honest mistakes never use up the applications.
+	 */
+	const HOURLY_MISTAKES = 60;
+
+	/**
 	 * Register hooks.
 	 *
 	 * @return void
@@ -254,7 +260,7 @@ class Purrfect_Match_Applications {
 			'/applications/token',
 			array(
 				array(
-					'methods'             => 'GET',
+					'methods'             => 'GET, POST', // The form uses POST, which caches don't keep.
 					'callback'            => array( $this, 'get_token' ),
 					'permission_callback' => '__return_true',
 				),
@@ -321,14 +327,16 @@ class Purrfect_Match_Applications {
 	}
 
 	/**
-	 * GET: a fresh form token, for ?type= (Adoption when absent or unknown).
+	 * A fresh form token (never cached: an old one would refuse every visitor), for ?type= (Adoption when absent or unknown).
 	 *
 	 * @param WP_REST_Request|null $request Request.
 	 * @return WP_REST_Response
 	 */
 	public function get_token( $request = null ) {
 		$type = $request ? self::known_type( $request->get_param( 'type' ) ) : '';
-		return new WP_REST_Response( array( 'token' => self::issue_token( time(), '' !== $type ? $type : Purrfect_Match_Questions::TYPE_ADOPTION ) ), 200 );
+		$response = new WP_REST_Response( array( 'token' => self::issue_token( time(), '' !== $type ? $type : Purrfect_Match_Questions::TYPE_ADOPTION ) ), 200 );
+		$response->header( 'Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0, private' );
+		return $response;
 	}
 
 	/**
@@ -368,10 +376,25 @@ class Purrfect_Match_Applications {
 			return new WP_Error( 'pm_too_fast', __( 'That was quick! Please check your answers and send again.', 'purrfect-match' ), array( 'status' => 400 ) );
 		}
 
-		$limit_key = $this->limit_key();
-		$attempts  = get_transient( $limit_key );
-		$attempts  = is_array( $attempts ) ? $attempts : array( 'count' => 0, 'started' => time() );
-		if ( $attempts['count'] >= self::HOURLY_LIMIT ) {
+		// Sent again after a lost reply: the same form with the same answers
+		// is one Application, already saved. (Changed answers are a new one.)
+		$repeat_key = $this->repeat_key( $request, $named );
+		$earlier    = '' !== $repeat_key ? get_transient( $repeat_key ) : false;
+		if ( is_array( $earlier ) ) {
+			if ( ! empty( $earlier['id'] ) && self::POST_TYPE === get_post_type( $earlier['id'] ) ) {
+				$kept = get_post_meta( $earlier['id'], self::META_PETS, true );
+				return new WP_REST_Response( array( 'ok' => true, 'pets' => is_array( $kept ) ? array_column( $kept, 'name' ) : array() ), 200 );
+			}
+			if ( empty( $earlier['id'] ) && time() - (int) $earlier['time'] < MINUTE_IN_SECONDS ) {
+				return new WP_Error( 'pm_saving', __( 'We\'re still saving your application. Please try again in a minute.', 'purrfect-match' ), array( 'status' => 409 ) );
+			}
+		}
+
+		$limit_key   = $this->limit_key();
+		$mistake_key = $this->limit_key( 'mistakes' );
+		$attempts    = $this->attempts( $limit_key );
+		$mistakes    = $this->attempts( $mistake_key );
+		if ( $attempts['count'] >= self::HOURLY_LIMIT || $mistakes['count'] >= self::HOURLY_MISTAKES ) {
 			return new WP_Error( 'pm_rate_limited', __( 'We\'ve received several applications from your connection. Please try again in an hour.', 'purrfect-match' ), array( 'status' => 429 ) );
 		}
 
@@ -387,7 +410,7 @@ class Purrfect_Match_Applications {
 		$pets   = $this->clean_pets( $type, $request->get_param( 'pets' ), $errors );
 		$answers = $this->clean_answers( $type, $request->get_param( 'answers' ), $errors );
 		if ( $errors ) {
-			$this->count_attempt( $limit_key, $attempts );
+			$this->count_attempt( $mistake_key, $mistakes );
 			return new WP_REST_Response(
 				array(
 					'code'    => 'pm_invalid',
@@ -396,6 +419,14 @@ class Purrfect_Match_Applications {
 				),
 				400
 			);
+		}
+
+		// Counted before saving, so many sent at once can't all slip past the
+		// limit (transients can't close that gap completely). A save that fails
+		// on our side is given back.
+		$this->count_attempt( $limit_key, $attempts );
+		if ( '' !== $repeat_key ) {
+			set_transient( $repeat_key, array( 'id' => 0, 'time' => time() ), MINUTE_IN_SECONDS );
 		}
 
 		// WordPress unslashes post fields and each meta value as it writes them
@@ -421,11 +452,13 @@ class Purrfect_Match_Applications {
 		);
 		$not_saved = new WP_Error( 'pm_not_saved', __( 'Sorry, we couldn\'t save your application. Nothing was sent; please try again in a few minutes.', 'purrfect-match' ), array( 'status' => 500 ) );
 		if ( ! $id || is_wp_error( $id ) ) {
+			$this->uncount( $limit_key, $attempts, $repeat_key );
 			return $not_saved;
 		}
 		// meta_input doesn't report failures: check, and leave nothing half-stored.
 		if ( get_post_meta( $id, self::META_ANSWERS, true ) !== $answers || get_post_meta( $id, self::META_PETS, true ) !== $pets ) {
 			wp_delete_post( $id, true );
+			$this->uncount( $limit_key, $attempts, $repeat_key );
 			return $not_saved;
 		}
 		// One row per Pet id, so staff can list every Application for a Pet.
@@ -433,7 +466,10 @@ class Purrfect_Match_Applications {
 			add_post_meta( $id, self::META_PET_ID, wp_slash( $pet['id'] ) );
 		}
 
-		$this->count_attempt( $limit_key, $attempts );
+		// Before the emails: a slow mail server is a likely reason to send again.
+		if ( '' !== $repeat_key ) {
+			set_transient( $repeat_key, array( 'id' => (int) $id, 'time' => time() ), DAY_IN_SECONDS );
+		}
 
 		// Stored: now email staff and the applicant. A failed email is
 		// recorded on the Application, never lost with it.
@@ -488,6 +524,53 @@ class Purrfect_Match_Applications {
 	}
 
 	/**
+	 * An address's count for the hour under way.
+	 *
+	 * @param string $limit_key Transient name.
+	 * @return array { count, started }
+	 */
+	protected function attempts( $limit_key ) {
+		$attempts = get_transient( $limit_key );
+		return is_array( $attempts ) ? $attempts : array( 'count' => 0, 'started' => time() );
+	}
+
+	/**
+	 * Undo one count, and forget the form was being saved: nothing was stored.
+	 *
+	 * @param string $limit_key  Transient name.
+	 * @param array  $before     The count before this attempt.
+	 * @param string $repeat_key Repeat marker ('' for none).
+	 * @return void
+	 */
+	protected function uncount( $limit_key, array $before, $repeat_key ) {
+		if ( $before['count'] > 0 ) {
+			set_transient( $limit_key, $before, max( 1, HOUR_IN_SECONDS - ( time() - $before['started'] ) ) );
+		} else {
+			delete_transient( $limit_key );
+		}
+		if ( '' !== $repeat_key ) {
+			delete_transient( $repeat_key );
+		}
+	}
+
+	/**
+	 * Transient name for one form sent with one set of answers: a keyed hash,
+	 * so nothing the applicant wrote is stored in it.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @param string          $type    Application type.
+	 * @return string '' when the form sent no usable id.
+	 */
+	protected function repeat_key( $request, $type ) {
+		$form = $request->get_param( 'form' );
+		if ( ! is_string( $form ) || 1 !== preg_match( '/^[A-Za-z0-9-]{16,64}$/', $form ) ) {
+			return '';
+		}
+		$sent = wp_json_encode( array( $type, $form, $request->get_param( 'pets' ), $request->get_param( 'answers' ) ) );
+		return is_string( $sent ) ? 'pm_apply_form_' . substr( wp_hash( $sent, 'nonce' ), 0, 32 ) : '';
+	}
+
+	/**
 	 * Count one attempt against this address for the rest of its hour.
 	 *
 	 * @param string $limit_key Transient name.
@@ -514,12 +597,37 @@ class Purrfect_Match_Applications {
 	 * Transient name for this visitor's hourly count: a keyed hash of the
 	 * address, never the address itself.
 	 *
+	 * @param string $what 'mistakes' for refused attempts; '' for applications.
 	 * @return string
 	 */
-	protected function limit_key() {
-		// REMOTE_ADDR only: forwarded headers are visitor-controlled.
-		$address = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
-		return 'pm_apply_' . substr( wp_hash( 'pm_apply_ip|' . $address, 'nonce' ), 0, 20 );
+	protected function limit_key( $what = '' ) {
+		$address = self::visitor_address();
+		$packed  = false !== filter_var( $address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6 ) ? inet_pton( $address ) : false;
+		if ( is_string( $packed ) ) {
+			$address = bin2hex( substr( $packed, 0, 8 ) ); // One IPv6 connection has a whole /64 to pick addresses from.
+		}
+		return 'pm_apply_' . substr( wp_hash( 'pm_apply_ip|' . ( '' !== $what ? $what . '|' : '' ) . $address, 'nonce' ), 0, 20 );
+	}
+
+	/**
+	 * The visitor's address. A header is read only when the site says it is
+	 * behind a proxy that sets it: anyone else could forge one.
+	 *
+	 * @return string
+	 */
+	protected static function visitor_address() {
+		$options = Purrfect_Match_Settings::get_options();
+		$names   = Purrfect_Match_Settings::ADDRESS_HEADERS;
+		$chosen  = isset( $options['visitor_address'] ) ? (string) $options['visitor_address'] : '';
+		if ( isset( $names[ $chosen ] ) ) {
+			$sent  = isset( $_SERVER[ $names[ $chosen ] ] ) && is_string( $_SERVER[ $names[ $chosen ] ] ) ? sanitize_text_field( wp_unslash( $_SERVER[ $names[ $chosen ] ] ) ) : '';
+			$parts = explode( ',', $sent );
+			$last  = trim( end( $parts ) ); // The proxy adds its own entry last; the visitor can write the rest.
+			if ( false !== filter_var( $last, FILTER_VALIDATE_IP ) ) {
+				return $last;
+			}
+		}
+		return isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
 	}
 
 	/**

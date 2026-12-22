@@ -228,7 +228,7 @@ pm_apps_same( array(), Purrfect_Match_Questions::for_type( 'surrender' ), 'an un
 function pm_apps_call( $route, $method, array $params = array() ) {
 	pm_apps_true( isset( $GLOBALS['pm_wp']['routes'][ $route ] ), 'route ' . $route . ' must be registered' );
 	foreach ( $GLOBALS['pm_wp']['routes'][ $route ] as $endpoint ) {
-		if ( $endpoint['methods'] === $method ) {
+		if ( in_array( $method, array_map( 'trim', explode( ',', $endpoint['methods'] ) ), true ) ) {
 			$request = new PM_WP_Request( $params );
 			$allowed = call_user_func( $endpoint['permission_callback'], $request );
 			if ( true !== $allowed ) {
@@ -359,7 +359,9 @@ pm_apps_same( array(), array_values( $pm_missing ), 'every message() key in the 
 
 // The token route hands out a fresh form token (page caches can't stale it).
 pm_apps_reset_store();
-$issued = pm_apps_call( $token_route, 'GET' );
+$issued = pm_apps_call( $token_route, 'POST' );
+pm_apps_true( false !== strpos( $issued->headers['Cache-Control'], 'no-store' ), 'a form token must never be cached: an old one refuses every visitor' );
+pm_apps_same( 200, pm_apps_status( pm_apps_call( $token_route, 'GET' ) ), 'GET still answers, for pages cached before' );
 pm_apps_same( 200, pm_apps_status( $issued ), 'the form token route must answer' );
 pm_apps_true( is_string( $issued->data['token'] ) && '' !== $issued->data['token'], 'the form token route must return a token' );
 
@@ -470,21 +472,109 @@ $response = pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'type' 
 pm_apps_same( 400, pm_apps_status( $response ), 'an Application type this site doesn\'t take must be refused' );
 pm_apps_same( array(), $GLOBALS['pm_wp']['posts'], 'an unknown type stores nothing' );
 
-// Per-address limit: 10 attempts an hour (refused answers count too, so a
-// flood of bad submissions is limited), against a hash, never the address.
+// Per-address limit: 10 applications an hour, against a hash, never the address.
 pm_apps_reset_store();
-for ( $i = 0; $i < 3; $i++ ) {
-	pm_apps_same( 400, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'answers' => pm_apps_answers( array( 'email' => '' ) ) ) ) ) ), 'attempt ' . ( $i + 1 ) . ' is refused for its answers' );
+$bad = function () use ( $route ) {
+	return pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'answers' => pm_apps_answers( array( 'email' => '' ) ) ) ) ) );
+};
+for ( $i = 0; $i < 12; $i++ ) {
+	pm_apps_same( 400, $bad(), 'mistake ' . ( $i + 1 ) . ' is refused for its answers' );
 }
-for ( $i = 3; $i < 10; $i++ ) {
-	pm_apps_same( 200, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_submission() ) ), 'attempt ' . ( $i + 1 ) . ' of 10 must be allowed' );
+for ( $i = 0; $i < 10; $i++ ) {
+	pm_apps_same( 200, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_submission() ) ), 'application ' . ( $i + 1 ) . ' of 10 must be allowed: mistakes don\'t use them up' );
 }
 $response = pm_apps_call( $route, 'POST', pm_apps_submission() );
-pm_apps_same( 429, pm_apps_status( $response ), 'an eleventh attempt in an hour from one address must be refused' );
-pm_apps_same( 7, count( $GLOBALS['pm_wp']['posts'] ), 'the refused eleventh stores nothing' );
+pm_apps_same( 429, pm_apps_status( $response ), 'an eleventh application in an hour from one address must be refused' );
+pm_apps_same( 10, count( $GLOBALS['pm_wp']['posts'] ), 'the refused eleventh stores nothing' );
 pm_apps_true( false === strpos( json_encode( $GLOBALS['pm_wp']['transients'] ) . implode( ',', array_keys( $GLOBALS['pm_wp']['transients'] ) ), '203.0.113.7' ), 'the visitor\'s IP address must never be stored' );
 $_SERVER['REMOTE_ADDR'] = '198.51.100.4';
 pm_apps_same( 200, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_submission() ) ), 'another address has its own limit' );
+pm_apps_reset_store();
+for ( $i = 0; $i < 60; $i++ ) {
+	$bad();
+}
+pm_apps_same( 429, $bad(), 'a flood of bad submissions is limited too' );
+
+// Counted before it is saved, so submissions arriving together see each other.
+pm_apps_reset_store();
+$seen_count = null;
+$GLOBALS['pm_wp']['on_insert'] = function () use ( &$seen_count ) {
+	$seen_count = array_sum( array_column( $GLOBALS['pm_wp']['transients'], 'count' ) );
+};
+pm_apps_call( $route, 'POST', pm_apps_submission() );
+unset( $GLOBALS['pm_wp']['on_insert'] );
+pm_apps_same( 1, $seen_count, 'an application is counted before it is saved' );
+
+// Behind a proxy: only the header the site chose is believed.
+$from = function ( $setting, array $server ) use ( $base, $route ) {
+	pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => 'builtin', 'shortlist_cap' => '2', 'visitor_address' => $setting ) );
+	$GLOBALS['pm_wp']['transients'] = array();
+	$kept    = $_SERVER;
+	$_SERVER = $server + array( 'REMOTE_ADDR' => '203.0.113.7' ) + $_SERVER;
+	pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'answers' => pm_apps_answers( array( 'email' => '' ) ) ) ) );
+	$_SERVER = $kept;
+	return array_keys( $GLOBALS['pm_wp']['transients'] );
+};
+$direct = $from( '', array() );
+$cf     = array( 'HTTP_CF_CONNECTING_IP' => '192.0.2.9' );
+pm_apps_same( 1, count( $direct ), 'one address, one count' );
+pm_apps_same( $direct, $from( '', $cf + array( 'HTTP_X_FORWARDED_FOR' => '192.0.2.9', 'HTTP_X_REAL_IP' => '192.0.2.9' ) ), 'with no proxy chosen, a visitor\'s headers change nothing' );
+pm_apps_true( $direct !== $from( 'cloudflare', $cf ), 'behind Cloudflare each visitor has their own limit' );
+pm_apps_same( $from( 'cloudflare', $cf ), $from( 'real-ip', array( 'HTTP_X_REAL_IP' => '192.0.2.9' ) ), 'whichever header carries the address' );
+pm_apps_same( $from( 'cloudflare', $cf ), $from( 'forwarded', array( 'HTTP_X_FORWARDED_FOR' => '1.1.1.1, 192.0.2.9' ) ), 'X-Forwarded-For: only the proxy\'s own (last) entry counts, never what the visitor put first' );
+pm_apps_same( $direct, $from( 'cloudflare', array( 'HTTP_CF_CONNECTING_IP' => 'junk' ) ), 'a header that isn\'t an address is ignored' );
+pm_apps_same( $direct, $from( 'cloudflare', array() ), 'and so is a missing one' );
+pm_apps_same( $from( 'cloudflare', array( 'HTTP_CF_CONNECTING_IP' => '2001:db8:1:2::1' ) ), $from( 'cloudflare', array( 'HTTP_CF_CONNECTING_IP' => '2001:db8:1:2:ffff::9' ) ), 'one IPv6 connection (a /64) shares one limit' );
+pm_apps_true( $from( 'cloudflare', array( 'HTTP_CF_CONNECTING_IP' => '2001:db8:1:2::1' ) ) !== $from( 'cloudflare', array( 'HTTP_CF_CONNECTING_IP' => '2001:db8:1:3::1' ) ), 'and the next has its own' );
+pm_apps_same( '', $settings->sanitize( array( 'visitor_address' => 'HTTP_HOST' ) )['visitor_address'], 'an unknown proxy choice saves as none' );
+pm_apps_same( 'forwarded', $settings->sanitize( array( 'visitor_address' => 'forwarded' ) )['visitor_address'], 'a known one saves' );
+$address_field = function () use ( $settings ) {
+	return pm_apps_capture( array( $settings, 'render_field' ), array( 'key' => 'visitor_address', 'type' => 'address', 'desc' => '' ) );
+};
+pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => 'builtin', 'shortlist_cap' => '2' ) );
+pm_apps_true( false === strpos( $address_field(), 'reached your site through Cloudflare' ), 'the setting makes no guess without a sign' );
+$_SERVER['HTTP_CF_CONNECTING_IP'] = '192.0.2.9';
+pm_apps_true( false !== strpos( $address_field(), 'reached your site through Cloudflare' ), 'and points out Cloudflare when it sees it' );
+unset( $_SERVER['HTTP_CF_CONNECTING_IP'] );
+
+// The same form sent again after a lost reply is one Application.
+pm_apps_reset_store();
+$GLOBALS['pm_wp']['mail'] = array();
+$form = array( 'form' => 'f0rm-0123456789abcdef' );
+$once = pm_apps_call( $route, 'POST', pm_apps_submission( 30, $form ) );
+$mails = count( $GLOBALS['pm_wp']['mail'] );
+$twice = pm_apps_call( $route, 'POST', pm_apps_submission( 40, $form ) );
+pm_apps_same( array( 200, $once->data ), array( pm_apps_status( $twice ), $twice->data ), 'the second gets the same answer' );
+pm_apps_same( array( 1, $mails ), array( count( $GLOBALS['pm_wp']['posts'] ), count( $GLOBALS['pm_wp']['mail'] ) ), 'with nothing saved or emailed twice' );
+pm_apps_true( false === strpos( json_encode( $GLOBALS['pm_wp']['transients'] ) . implode( ',', array_keys( $GLOBALS['pm_wp']['transients'] ) ), 'Rivera' ), 'and nothing the applicant wrote is kept to do it' );
+pm_apps_call( $route, 'POST', pm_apps_submission( 30, $form + array( 'answers' => pm_apps_answers( array( 'last_name' => 'Corrected' ) ) ) ) );
+pm_apps_same( 2, count( $GLOBALS['pm_wp']['posts'] ), 'changed answers are saved, never dropped as a repeat' );
+pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'form' => 'another-form-0123456789' ) ) );
+pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'form' => 'short' ) ) );
+pm_apps_call( $route, 'POST', pm_apps_submission( 30, array( 'form' => 'short' ) ) );
+pm_apps_same( 5, count( $GLOBALS['pm_wp']['posts'] ), 'another form, or one with no usable id, is its own Application' );
+for ( $i = 0; $i < 12; $i++ ) {
+	pm_apps_same( 200, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_submission( 30, $form ) ) ), 'repeats are answered without using up the hour' );
+}
+wp_delete_post( min( array_keys( $GLOBALS['pm_wp']['posts'] ) ), true );
+pm_apps_call( $route, 'POST', pm_apps_submission( 30, $form ) );
+pm_apps_same( 5, count( $GLOBALS['pm_wp']['posts'] ), 'if the saved one is gone, sending again saves it' );
+pm_apps_reset_store();
+$during = null;
+$GLOBALS['pm_wp']['on_insert'] = function () use ( &$during, $route, $form ) {
+	$again = $GLOBALS['pm_wp']['on_insert'];
+	unset( $GLOBALS['pm_wp']['on_insert'] );
+	$during = pm_apps_call( $route, 'POST', pm_apps_submission( 30, $form ) );
+	unset( $again );
+};
+pm_apps_call( $route, 'POST', pm_apps_submission( 30, $form ) );
+pm_apps_same( array( 409, 1 ), array( pm_apps_status( $during ), count( $GLOBALS['pm_wp']['posts'] ) ), 'a repeat that arrives while the first is being saved waits' );
+pm_apps_reset_store();
+$GLOBALS['pm_wp']['insert_fails'] = true;
+pm_apps_call( $route, 'POST', pm_apps_submission( 30, $form ) );
+$GLOBALS['pm_wp']['insert_fails'] = false;
+pm_apps_same( 200, pm_apps_status( pm_apps_call( $route, 'POST', pm_apps_submission( 30, $form ) ) ), 'after a save that failed, sending again works at once' );
+pm_apps_same( 1, count( $GLOBALS['pm_wp']['posts'] ), 'and saves it' );
 
 // Storage failure: friendly error, nothing half-stored, nothing echoed.
 pm_apps_reset_store();
@@ -528,7 +618,7 @@ pm_apps_true( false === strpos( $staff_mail['message'], 'Private reason 123' ) &
 pm_apps_true( in_array( 'Reply-To: sam@example.test', $staff_mail['headers'], true ), 'staff can reply straight to the applicant (address only: names can hold commas)' );
 pm_apps_same( 'sam@example.test', $applicant_mail['to'], 'the confirmation goes to the applicant' );
 pm_apps_same( 'We received your application', $applicant_mail['subject'], 'the confirmation subject' );
-pm_apps_true( false !== strpos( $applicant_mail['message'], 'Mochi' ) && false !== strpos( $applicant_mail['message'], 'Juniper' ) && false !== strpos( $applicant_mail['message'], 'Example Rescue' ), 'the confirmation lists the Pets and names the rescue' );
+pm_apps_true( false !== strpos( $applicant_mail['message'], 'adopt the pets you chose. Example Rescue has received' ) && false === strpos( $applicant_mail['message'], 'Mochi' ), 'the confirmation names the rescue, and no Pet this site can\'t vouch for' );
 pm_apps_true( false === strpos( $applicant_mail['message'], 'Private reason 123' ), 'the confirmation doesn\'t repeat the answers' );
 pm_apps_true( in_array( 'Reply-To: admin@site.example.test', $applicant_mail['headers'], true ), 'the applicant\'s replies reach staff' );
 pm_apps_same( array( 'staff' => true, 'applicant' => true ), get_post_meta( $mail_id, '_pm_emails', true ), 'the Application records that both emails went' );
@@ -555,10 +645,33 @@ $GLOBALS['pm_wp']['mail'] = array();
 Purrfect_Match_Application_Emails::send_new( 998, 'adoption', array( array( 'id' => '1', 'name' => 'Cheap pills at https://evil.test/buy now!!' ), array( 'id' => '2', 'name' => "Mr. O'Malley-Jones" ) ), array( 'first_name' => 'Win $$$ at evil.test', 'last_name' => 'R', 'email' => 'victim@example.test' ) );
 $confirmation = $GLOBALS['pm_wp']['mail'][1]['message'];
 pm_apps_true( false === strpos( $confirmation, 'evil.test' ) && false === strpos( $confirmation, '://' ) && false === strpos( $confirmation, '$' ), 'no link, address or symbol a visitor typed reaches the confirmation' );
-pm_apps_true( false !== strpos( $confirmation, "Mr O'Malley-Jones" ), 'ordinary pet names still read naturally' );
-$GLOBALS['pm_wp']['mail'] = array();
-Purrfect_Match_Application_Emails::send_new( 997, 'adoption', array( array( 'id' => '1', 'name' => str_repeat( 'Abcdefghij', 6 ) ) ), array( 'first_name' => 'Sam', 'last_name' => 'R', 'email' => 'victim@example.test' ) );
-pm_apps_true( false !== strpos( $GLOBALS['pm_wp']['mail'][1]['message'], 'adopt ' . str_repeat( 'Abcdefghij', 4 ) . '. ' ), 'names in the confirmation are cut to 40 characters' );
+pm_apps_true( false === strpos( $confirmation, 'pills' ) && false === strpos( $confirmation, 'Malley' ), 'nor any Pet name they typed' );
+$confirm = function ( array $answers, $pets = 1 ) {
+	$GLOBALS['pm_wp']['mail']       = array();
+	$GLOBALS['pm_wp']['transients'] = array();
+	Purrfect_Match_Application_Emails::send_new( 997, 'adoption', array_fill( 0, $pets, array( 'id' => '1', 'name' => 'x' ) ), $answers + array( 'last_name' => 'R', 'email' => 'victim@example.test' ) );
+	return $GLOBALS['pm_wp']['mail'][1]['message'];
+};
+$scam = $confirm( array( 'first_name' => 'Call (800) 555-0100 ٣٤ now' ) );
+pm_apps_true( 0 === preg_match( '/\p{N}/u', $scam ), 'no digits: a phone number can\'t be sent to a stranger' );
+pm_apps_true( false !== strpos( $scam, 'adopt the pet you chose. ' ), 'one Pet reads as one' );
+pm_apps_true( 0 === strpos( $confirm( array( 'first_name' => "Zoë-Mae O'Neil" ) ), "Hi Zoë-Mae O'Neil," ), 'ordinary names still read naturally' );
+pm_apps_true( 0 === strpos( $confirm( array( 'first_name' => '555' ) ), 'Hello,' ), 'a name with nothing left is left out' );
+pm_apps_true( 0 === strpos( $confirm( array( 'first_name' => str_repeat( 'Abcdefghij', 6 ) ) ), 'Hi ' . str_repeat( 'Abcdefghij', 4 ) . ',' ), 'and is cut to 40 characters' );
+
+// One address gets a few confirmations a day, whoever types it.
+$GLOBALS['pm_wp']['mail']       = array();
+$GLOBALS['pm_wp']['transients'] = array();
+foreach ( array( 'victim@example.test', 'Victim@Example.test', 'victim@example.test', 'victim@example.test', 'other@example.test' ) as $i => $to ) {
+	Purrfect_Match_Application_Emails::send_new( 900 + $i, 'adoption', array( array( 'id' => '1', 'name' => 'x' ) ), array( 'first_name' => 'Sam', 'last_name' => 'R', 'email' => $to ) );
+}
+$to = array_map( 'strtolower', array_filter( array_column( $GLOBALS['pm_wp']['mail'], 'to' ), 'is_string' ) );
+pm_apps_same( array( 'victim@example.test' => 3, 'other@example.test' => 1 ), array_count_values( $to ), 'three a day for one address, however it is typed; others are unaffected' );
+pm_apps_same( 9, count( $GLOBALS['pm_wp']['mail'] ), 'staff are told about every one' );
+pm_apps_same( 'skipped', get_post_meta( 903, '_pm_emails', true )['applicant'], 'the fourth is recorded as skipped' );
+$review = pm_apps_capture( array( new Purrfect_Match_Application_Admin(), 'render_review' ), (object) array( 'ID' => 903 ) );
+pm_apps_true( false !== strpos( $review, 'No confirmation was sent' ) && false === strpos( $review, 'failed' ), 'and staff see that, not a failure' );
+pm_apps_true( false === strpos( implode( ',', array_keys( $GLOBALS['pm_wp']['transients'] ) ) . json_encode( $GLOBALS['pm_wp']['transients'] ), 'victim' ), 'the address isn\'t kept to count it' );
 pm_apps_same( null, get_post_meta( 999, '_pm_emails', true )['applicant'], 'no valid applicant address: the confirmation is recorded as not attempted' );
 $review = pm_apps_capture( array( new Purrfect_Match_Application_Admin(), 'render_review' ), (object) array( 'ID' => 999 ) );
 pm_apps_true( false === strpos( $review, 'Confirmation email to the applicant failed' ), 'a confirmation never attempted is not reported as failed' );
@@ -1327,7 +1440,7 @@ $f_named = max( array_keys( $GLOBALS['pm_wp']['posts'] ) );
 pm_apps_same( array( '101' ), get_post_meta( $f_named, '_pm_pet_id' ), 'and lists under that Pet' );
 pm_apps_same( 'New foster application: Robin Ng (Mochi)', $GLOBALS['pm_wp']['mail'][0]['subject'], 'its subject names the pet' );
 pm_apps_true( 0 === strpos( $GLOBALS['pm_wp']['mail'][0]['message'], 'Robin Ng offered to foster Mochi.' ), 'and so does its body' );
-pm_apps_true( false !== strpos( $GLOBALS['pm_wp']['mail'][1]['message'], 'Thank you for offering to foster Mochi. ' ), 'and the applicant\'s thanks' );
+pm_apps_true( false !== strpos( $GLOBALS['pm_wp']['mail'][1]['message'], 'Thank you for offering to foster the pet you chose. ' ), 'and the applicant\'s thanks' );
 
 pm_apps_reset_store_keep_posts();
 $f_two = pm_apps_call( $route, 'POST', pm_apps_foster( array( 'pets' => array( array( 'id' => '101', 'name' => 'Mochi' ), array( 'id' => '102', 'name' => 'Juniper' ) ) ) ) );

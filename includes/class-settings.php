@@ -92,6 +92,7 @@ class Purrfect_Match_Settings {
 			'pending_locked'              => 0,
 			'adoption_prefill_param'      => '',
 			'listing_page'                => 0,
+			'visitor_address'             => '',
 			// Foster: the same settings as Adoption, for its own form.
 			'foster_form_mode'            => self::FORM_MODE_LINK,
 			'foster_form_url'             => '',
@@ -128,6 +129,15 @@ class Purrfect_Match_Settings {
 	/** Days a closed Application may be kept: bounds. */
 	const RETENTION_MIN = 30;
 	const RETENTION_MAX = 3650;
+
+	/**
+	 * Headers a proxy can carry the visitor's address in: setting => $_SERVER key.
+	 */
+	const ADDRESS_HEADERS = array(
+		'cloudflare' => 'HTTP_CF_CONNECTING_IP',
+		'real-ip'    => 'HTTP_X_REAL_IP',
+		'forwarded'  => 'HTTP_X_FORWARDED_FOR',
+	);
 
 	/**
 	 * Adoption form modes, in settings-screen order.
@@ -754,6 +764,7 @@ class Purrfect_Match_Settings {
 			'adoption_wording'            => array( __( 'Adoption questions', 'purrfect-match' ), 'wording', __( 'Change how each question in the built-in Adoption form is worded. Leave a box empty to keep the default (shown in grey). Questions and choices themselves can\'t be added or removed.', 'purrfect-match' ) ),
 			'application_retention_days'  => array( __( 'Keep closed applications for (days)', 'purrfect-match' ), 'number', __( 'Approved, declined and withdrawn applications are deleted automatically this many days after they were closed (30 to 3650).', 'purrfect-match' ) ),
 			'adoption_recipients'         => array( __( 'Email new Adoption applications to', 'purrfect-match' ), 'text', __( 'Up to 5 addresses, separated by commas. Empty: the site admin email. Emails name the applicant and pets and link here; the answers stay on this site.', 'purrfect-match' ) ),
+			'visitor_address'             => array( __( 'Site is behind a proxy', 'purrfect-match' ), 'address', __( 'Built-in forms take 10 applications an hour from one address. Behind Cloudflare or another proxy, every visitor can look like the same address, so one busy hour blocks everyone. Choose your proxy only if you use one: otherwise a visitor could fake an address to get past the limit.', 'purrfect-match' ) ),
 			'foster_form_mode'            => array( __( 'Foster form', 'purrfect-match' ), 'form_mode', __( 'Off pauses foster applications and shows the Foster paused message. Link sends visitors to your Foster form URL. Built-in shows a step-by-step application on this site and keeps each one as a private Application. A foster application can name one pet, or none.', 'purrfect-match' ) ),
 			'foster_form_url'             => array( __( 'Foster form URL', 'purrfect-match' ), 'url', __( 'Link mode only. Your hosted foster form, opened with ?pet=Name&pet_id=… when a visitor offers to foster a particular pet.', 'purrfect-match' ) ),
 			'foster_prefill_param'        => array( __( 'Foster form prefill field', 'purrfect-match' ), 'text', __( 'Link mode only. As the Adoption prefill field, for your foster form. Leave empty to open the form unprefilled.', 'purrfect-match' ) ),
@@ -962,6 +973,24 @@ class Purrfect_Match_Settings {
 				);
 				break;
 
+			case 'address':
+				$this->render_select(
+					$id,
+					$name,
+					array(
+						''           => __( 'No proxy (use the connection\'s address)', 'purrfect-match' ),
+						'cloudflare' => __( 'Cloudflare (CF-Connecting-IP)', 'purrfect-match' ),
+						'real-ip'    => __( 'Host or nginx proxy (X-Real-IP)', 'purrfect-match' ),
+						'forwarded'  => __( 'Other proxy or load balancer (X-Forwarded-For)', 'purrfect-match' ),
+					),
+					(string) $value,
+					$describedby
+				);
+				if ( '' === (string) $value && ! empty( $_SERVER['HTTP_CF_CONNECTING_IP'] ) ) {
+					echo '<p class="description"><strong>' . esc_html__( 'This page reached your site through Cloudflare, so Cloudflare is probably the right choice.', 'purrfect-match' ) . '</strong></p>';
+				}
+				break;
+
 			case 'page':
 				$select = (string) wp_dropdown_pages(
 					array(
@@ -1092,6 +1121,8 @@ class Purrfect_Match_Settings {
 		$out['pending_locked']              = empty( $input['pending_locked'] ) ? 0 : 1;
 		$prefill                            = isset( $input['adoption_prefill_param'] ) && is_scalar( $input['adoption_prefill_param'] ) ? sanitize_text_field( (string) $input['adoption_prefill_param'] ) : '';
 		$out['adoption_prefill_param']      = trim( mb_substr( $prefill, 0, 100 ) ); // Cut, then trim; encoded where used.
+		$address                            = isset( $input['visitor_address'] ) && is_scalar( $input['visitor_address'] ) ? (string) $input['visitor_address'] : '';
+		$out['visitor_address']             = array_key_exists( $address, self::ADDRESS_HEADERS ) ? $address : '';
 		$out['listing_page']                = isset( $input['listing_page'] ) && is_scalar( $input['listing_page'] ) ? absint( $input['listing_page'] ) : 0;
 		$mode                               = isset( $input['adoption_form_mode'] ) && is_scalar( $input['adoption_form_mode'] ) ? (string) $input['adoption_form_mode'] : '';
 		$out['adoption_form_mode']          = in_array( $mode, self::form_modes(), true ) ? $mode : $defaults['adoption_form_mode'];
