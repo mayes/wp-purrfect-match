@@ -314,6 +314,8 @@
 	// application gets longer: the site may be emailing before it replies.
 	var LIST_TIMEOUT_MS = 20000;
 	var APPLY_TIMEOUT_MS = 45000;
+	// The site refuses a form sent within 5 seconds of its token (bots are quick).
+	var RESEND_WAIT_MS = 6000;
 
 	// fetch(), then read( response ), within ms altogether: a stalled body
 	// counts as much as a stalled connection. An answer after that is ignored.
@@ -844,7 +846,9 @@
 		}
 
 		function progressText( index ) {
-			return message( 'applyProgress', 'Step {n} of {total}', { n: index + 1, total: applySteps.length } );
+			var step = message( 'applyProgress', 'Step {n} of {total}', { n: index + 1, total: applySteps.length } );
+			var kind = ctx.standalone ? message( 'applyKind', '' ) : ''; // On its own page, say which form this is.
+			return kind ? kind + ' · ' + step : step;
 		}
 
 		function fieldId( key ) {
@@ -1025,10 +1029,10 @@
 				'</div></form>';
 		}
 
-		function focusApply( selector ) {
+		function focusApply( selector, stay ) {
 			var target = applyEl && applyEl.querySelector ? applyEl.querySelector( selector ) : null;
 			if ( target && target.focus ) {
-				target.focus();
+				target.focus( { preventScroll: !! stay } );
 			}
 		}
 
@@ -1047,13 +1051,18 @@
 
 		function fetchApplyToken() {
 			// POST: a cache could keep a GET, and an old token refuses everyone.
-			fetchWithin( LIST_TIMEOUT_MS, ctx.tokenUrl, { method: 'POST', cache: 'no-store', headers: { Accept: 'application/json' } }, function ( r ) {
+			// Resolves to whether there is a new token.
+			return fetchWithin( LIST_TIMEOUT_MS, ctx.tokenUrl, { method: 'POST', cache: 'no-store', headers: { Accept: 'application/json' } }, function ( r ) {
 				return r.ok ? r.json() : null;
 			} ).then( function ( j ) {
-				if ( applyState && j && typeof j.token === 'string' ) {
-					applyState.token = j.token;
+				if ( ! applyState || ! j || typeof j.token !== 'string' ) {
+					return false;
 				}
-			} ).catch( function () {} ); // No token: the server asks for another try.
+				applyState.token = j.token;
+				return true;
+			} ).catch( function () {
+				return false; // No token: the server asks for another try.
+			} );
 		}
 
 		function openApply() {
@@ -1101,11 +1110,19 @@
 				}
 			} );
 			applyState.restore = null;
+			if ( applyState.resend ) {
+				clearTimeout( applyState.resend ); // Waiting to send again: Cancel means don't.
+				applyState.resend = 0;
+				applyState.sending = false;
+			}
 			if ( applyState.done ) {
 				applyState = null;
 			}
 			applyEl.hidden = true;
 			applyEl.innerHTML = '';
+			if ( ctx.onRestore ) {
+				ctx.onRestore(); // The list may have changed behind the form.
+			}
 			if ( ctx.onClose && quiet !== true ) {
 				ctx.onClose();
 			}
@@ -1135,6 +1152,7 @@
 			applyState.sending = true;
 			applyState.alert = '';
 			renderApply();
+			focusApply( '[data-pm-apply-title]', true ); // The Send button is disabled now.
 			announce( message( 'applySending', 'Sending…' ) );
 
 			function fail( text ) {
@@ -1144,56 +1162,78 @@
 				focusApply( '[role="alert"]' );
 			}
 
-			fetchWithin( APPLY_TIMEOUT_MS, ctx.applyUrl, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-				body: JSON.stringify( { type: ctx.type, token: applyState.token, form: applyState.form, website: hp ? String( hp.value || '' ) : '', pets: sent, answers: applyState.answers } )
-			}, function ( r ) {
-				return r.json().then( function ( body ) {
-					return { ok: r.ok, body: body || {} };
-				}, function () {
-					return { ok: r.ok, body: {} };
-				} );
-			} ).then( function ( res ) {
-				var body = res.body;
-				if ( res.ok && body.ok ) {
-					applyState.sending = false;
-					applyState.done = Array.isArray( body.pets ) && body.pets.length ? body.pets : sent.map( function ( pet ) {
-						return pet.name;
+			function send( again ) {
+				fetchWithin( APPLY_TIMEOUT_MS, ctx.applyUrl, {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+					body: JSON.stringify( { type: ctx.type, token: applyState.token, form: applyState.form, website: hp ? String( hp.value || '' ) : '', pets: sent, answers: applyState.answers } )
+				}, function ( r ) {
+					return r.json().then( function ( body ) {
+						return { ok: r.ok, body: body || {} };
+					}, function () {
+						return { ok: r.ok, body: {} };
 					} );
-					pets.sent();
-					renderApply();
-					focusApply( '[data-pm-apply-title]' );
-					announce( message( 'applyThanks', 'Thank you!' ) );
-					return;
-				}
-				if ( body.errors && typeof body.errors === 'object' ) {
-					applyState.sending = false;
-					applyState.errors = {};
-					each( Object.keys( body.errors ), function ( key ) {
-						applyState.errors[ key ] = String( body.errors[ key ] );
-					} );
-					for ( var s = 0; s < applySteps.length; s++ ) {
-						var keys = applySteps[ s ].key === 'pets' ? [ 'pets' ] : applySteps[ s ].questions.map( function ( q ) {
-							return q.key;
+				} ).then( function ( res ) {
+					var body = res.body;
+					if ( res.ok && body.ok ) {
+						applyState.sending = false;
+						applyState.done = Array.isArray( body.pets ) && body.pets.length ? body.pets : sent.map( function ( pet ) {
+							return pet.name;
 						} );
-						if ( keys.some( function ( key ) {
-							return Object.prototype.hasOwnProperty.call( applyState.errors, key );
-						} ) ) {
-							applyState.step = s;
-							break;
-						}
+						pets.sent();
+						renderApply();
+						focusApply( '[data-pm-apply-title]' );
+						announce( message( 'applyThanks', 'Thank you!' ) );
+						return;
 					}
-					showApplyErrors();
-					return;
-				}
-				if ( body.code === 'pm_bad_token' ) {
-					fetchApplyToken();
-				}
-				fail( typeof body.message === 'string' && body.message ? body.message : offlineMessage() );
-			} ).catch( function () {
-				fail( offlineMessage() );
-			} );
+					if ( body.errors && typeof body.errors === 'object' ) {
+						applyState.sending = false;
+						applyState.errors = {};
+						each( Object.keys( body.errors ), function ( key ) {
+							applyState.errors[ key ] = String( body.errors[ key ] );
+						} );
+						for ( var s = 0; s < applySteps.length; s++ ) {
+							var keys = applySteps[ s ].key === 'pets' ? [ 'pets' ] : applySteps[ s ].questions.map( function ( q ) {
+								return q.key;
+							} );
+							if ( keys.some( function ( key ) {
+								return Object.prototype.hasOwnProperty.call( applyState.errors, key );
+							} ) ) {
+								applyState.step = s;
+								break;
+							}
+						}
+						showApplyErrors();
+						return;
+					}
+					var text = typeof body.message === 'string' && body.message ? body.message : offlineMessage();
+					if ( body.code === 'pm_bad_token' ) {
+						// The form was open too long: get a new token and send once more.
+						fetchApplyToken().then( function ( renewed ) {
+							if ( ! renewed || again ) {
+								fail( text );
+								return;
+							}
+							if ( ! applyState || ! applyState.restore ) {
+								if ( applyState ) {
+									applyState.sending = false; // Cancelled meanwhile.
+								}
+								return;
+							}
+							applyState.resend = setTimeout( function () {
+								applyState.resend = 0;
+								send( true );
+							}, RESEND_WAIT_MS );
+						} );
+						return;
+					}
+					fail( text );
+				} ).catch( function () {
+					fail( offlineMessage() );
+				} );
+			}
+
+			send( false );
 		}
 
 		function applyAction( action, btn ) {
@@ -1782,6 +1822,7 @@
 			hide: function () {
 				return [ root.querySelector( '.pm-controls' ), grid, shortlistEl, moreEl ].concat( picksEl !== shortlistEl ? [ picksEl ] : [] );
 			},
+			onRestore: updateMore,
 			onClose: function () {
 				clearApplyHash();
 				focusPicks();
@@ -1898,6 +1939,7 @@
 			hide: function () {
 				return [ root.querySelector( '.pm-controls' ), grid, moreEl ];
 			},
+			onRestore: updateMore,
 			onClose: function () {
 				// Back where the visitor started: their Card's button, else the list.
 				var back = fosterOpener && root.contains( fosterOpener ) ? fosterOpener : null;
@@ -2198,7 +2240,9 @@
 			if ( ! moreEl ) {
 				return;
 			}
-			moreEl.hidden = ! ( filtered.length > renderedCount );
+			// An open form has put the list away: closing it asks again.
+			var formOpen = ( applyForm && applyForm.isOpen() ) || ( fosterForm && fosterForm.isOpen() );
+			moreEl.hidden = !! formOpen || filtered.length <= renderedCount;
 		}
 
 		// Reset to the first page and repaint (used on load / filter / shuffle).
@@ -2526,6 +2570,9 @@
 				shortlistNotice = '';
 				writeShortlist( [] );
 				announce( message( 'shortlistCleared', 'Selection cleared' ) );
+				// The button has gone. Focus the strip, without scrolling up to it.
+				shortlistEl.setAttribute( 'tabindex', '-1' );
+				shortlistEl.focus( { preventScroll: true } );
 			} else if ( action === 'retry' ) {
 				load();
 				focusGrid();

@@ -1072,7 +1072,7 @@
 	text-align: center;
 }
 
-.pm-wrap .pm-credit::before {
+.pm-wrap .pm-footer > * + .pm-credit::before { /* Only between two items. */
 	content: "·";
 	margin-inline-end: calc(var(--pm-unit) * .4);
 }

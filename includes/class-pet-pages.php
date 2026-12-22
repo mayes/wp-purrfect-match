@@ -198,10 +198,28 @@ class Purrfect_Match_Pet_Pages {
 	 * @param string   $type Animal type setting ('' for any).
 	 * @param string   $mix  Breed-mix pattern, "{breed}" replaced.
 	 * @param int|null $now  Timestamp for ages (tests pass a fixed one).
+	 * @param bool     $newest Most recently taken in first.
 	 * @return array[]
 	 */
-	public static function cards( $type = '', $mix = '{breed} Mix', $now = null ) {
-		return array_column( self::card_rows( $type, $mix, $now ), 'card' );
+	public static function cards( $type = '', $mix = '{breed} Mix', $now = null, $newest = false ) {
+		$rows = self::card_rows( $type, $mix, $now );
+		return array_column( $newest ? self::newest_first( $rows ) : $rows, 'card' );
+	}
+
+	/**
+	 * Rows by when each Pet came in, most recent first, then by name.
+	 *
+	 * @param array[] $rows From card_rows().
+	 * @return array[]
+	 */
+	protected static function newest_first( array $rows ) {
+		usort(
+			$rows,
+			static function ( $a, $b ) {
+				return array( $b['date'], $a['card']['name'] ) <=> array( $a['date'], $b['card']['name'] );
+			}
+		);
+		return $rows;
 	}
 
 	/**
@@ -296,13 +314,7 @@ class Purrfect_Match_Pet_Pages {
 				}
 			)
 		);
-		usort(
-			$rows,
-			static function ( $a, $b ) {
-				return array( $b['date'], $a['card']['name'] ) <=> array( $a['date'], $b['card']['name'] );
-			}
-		);
-		return array_column( $rows, 'card' );
+		return array_column( self::newest_first( $rows ), 'card' );
 	}
 
 	/**
@@ -322,13 +334,7 @@ class Purrfect_Match_Pet_Pages {
 	 */
 	public static function featured( $pick, $count, $type = '', $mix = '{breed} Mix', $now = null ) {
 		$rows = self::card_rows( $type, $mix, $now );
-		$newest = $rows;
-		usort(
-			$newest,
-			static function ( $a, $b ) {
-				return array( $b['date'], $a['card']['name'] ) <=> array( $a['date'], $b['card']['name'] );
-			}
-		);
+		$newest = self::newest_first( $rows );
 		if ( 'longest' === $pick ) {
 			$first = $rows;
 			usort(

@@ -456,6 +456,11 @@ class Purrfect_Match {
 		// Needs-foster list (Pawlytics only; ignored on Petfinder).
 		$atts['needs_foster'] = $this->truthy( $atts['needs_foster'] );
 
+		// The default subtitle names a Size filter; Pawlytics has no sizes.
+		if ( Purrfect_Match_Pawlytics_Sync::source_is_pawlytics() && Purrfect_Match_Settings::defaults()['subtitle'] === $atts['subtitle'] ) {
+			$atts['subtitle'] = __( 'Filter by breed, age, and more.', 'purrfect-match' );
+		}
+
 		$atts['organization'] = Purrfect_Match_Settings::parse_organizations( $atts['organization'] );
 
 		if ( ! preg_match( '/^#[0-9a-fA-F]{6}$/', (string) $atts['brand'] ) ) {
@@ -628,7 +633,7 @@ class Purrfect_Match {
 		if ( Purrfect_Match_Pawlytics_Sync::source_is_pawlytics() ) {
 			$config['source']             = 'pawlytics';
 			$mix                          = (string) ( $config['strings']['breedMix'] ?? '{breed} Mix' );
-			$config['pets']               = Purrfect_Match_Pet_Pages::cards( $config['type'], $mix );
+			$config['pets']               = Purrfect_Match_Pet_Pages::cards( $config['type'], $mix, null, 'newest' === $config['sort'] );
 			if ( '' !== $atts['featured'] ) {
 				$count              = $atts['limit'] > 0 ? min( 12, $atts['limit'] ) : 4;
 				$config['pets']     = Purrfect_Match_Pet_Pages::featured( $atts['featured'], $count, $config['type'], $mix );
@@ -638,6 +643,9 @@ class Purrfect_Match {
 			if ( $atts['needs_foster'] && '' === $atts['featured'] ) {
 				$config['pets']        = Purrfect_Match_Pet_Pages::needing_foster( $config['type'], $mix );
 				$config['needsFoster'] = true;
+			}
+			if ( $config['limit'] > 0 ) {
+				$config['pets'] = array_slice( $config['pets'], 0, $config['limit'] );
 			}
 			$config['petfinderMemberUrl'] = '';
 			$config['strings']['sex']      = __( 'Sex', 'purrfect-match' );
@@ -860,6 +868,7 @@ class Purrfect_Match {
 				$strings[ $key ] = $text;
 			}
 		}
+		$strings['applyKind'] = $adopt ? __( 'Adoption application', 'purrfect-match' ) : __( 'Foster application', 'purrfect-match' );
 		$strings['applyReceivedNoPets'] = __( 'We received your application. We\'ll be in touch by email.', 'purrfect-match' );
 		$strings['applyChoosePetsFirst'] = __( 'Choose the pets you\'d like to adopt first, then come back to this form.', 'purrfect-match' );
 		if ( in_array( 'choices', array_column( Purrfect_Match_Questions::flat( $type ), 'kind' ), true ) ) {

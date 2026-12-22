@@ -185,6 +185,7 @@ function widgetDom( config ) {
 	const count = element();
 	const status = element();
 	const more = element();
+	more.hidden = true; // As in the template.
 	const shortlist = element();
 	const bar = element();
 	const petIndex = element();
@@ -1539,7 +1540,7 @@ async function testStandaloneFosterForm() {
 	const result = await runForm( {
 		storage: storage,
 		questions: FOSTER_QUESTIONS,
-		strings: { applyReceivedNoPets: 'Got it, thanks.' },
+		strings: { applyReceivedNoPets: 'Got it, thanks.', applyKind: 'Foster application' },
 		respond: function ( request ) {
 			if ( request.url === FORM_TOKEN_URL ) {
 				return response( { token: 'foster.t' } );
@@ -1552,6 +1553,7 @@ async function testStandaloneFosterForm() {
 	assert.equal( result.calls[ 0 ].url, FORM_TOKEN_URL, 'it fetches a Foster form token when it mounts' );
 	assert.match( result.apply.innerHTML, /Step 1 of 3[\s\S]*About you/, 'a Foster form with no pet named skips the Pets step' );
 	assert.doesNotMatch( result.apply.innerHTML, /apply-close|Cancel/, 'a standalone form has nowhere to cancel back to' );
+	assert.match( result.apply.innerHTML, /pm-apply-progress">Foster application · Step 1 of/, 'on its own page, the form says which form it is' );
 	assert.equal( result.status.textContent, '', 'mounting on page load announces nothing (and moves no focus)' );
 	assert.match( result.apply.innerHTML, /id="pm-7-apply-first_name"/, 'field ids carry the form\'s own id' );
 
@@ -1802,6 +1804,101 @@ async function testApplyLinkFromPetPage() {
 	assert.equal( plain.apply.hidden, false, 'plain #apply still opens the form with the Shortlist' );
 	assert.doesNotMatch( ( await open( '#apply', {} ) ).shortlist.innerHTML, /in this list/, 'and never mentions a missing Pet' );
 	assert.doesNotMatch( ( await open( '#other' ) ).shortlist.innerHTML, /in this list/, 'nor does an unrelated address' );
+}
+
+// The form opened before the list had loaded: closing it must still offer the rest.
+async function testLoadMoreAfterForm() {
+	let answer;
+	const storage = new MemoryStorage();
+	storage.setItem( SHORTLIST_KEY, JSON.stringify( { v: 1, pets: [ { id: 'pick-01', name: 'Pick 01', photo: '', breed: '', age: '', org: organizationId, list: 'cat|adoptable', t: Date.now() } ] } ) );
+	const w = await runWidget( { storage: storage, hash: '#apply', stalled: true, limit: 0, extra: { perPage: 2 }, applications: BUILTIN, applyRespond: function () { return response( { token: 't.1' } ); }, respond: function () { return new Promise( function ( resolve ) { answer = resolve; } ); } } );
+	await settle();
+	assert.equal( w.apply.hidden, false );
+	answer( searchResponse( animals( 'Pick', 5 ) ) );
+	for ( let i = 0; i < 8; i++ ) { await settle(); }
+	assert.match( w.grid.innerHTML, /Pick 02/, 'the list arrives behind the form' );
+	assert.equal( w.more.hidden, true, 'Load more stays out of sight while the form is open' );
+	w.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
+	assert.equal( w.more.hidden, false, 'and shows once it closes: there are more Pets' );
+	w.root.dispatch( 'click', { target: actionTarget( 'more' ) } );
+	w.root.dispatch( 'click', { target: actionTarget( 'more' ) } );
+	assert.equal( w.more.hidden, true, 'until every Pet is on the page' );
+	w.root.dispatch( 'click', { target: actionTarget( 'apply-open' ) } );
+	w.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
+	assert.equal( w.more.hidden, true, 'and closing the form doesn\'t bring it back for nothing' );
+}
+
+// Keyboard focus always has somewhere to be, and an expired form sends itself again.
+async function testFormFocusAndExpiry() {
+	const cleared = await runWidget( { limit: 0, applications: BUILTIN, respond: function () { return searchResponse( animals( 'Pick', 3 ) ); } } );
+	cleared.root.dispatch( 'change', { target: selectBox( 'pick-01', true ) } );
+	cleared.root.dispatch( 'click', { target: actionTarget( 'shortlist-clear' ) } );
+	assert.equal( cleared.shortlist.focused, true, 'Clear removes its own button, so focus goes to the strip' );
+
+	const start = async function ( answers ) {
+		const clock = fakeClock();
+		const log = { tokens: 0, posts: [] };
+		const w = await runWidget( { clock: clock, limit: 0, applications: BUILTIN, respond: function () { return searchResponse( animals( 'Pick', 3 ) ); }, applyRespond: function ( request ) {
+			if ( request.url === TOKEN_URL ) {
+				log.tokens += 1;
+				return log.tokens > 1 && answers.noToken ? { ok: false, status: 500, json: function () { return Promise.resolve( {} ); } } : response( { token: 't.' + log.tokens } );
+			}
+			log.posts.push( request.payload );
+			const code = answers.codes[ log.posts.length - 1 ];
+			return code ? { ok: false, status: 403, json: function () { return Promise.resolve( { code: code, message: 'This form timed out.' } ); } } : response( { ok: true, pets: [ 'Pick 01' ] } );
+		} } );
+		const press = function ( action ) { w.root.dispatch( 'click', { target: actionTarget( action ) } ); };
+		w.root.dispatch( 'click', { target: petAction( 'apply-pet', 'pick-01' ) } );
+		await settle();
+		press( 'apply-next' );
+		w.root.dispatch( 'input', { target: field( 'first_name', 'Sam' ) } );
+		w.root.dispatch( 'input', { target: field( 'email', 'sam@example.test' ) } );
+		press( 'apply-next' );
+		w.root.dispatch( 'change', { target: field( 'home_type', 'house' ) } );
+		press( 'apply-next' );
+		w.root.dispatch( 'change', { target: field( 'agreement', '1', true ) } );
+		press( 'apply-submit' );
+		assert.match( w.apply.innerHTML, /Sending/ );
+		assert.equal( w.apply.focusedIn, w.apply.innerHTML, 'focus stays in the form while it sends' );
+		for ( let i = 0; i < 6; i++ ) { await settle(); }
+		return { w: w, clock: clock, log: log, press: press };
+	};
+
+	const expired = await start( { codes: [ 'pm_bad_token' ] } );
+	assert.equal( expired.log.tokens, 2, 'an expired form fetches a new token' );
+	assert.match( expired.w.apply.innerHTML, /Sending/, 'and keeps sending' );
+	assert.equal( expired.log.posts.length, 1 );
+	assert.deepEqual( expired.clock.waiting(), [ 6000 ], 'waiting out the server\'s minimum time for a new token' );
+	expired.clock.fire();
+	for ( let i = 0; i < 6; i++ ) { await settle(); }
+	assert.match( expired.w.apply.innerHTML, /Thank you/, 'then it goes through, with no second click' );
+	assert.deepEqual( [ expired.log.posts[ 1 ].token, expired.log.posts[ 1 ].form === expired.log.posts[ 0 ].form, expired.log.posts[ 1 ].pets ], [ 't.2', true, expired.log.posts[ 0 ].pets ], 'as the same form with the new token' );
+
+	const twice = await start( { codes: [ 'pm_bad_token', 'pm_bad_token' ] } );
+	twice.clock.fire();
+	for ( let i = 0; i < 6; i++ ) { await settle(); }
+	assert.equal( twice.log.posts.length, 2, 'it tries again once, never in a loop' );
+	assert.match( twice.w.apply.innerHTML, /role="alert"[\s\S]*This form timed out\./, 'then says so' );
+
+	const offline = await start( { codes: [ 'pm_bad_token' ], noToken: true } );
+	assert.equal( offline.log.posts.length, 1 );
+	assert.match( offline.w.apply.innerHTML, /role="alert"[\s\S]*This form timed out\./, 'with no new token to be had, it says so at once' );
+
+	const cancelled = await start( { codes: [ 'pm_bad_token' ] } );
+	cancelled.press( 'apply-close' );
+	cancelled.press( 'apply-open' );
+	cancelled.clock.fire();
+	for ( let i = 0; i < 6; i++ ) { await settle(); }
+	assert.equal( cancelled.log.posts.length, 1, 'Cancel during the wait means nothing more is sent, even for someone straight back in the form' );
+	for ( let i = 0; i < 3; i++ ) { cancelled.press( 'apply-next' ); }
+	assert.match( cancelled.w.apply.innerHTML, /Send application/, 'who can check it' );
+	cancelled.press( 'apply-submit' );
+	assert.equal( cancelled.log.posts.length, 2, 'and send it when they choose' );
+	const left = await start( { codes: [ 'pm_bad_token' ] } );
+	left.press( 'apply-close' );
+	left.clock.fire();
+	for ( let i = 0; i < 6; i++ ) { await settle(); }
+	assert.deepEqual( [ left.log.posts.length, left.w.apply.hidden ], [ 1, true ], 'and nothing is sent once the form is closed for good' );
 }
 
 // Once something is picked, the picks and Apply sit in a bar after the Pets that stays in view.
@@ -2322,6 +2419,8 @@ async function main() {
 	await testApplyLinkFromPetPage();
 	await testPicksWithoutStorage();
 	await testPicksBar();
+	await testLoadMoreAfterForm();
+	await testFormFocusAndExpiry();
 	await testWidgetsShareAPage();
 	await testPicksBesideAnOpenForm();
 	await testStandaloneFormBesideWidget();
