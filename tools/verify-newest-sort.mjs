@@ -379,6 +379,7 @@ async function runWidget( options ) {
 	const errors = [];
 	let graphIndex = 0;
 	const replaced = [];
+	const pushed = [];
 
 	function fetchStub( url, init ) {
 		const request = {
@@ -427,8 +428,13 @@ async function runWidget( options ) {
 		},
 		localStorage: storage,
 		location: { hash: options.hash || '', pathname: '/cats/', search: '?a=1' },
-		history: { replaceState: function ( state, title, url ) { replaced.push( url ); } },
-		addEventListener: function ( type, listener ) { ( listeners[ type ] = listeners[ type ] || [] ).push( listener ); }
+		// As a browser: both change the address without a hashchange event.
+		history: {
+			replaceState: function ( state, title, url ) { replaced.push( url ); window.location.hash = ( String( url ).match( /#.*$/ ) || [ '' ] )[ 0 ]; },
+			pushState: function ( state, title, url ) { pushed.push( url ); window.location.hash = ( String( url ).match( /#.*$/ ) || [ '' ] )[ 0 ]; }
+		},
+		addEventListener: function ( type, listener ) { ( listeners[ type ] = listeners[ type ] || [] ).push( listener ); },
+		removeEventListener: function ( type, listener ) { listeners[ type ] = ( listeners[ type ] || [] ).filter( function ( l ) { return l !== listener; } ); }
 	};
 	window.window = window;
 	// A browser that can keep the bar in view; options.sticky lists the page's
@@ -485,6 +491,13 @@ async function runWidget( options ) {
 		chips: dom.chips,
 		storage: storage,
 		replaced: replaced,
+		pushed: pushed,
+		// Whether the browser would ask before leaving the page.
+		leavingAsks: function () {
+			const event = { asked: false, preventDefault: function () { this.asked = true; } };
+			( listeners.beforeunload || [] ).forEach( function ( listener ) { listener( event ); } );
+			return event.asked;
+		},
 		others: others,
 		form: form,
 		go: function ( hash ) {
@@ -1806,6 +1819,59 @@ async function testApplyLinkFromPetPage() {
 	assert.doesNotMatch( ( await open( '#other' ) ).shortlist.innerHTML, /in this list/, 'nor does an unrelated address' );
 }
 
+// Leaving a part-filled form asks first, and Back closes the form rather than the page.
+async function testLeavingTheForm() {
+	const w = await runWidget( { limit: 0, applications: BUILTIN, respond: function () { return searchResponse( animals( 'Pick', 3 ) ); }, applyRespond: function ( request ) { return response( request.url === TOKEN_URL ? { token: 't.1' } : { ok: true, pets: [ 'Pick 01' ] } ); } } );
+	const press = function ( action ) { w.root.dispatch( 'click', { target: actionTarget( action ) } ); };
+	const type = function ( key, value, on ) { w.root.dispatch( on === undefined ? 'input' : 'change', { target: field( key, value, on ) } ); };
+	w.root.dispatch( 'click', { target: petAction( 'apply-pet', 'pick-01' ) } );
+	await settle();
+	assert.deepEqual( w.pushed, [ '/cats/?a=1#apply' ], 'a Card\'s Apply is a step in the browser\'s history' );
+	assert.equal( w.leavingAsks(), false, 'an empty form can be left freely' );
+	press( 'apply-next' );
+	type( 'first_name', 'Sam' );
+	assert.equal( w.leavingAsks(), true, 'one with an answer asks first' );
+	type( 'first_name', '' );
+	assert.equal( w.leavingAsks(), false, 'not once it is empty again' );
+	type( 'first_name', 'Sam' );
+	w.go( '' );
+	assert.deepEqual( [ w.apply.hidden, w.grid.hidden ], [ true, false ], 'Back closes the form and shows the list' );
+	assert.equal( w.leavingAsks(), false, 'which can be left freely' );
+	w.root.dispatch( 'click', { target: petAction( 'apply-pet', 'pick-01' ) } );
+	assert.equal( w.leavingAsks(), true, 'opening the form again finds the answers still there' );
+	assert.deepEqual( w.pushed, [ '/cats/?a=1#apply', '/cats/?a=1#apply' ] );
+	press( 'apply-next' );
+	assert.match( w.apply.innerHTML, /value="Sam"/ );
+	type( 'email', 'sam@example.test' );
+	press( 'apply-next' );
+	type( 'home_type', 'house', false );
+	press( 'apply-next' );
+	type( 'agreement', '1', true );
+	press( 'apply-submit' );
+	assert.equal( w.leavingAsks(), true, 'still while it is being sent' );
+	await settle();
+	await settle();
+	assert.match( w.apply.innerHTML, /Thank you/ );
+	assert.equal( w.leavingAsks(), false, 'and never once it is sent' );
+	assert.equal( JSON.stringify( Array.from( w.storage.values.values() ) ).indexOf( 'sam@example.test' ), -1, 'answers are never stored in the browser' );
+
+	const direct = await runWidget( { hash: '#apply=cat-1', limit: 0, pets: [ { id: 'cat-1', name: 'Mochi' }, { id: 'cat-2', name: 'Otis' } ], applications: BUILTIN, applyRespond: function () { return response( { token: 't.1' } ); } } );
+	assert.deepEqual( direct.pushed, [], 'a form opened by its address adds no step' );
+
+	const foster = await runWidget( { limit: 0, pets: PAWLYTICS_PETS, extra: { needsFoster: true, foster: FOSTER_BUILTIN }, applyRespond: function () { return response( { token: 't.1' } ); } } );
+	foster.root.dispatch( 'click', { target: petAction( 'foster-pet', PAWLYTICS_PETS[ 0 ].id ) } );
+	await settle();
+	assert.deepEqual( foster.pushed, [ '/cats/?a=1#apply-foster' ], 'the foster form is a step too' );
+	assert.equal( foster.leavingAsks(), false, 'with no box ticked it can be left freely' );
+	foster.go( '' );
+	assert.equal( foster.apply.hidden, true, 'that Back closes' );
+	foster.root.dispatch( 'click', { target: actionTarget( 'foster-open' ) } );
+	foster.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
+	assert.deepEqual( foster.replaced, [ '/cats/?a=1' ], 'and Cancel clears its address' );
+	const reloaded = await runWidget( { hash: '#apply-foster', limit: 0, pets: PAWLYTICS_PETS, extra: { needsFoster: true, foster: FOSTER_BUILTIN }, applyRespond: function () { return response( { token: 't.1' } ); } } );
+	assert.deepEqual( [ reloaded.apply.hidden, reloaded.replaced ], [ true, [ '/cats/?a=1' ] ], 'a reload shows the list, with a clean address' );
+}
+
 // The form opened before the list had loaded: closing it must still offer the rest.
 async function testLoadMoreAfterForm() {
 	let answer;
@@ -2420,6 +2486,7 @@ async function main() {
 	await testPicksWithoutStorage();
 	await testPicksBar();
 	await testLoadMoreAfterForm();
+	await testLeavingTheForm();
 	await testFormFocusAndExpiry();
 	await testWidgetsShareAPage();
 	await testPicksBesideAnOpenForm();

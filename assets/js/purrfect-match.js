@@ -169,10 +169,38 @@
 		return ! ( clips( document.body ) && clips( document.documentElement ) );
 	}
 
-	// Leave #apply behind without a jump or another entry in the history.
+	// Where a foster form is open. Never followed: only the page that opened it knows for which Pet.
+	var FOSTER_HASH = '#apply-foster';
+
+	// Give an open form its own step in the browser's history, so Back closes it.
+	function pushHash( hash ) {
+		if ( window.location && window.history && window.history.pushState && window.location.hash !== hash ) {
+			window.history.pushState( null, '', window.location.pathname + window.location.search + hash );
+		}
+	}
+
+	// Leave a form's address behind without a jump or another entry in the history.
 	function clearApplyHash() {
-		if ( window.location && ( window.location.hash === '#apply' || applyHashId() !== null ) && window.history && window.history.replaceState ) {
+		if ( window.location && ( window.location.hash === '#apply' || window.location.hash === FOSTER_HASH || applyHashId() !== null ) && window.history && window.history.replaceState ) {
 			window.history.replaceState( null, '', window.location.pathname + window.location.search );
+		}
+	}
+
+	// Ask before the page is left while a form holds unsent answers. They are
+	// never stored in the browser (ADR 0007), so leaving loses them. Listening
+	// only while needed keeps the browser's quick Back and Forward otherwise.
+	var unsentForms = [];
+	function askBeforeLeaving( e ) {
+		e.preventDefault();
+		e.returnValue = ''; // Older browsers ask only for this.
+	}
+	function holdPage( form, unsent ) {
+		var had = unsentForms.length;
+		unsentForms = unsentForms.filter( function ( other ) {
+			return other !== form;
+		} ).concat( unsent ? [ form ] : [] );
+		if ( window.addEventListener && window.removeEventListener && !! had !== !! unsentForms.length ) {
+			window[ had ? 'removeEventListener' : 'addEventListener' ]( 'beforeunload', askBeforeLeaving );
 		}
 	}
 
@@ -1065,6 +1093,14 @@
 			} );
 		}
 
+		// Hold the page while this form is open with an answer in it, and unsent.
+		function checkUnsent() {
+			holdPage( ctx, !! applyState && !! applyState.restore && ! applyState.done && Object.keys( applyState.answers ).some( function ( key ) {
+				var answer = applyState.answers[ key ];
+				return Array.isArray( answer ) ? answer.length > 0 : !! answer;
+			} ) );
+		}
+
 		function openApply() {
 			if ( ! applyEl || ( ctx.petsRequired && ! pets.read().length ) ) {
 				return;
@@ -1091,6 +1127,7 @@
 				return { el: el, hidden: was };
 			} );
 			applyEl.hidden = false;
+			checkUnsent();
 			fetchApplyToken();
 			if ( ctx.standalone ) {
 				renderApply(); // On page load: show the first step without moving focus.
@@ -1118,6 +1155,7 @@
 			if ( applyState.done ) {
 				applyState = null;
 			}
+			checkUnsent();
 			applyEl.hidden = true;
 			applyEl.innerHTML = '';
 			if ( ctx.onRestore ) {
@@ -1180,6 +1218,7 @@
 						applyState.done = Array.isArray( body.pets ) && body.pets.length ? body.pets : sent.map( function ( pet ) {
 							return pet.name;
 						} );
+						checkUnsent();
 						pets.sent();
 						renderApply();
 						focusApply( '[data-pm-apply-title]' );
@@ -1283,6 +1322,7 @@
 				} else if ( question ) {
 					applyState.answers[ key ] = question.kind === 'checkbox' ? !! input.checked : String( input.value || '' );
 				}
+				checkUnsent();
 			};
 			root.addEventListener( 'input', keepAnswer );
 			root.addEventListener( 'change', keepAnswer );
@@ -1860,6 +1900,7 @@
 				}
 				if ( isSelected( id ) ) {
 					openApply();
+					pushHash( '#apply' );
 				}
 			} else {
 				return applyForm.action( action, btn );
@@ -1944,6 +1985,7 @@
 				// Back where the visitor started: their Card's button, else the list.
 				var back = fosterOpener && root.contains( fosterOpener ) ? fosterOpener : null;
 				fosterOpener = null;
+				clearApplyHash();
 				if ( back && back.focus ) {
 					back.focus();
 				} else {
@@ -1992,6 +2034,14 @@
 			return '';
 		}
 
+		if ( fosterForm && window.addEventListener ) {
+			window.addEventListener( 'hashchange', function () {
+				if ( window.location.hash !== FOSTER_HASH ) {
+					fosterForm.close();
+				}
+			} );
+		}
+
 		function openFoster( id, opener ) {
 			var cat = id ? cats.filter( function ( c ) {
 				return c.id === id;
@@ -1999,6 +2049,7 @@
 			fosterNamed = cat ? [ { id: cat.id, name: cat.name || '' } ] : [];
 			fosterOpener = opener || null;
 			fosterForm.open();
+			pushHash( FOSTER_HASH );
 		}
 
 		function card( cat, index ) {
@@ -2663,6 +2714,9 @@
 				initWidget( root );
 			}
 		} );
+		if ( window.location && window.location.hash === FOSTER_HASH ) {
+			clearApplyHash(); // A reload: the form it was for is gone.
+		}
 		followApplyHash( false );
 		if ( applyTargets.length && window.addEventListener ) {
 			window.addEventListener( 'hashchange', function () {

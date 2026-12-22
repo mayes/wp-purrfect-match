@@ -29,6 +29,7 @@ class Purrfect_Match_Pet_Pages {
 	public function hooks() {
 		add_filter( 'the_content', array( $this, 'add_details' ) );
 		add_action( 'wp_head', array( $this, 'print_structured_data' ) );
+		add_action( 'wp_head', array( $this, 'print_share_image' ), 1 ); // Early: before a site-wide default from an SEO plugin.
 		add_action( 'add_meta_boxes_' . Purrfect_Match_Pawlytics_Sync::POST_TYPE, array( $this, 'add_feature_box' ) );
 		add_action( 'save_post_' . Purrfect_Match_Pawlytics_Sync::POST_TYPE, array( $this, 'save_feature' ) );
 	}
@@ -584,6 +585,60 @@ class Purrfect_Match_Pet_Pages {
 	}
 
 	/**
+	 * The largest usable link to each of a Pet's photos, in order.
+	 *
+	 * @param int $post_id Pet post.
+	 * @return string[]
+	 */
+	protected static function photo_urls( $post_id ) {
+		$urls   = array();
+		$photos = get_post_meta( $post_id, '_pm_pl_images', true );
+		foreach ( is_array( $photos ) ? $photos : array() as $photo ) {
+			foreach ( array( 'url_1080', 'url_640', 'url_256' ) as $size ) {
+				if ( is_array( $photo ) && ! empty( $photo[ $size ] ) && 1 === preg_match( '#^https?://#i', (string) $photo[ $size ] ) ) {
+					$urls[] = esc_url_raw( (string) $photo[ $size ] );
+					break;
+				}
+			}
+		}
+		return $urls;
+	}
+
+	/**
+	 * Whether anyone can read this Pet page: published, with no password.
+	 *
+	 * @param object|null $post Post.
+	 * @return bool
+	 */
+	protected static function is_public( $post ) {
+		return $post && Purrfect_Match_Pawlytics_Sync::POST_TYPE === $post->post_type && 'publish' === $post->post_status && '' === (string) $post->post_password;
+	}
+
+	/**
+	 * Name the Pet's first photo as the picture for a shared link, when the
+	 * SEO setting is on. Only the picture: a title and description come from
+	 * the page itself, or from an SEO plugin.
+	 *
+	 * @return void
+	 */
+	public function print_share_image() {
+		$options = Purrfect_Match_Settings::get_options();
+		if ( empty( $options['seo'] ) || ! is_singular( Purrfect_Match_Pawlytics_Sync::POST_TYPE ) ) {
+			return;
+		}
+		$post   = get_post( (int) get_the_ID() );
+		$photos = self::is_public( $post ) ? self::photo_urls( $post->ID ) : array();
+		if ( ! $photos ) {
+			return;
+		}
+		/* translators: %s: pet name. */
+		$alt = sprintf( __( 'Photo of %s', 'purrfect-match' ), self::title( $post ) );
+		echo '<meta property="og:image" content="' . esc_url( $photos[0] ) . '" />' . "\n"
+			. '<meta property="og:image:alt" content="' . esc_attr( $alt ) . '" />' . "\n"
+			. '<meta name="twitter:card" content="summary_large_image" />' . "\n";
+	}
+
+	/**
 	 * Structured data for a published Pet page (spec "Structured data"):
 	 * schema.org has no Pet type, so the page is a WebPage about a Thing.
 	 * Public, allow-listed fields only, as plain text.
@@ -593,7 +648,7 @@ class Purrfect_Match_Pet_Pages {
 	 */
 	public static function structured_data( $post_id ) {
 		$post = get_post( $post_id );
-		if ( ! $post || Purrfect_Match_Pawlytics_Sync::POST_TYPE !== $post->post_type || 'publish' !== $post->post_status || '' !== (string) $post->post_password ) {
+		if ( ! self::is_public( $post ) ) {
 			return null; // Not public: unpublished, or behind a password.
 		}
 		$url   = (string) get_permalink( $post_id );
@@ -621,16 +676,7 @@ class Purrfect_Match_Pet_Pages {
 		if ( isset( $species[ $kind ] ) ) {
 			$thing['additionalType'] = $species[ $kind ];
 		}
-		$images = array();
-		$photos = get_post_meta( $post_id, '_pm_pl_images', true );
-		foreach ( is_array( $photos ) ? $photos : array() as $photo ) {
-			foreach ( array( 'url_1080', 'url_640', 'url_256' ) as $size ) {
-				if ( is_array( $photo ) && ! empty( $photo[ $size ] ) && 1 === preg_match( '#^https?://#i', (string) $photo[ $size ] ) ) {
-					$images[] = esc_url_raw( (string) $photo[ $size ] );
-					break;
-				}
-			}
-		}
+		$images = self::photo_urls( $post_id );
 		if ( $images ) {
 			$thing['image'] = array_slice( $images, 0, 10 );
 		}

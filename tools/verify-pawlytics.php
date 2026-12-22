@@ -1692,6 +1692,40 @@ pm_pl_same( 'Staff summary.', Purrfect_Match_Pet_Pages::structured_data( $post_t
 
 // Photos: web links only, at most ten; none means no image property.
 $GLOBALS['pm_wp']['meta'][ $post_t ]['_pm_pl_images'] = array( array_merge( array( array( 'url_1080' => 'ftp://img.example.test/x.jpg', 'url_640' => 'https://img.example.test/x-640.jpg' ) ), array_fill( 0, 12, array( 'url_256' => 'https://img.example.test/s.jpg' ) ) ) );
+// A shared Pet page has a picture.
+$share = function ( $id, $singular = 'pm_pet' ) use ( $pages ) {
+	$GLOBALS['pm_wp']['query'] = array( 'singular' => $singular, 'id' => $id, 'loop' => false );
+	ob_start();
+	$pages->print_share_image();
+	$GLOBALS['pm_wp']['query'] = array();
+	return ob_get_clean();
+};
+$kept_images = get_post_meta( $post_t, '_pm_pl_images', true );
+$kept_title  = $GLOBALS['pm_wp']['posts'][ $post_t ]['post_title'];
+update_post_meta( $post_t, '_pm_pl_images', array( array( 'url_256' => '', 'url_640' => 'https://img.example.test/1.jpg?w=640&h=2', 'url_1080' => 'javascript:alert(1)' ), array( 'url_1080' => 'https://img.example.test/2.jpg' ) ) );
+$GLOBALS['pm_wp']['posts'][ $post_t ]['post_title'] = esc_html( 'Salt "&" <b>' );
+$tags = $share( $post_t );
+pm_pl_true( 1 === preg_match( '#<meta property="og:image" content="https://img\.example\.test/1\.jpg\?w=640&(amp;|\#038;)h=2" />#', $tags ) && 1 === substr_count( $tags, 'og:image"' ), 'a Pet page names its first usable photo for sharing' );
+pm_pl_true( false !== strpos( $tags, '<meta property="og:image:alt" content="Photo of Salt &quot;&amp;&quot; &lt;b&gt;" />' ), 'described, and escaped once' );
+pm_pl_true( false !== strpos( $tags, '<meta name="twitter:card" content="summary_large_image" />' ), 'and shown large' );
+pm_pl_same( '', $share( $post_t, 'post' ), 'nothing on other kinds of page' );
+$GLOBALS['pm_wp']['posts'][ $post_t ]['post_password'] = 'secret';
+pm_pl_same( '', $share( $post_t ), 'nor for a password-protected Pet' );
+unset( $GLOBALS['pm_wp']['posts'][ $post_t ]['post_password'] );
+$GLOBALS['pm_wp']['posts'][ $post_t ]['post_status'] = 'draft';
+pm_pl_same( '', $share( $post_t ), 'nor an unpublished one' );
+$GLOBALS['pm_wp']['posts'][ $post_t ]['post_status'] = 'publish';
+update_post_meta( $post_t, '_pm_pl_images', array() );
+pm_pl_same( '', $share( $post_t ), 'and with no photo there is no tag' );
+update_post_meta( $post_t, '_pm_pl_images', $kept_images );
+$GLOBALS['pm_wp']['posts'][ $post_t ]['post_title'] = $kept_title;
+$share_opts = get_option( Purrfect_Match_Settings::OPTION );
+pm_wp_save_settings( array( 'seo' => '' ) + $share_opts );
+pm_pl_same( '', $share( $post_t ), 'the SEO setting turns it off' );
+pm_wp_save_settings( $share_opts );
+pm_pl_true( '' !== $share( $post_t ), 'and on' );
+pm_pl_true( in_array( 'print_share_image', array_map( function ( $h ) { return is_array( $h[0] ) ? $h[0][1] : ''; }, $GLOBALS['pm_wp']['hooks']['wp_head'] ), true ), 'it is printed in the head' );
+
 $imgs = Purrfect_Match_Pet_Pages::structured_data( $post_t )['@graph'][0]['about']['image'];
 pm_pl_same( array( 10, 'https://img.example.test/x-640.jpg' ), array( count( $imgs ), $imgs[0] ), 'only web photo links, at most ten' );
 pm_pl_true( ! isset( Purrfect_Match_Pet_Pages::structured_data( $post_p )['@graph'][0]['about']['image'] ), 'a Pet with no photos has no image' );
