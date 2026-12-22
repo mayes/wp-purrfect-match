@@ -484,7 +484,7 @@ class Purrfect_Match_Settings {
 			. '<li>' . $code( 'organization' ) . ' — ' . esc_html__( 'display ID(s) or UUID(s), comma-separated.', 'purrfect-match' ) . '</li>'
 			. '<li>' . $code( 'type' ) . ' — ' . esc_html__( 'cat, dog, rabbit, small-furry, bird, horse, barnyard, scales-fins-other.', 'purrfect-match' ) . '</li>'
 			. '<li>' . $code( 'status' ) . ' — ' . esc_html__( 'adoptable, adopted, found.', 'purrfect-match' ) . '</li>'
-			. '<li>' . $code( 'sort' ) . ' — ' . esc_html__( 'default keeps the established Petfinder order; newest requests recently published pets first.', 'purrfect-match' ) . '</li>'
+			. '<li>' . $code( 'sort' ) . ' — ' . esc_html__( 'default keeps the established order; newest puts the most recently published pets first (with Pawlytics, the most recently taken in).', 'purrfect-match' ) . '</li>'
 			. '<li>' . $code( 'limit' ) . ' — ' . esc_html__( 'maximum pets to load (0 = all).', 'purrfect-match' ) . '</li>'
 			. '<li>' . $code( 'per_page' ) . ' — ' . esc_html__( 'pets shown before “Load more” (0 = all at once; up to 100).', 'purrfect-match' ) . '</li>'
 			. '<li>' . $code( 'columns' ) . ' — ' . esc_html__( 'desktop columns (2–4).', 'purrfect-match' ) . '</li>'

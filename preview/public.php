@@ -105,7 +105,7 @@ She still greets every visitor at the door.</p></div>
 		</div>
 	</main>
 	<?php else : ?>
-	<section class="pm-wrap pm-cols-<?php echo $preview_columns; ?><?php echo $featured ? ' pm-featured' : ''; ?>" id="pm-preview" style="--pm-brand:#e93396;--pm-brand-rgb:233,51,150;--pm-on-brand:#1b1714" <?php echo $featured ? 'aria-label="Featured cats"' : 'aria-labelledby="pm-preview-title"'; ?>>
+	<section class="pm-wrap pm-cols-<?php echo $preview_columns; ?><?php echo $featured ? ' pm-featured' : ''; ?><?php echo $shortlist && ! $apply ? ' pm-picking' : ''; ?>" id="pm-preview" style="--pm-brand:#e93396;--pm-brand-rgb:233,51,150;--pm-on-brand:#1b1714" <?php echo $featured ? 'aria-label="Featured cats"' : 'aria-labelledby="pm-preview-title"'; ?>>
 		<div class="pm-shell">
 			<?php if ( ! $featured ) : ?>
 			<header class="pm-banner">

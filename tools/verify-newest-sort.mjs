@@ -422,16 +422,30 @@ async function runWidget( options ) {
 		return Promise.resolve( result );
 	}
 
+	const steps = [];
+	function goBack() {
+		const step = steps.pop();
+		assert.ok( step, 'Back would leave the page' );
+		const was = window.location.hash;
+		window.history.state = step.state;
+		window.location.hash = step.hash;
+		( listeners.popstate || [] ).forEach( function ( listener ) { listener(); } );
+		if ( was !== step.hash ) {
+			( listeners.hashchange || [] ).forEach( function ( listener ) { listener(); } );
+		}
+	}
 	const window = {
 		console: {
 			error: function () { errors.push( Array.from( arguments ).join( ' ' ) ); }
 		},
 		localStorage: storage,
 		location: { hash: options.hash || '', pathname: '/cats/', search: '?a=1' },
-		// As a browser: both change the address without a hashchange event.
+		// As a browser: neither push nor replace fires an event; back fires popstate, then hashchange if the hash changed.
 		history: {
-			replaceState: function ( state, title, url ) { replaced.push( url ); window.location.hash = ( String( url ).match( /#.*$/ ) || [ '' ] )[ 0 ]; },
-			pushState: function ( state, title, url ) { pushed.push( url ); window.location.hash = ( String( url ).match( /#.*$/ ) || [ '' ] )[ 0 ]; }
+			state: null,
+			replaceState: function ( state, title, url ) { replaced.push( url ); this.state = state; window.location.hash = ( String( url ).match( /#.*$/ ) || [ '' ] )[ 0 ]; },
+			pushState: function ( state, title, url ) { steps.push( { state: this.state, hash: window.location.hash } ); pushed.push( url ); this.state = state; window.location.hash = ( String( url ).match( /#.*$/ ) || [ '' ] )[ 0 ]; },
+			back: function () { Promise.resolve().then( goBack ); }
 		},
 		addEventListener: function ( type, listener ) { ( listeners[ type ] = listeners[ type ] || [] ).push( listener ); },
 		removeEventListener: function ( type, listener ) { listeners[ type ] = ( listeners[ type ] || [] ).filter( function ( l ) { return l !== listener; } ); }
@@ -500,7 +514,20 @@ async function runWidget( options ) {
 		},
 		others: others,
 		form: form,
+		// The visitor's Forward button, onto a step they had gone back from.
+		forward: function ( hash, state ) {
+			steps.push( { state: window.history.state, hash: window.location.hash } );
+			window.history.state = state;
+			window.location.hash = hash;
+			( listeners.popstate || [] ).forEach( function ( listener ) { listener(); } );
+			( listeners.hashchange || [] ).forEach( function ( listener ) { listener(); } );
+		},
+		// The visitor's Back button, and how many presses until it leaves the page.
+		back: goBack,
+		steps: function () { return steps.length; },
+		address: function () { return window.location.hash; },
 		go: function ( hash ) {
+			window.history.state = null;
 			window.location.hash = hash;
 			( listeners.hashchange || [] ).forEach( function ( listener ) { listener(); } );
 		}
@@ -1834,9 +1861,9 @@ async function testLeavingTheForm() {
 	type( 'first_name', '' );
 	assert.equal( w.leavingAsks(), false, 'not once it is empty again' );
 	type( 'first_name', 'Sam' );
-	w.go( '' );
+	w.back();
 	assert.deepEqual( [ w.apply.hidden, w.grid.hidden ], [ true, false ], 'Back closes the form and shows the list' );
-	assert.equal( w.leavingAsks(), false, 'which can be left freely' );
+	assert.equal( w.leavingAsks(), true, 'and a second Back still asks: the answers are there, unsent' );
 	w.root.dispatch( 'click', { target: petAction( 'apply-pet', 'pick-01' ) } );
 	assert.equal( w.leavingAsks(), true, 'opening the form again finds the answers still there' );
 	assert.deepEqual( w.pushed, [ '/cats/?a=1#apply', '/cats/?a=1#apply' ] );
@@ -1853,7 +1880,55 @@ async function testLeavingTheForm() {
 	await settle();
 	assert.match( w.apply.innerHTML, /Thank you/ );
 	assert.equal( w.leavingAsks(), false, 'and never once it is sent' );
+	assert.deepEqual( [ w.address(), w.steps() ], [ '', 1 ], 'a reload would not start it again' );
+	assert.equal( w.replaced.length, 1 );
+	w.back();
+	assert.deepEqual( [ w.apply.hidden, w.grid.hidden ], [ true, false ], 'Back from the thanks shows the list' );
 	assert.equal( JSON.stringify( Array.from( w.storage.values.values() ) ).indexOf( 'sam@example.test' ), -1, 'answers are never stored in the browser' );
+
+	for ( const how of [ 'a Card', 'the picks' ] ) {
+		const c = await runWidget( { limit: 0, applications: BUILTIN, respond: function () { return searchResponse( animals( 'Pick', 3 ) ); }, applyRespond: function () { return response( { token: 't.1' } ); } } );
+		if ( how === 'a Card' ) {
+			c.root.dispatch( 'click', { target: petAction( 'apply-pet', 'pick-01' ) } );
+		} else {
+			c.root.dispatch( 'change', { target: selectBox( 'pick-01', true ) } );
+			let kept = false;
+			c.root.dispatch( 'click', { target: actionTarget( 'apply-open' ), preventDefault: function () { kept = true; } } );
+			assert.equal( kept, true, 'the link to #apply doesn\'t add a second step' );
+		}
+		await settle();
+		assert.deepEqual( [ c.apply.hidden, c.address(), c.steps() ], [ false, '#apply', 1 ], how );
+		c.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+		c.root.dispatch( 'input', { target: field( 'first_name', 'Sam' ) } );
+		c.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
+		await settle();
+		assert.deepEqual( [ c.apply.hidden, c.address(), c.steps() ], [ true, '', 0 ], 'Cancel steps back, so the next Back isn\'t a dead press: ' + how );
+		assert.equal( c.leavingAsks(), false, 'and Cancel means the page can be left freely' );
+		c.root.dispatch( 'click', { target: petAction( 'apply-pet', 'pick-01' ) } );
+		assert.equal( c.leavingAsks(), true, 'until they open the form again: the answers are still in it' );
+		c.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
+		c.root.dispatch( 'click', { target: petAction( 'apply-pet', 'pick-01' ) } );
+		await settle();
+		assert.deepEqual( [ c.apply.hidden, c.address(), c.steps() ], [ false, '#apply', 1 ], 'Apply straight after Cancel, before the browser has stepped back, stays open' );
+		c.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
+		c.root.dispatch( 'click', { target: petAction( 'apply-pet', 'pick-01' ) } );
+		c.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
+		await settle();
+		assert.deepEqual( [ c.apply.hidden, c.address(), c.steps() ], [ true, '', 0 ], 'and can be cancelled as quickly' );
+	}
+	// Reloaded at the thanks: that step is marked, and Back onto it goes no further.
+	const again = await runWidget( { limit: 0, applications: BUILTIN, respond: function () { return searchResponse( animals( 'Pick', 3 ) ); }, applyRespond: function () { return response( { token: 't.1' } ); } } );
+	again.forward( '', { pmForm: '#apply' } );
+	again.root.dispatch( 'click', { target: petAction( 'apply-pet', 'pick-01' ) } );
+	await settle();
+	again.back();
+	await settle();
+	assert.deepEqual( [ again.apply.hidden, again.steps() ], [ true, 1 ], 'one Back is one step' );
+
+	const tab = await runWidget( { limit: 0, applications: BUILTIN, respond: function () { return searchResponse( animals( 'Pick', 3 ) ); }, applyRespond: function () { return response( { token: 't.1' } ); } } );
+	tab.root.dispatch( 'change', { target: selectBox( 'pick-01', true ) } );
+	tab.root.dispatch( 'click', { target: actionTarget( 'apply-open' ), ctrlKey: true, preventDefault: function () { assert.fail( 'a new tab was asked for' ); } } );
+	assert.deepEqual( tab.pushed, [], 'Apply in a new tab leaves this one alone' );
 
 	const direct = await runWidget( { hash: '#apply=cat-1', limit: 0, pets: [ { id: 'cat-1', name: 'Mochi' }, { id: 'cat-2', name: 'Otis' } ], applications: BUILTIN, applyRespond: function () { return response( { token: 't.1' } ); } } );
 	assert.deepEqual( direct.pushed, [], 'a form opened by its address adds no step' );
@@ -1863,11 +1938,19 @@ async function testLeavingTheForm() {
 	await settle();
 	assert.deepEqual( foster.pushed, [ '/cats/?a=1#apply-foster' ], 'the foster form is a step too' );
 	assert.equal( foster.leavingAsks(), false, 'with no box ticked it can be left freely' );
-	foster.go( '' );
+	foster.back();
 	assert.equal( foster.apply.hidden, true, 'that Back closes' );
 	foster.root.dispatch( 'click', { target: actionTarget( 'foster-open' ) } );
 	foster.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
-	assert.deepEqual( foster.replaced, [ '/cats/?a=1' ], 'and Cancel clears its address' );
+	await settle();
+	assert.deepEqual( [ foster.address(), foster.steps() ], [ '', 0 ], 'and Cancel steps back over' );
+	foster.forward( '#apply-foster', { pmForm: '#apply-foster' } );
+	await settle();
+	assert.deepEqual( [ foster.apply.hidden, foster.address(), foster.steps() ], [ true, '', 1 ], 'Forward to its address opens nothing, doesn\'t linger, and never sends the visitor back' );
+	foster.root.dispatch( 'click', { target: actionTarget( 'foster-open' ) } );
+	foster.go( '#apply' );
+	assert.equal( foster.apply.hidden, true, 'an adoption form\'s address closes it' );
+	assert.equal( foster.address(), '#apply', 'without touching that address' );
 	const reloaded = await runWidget( { hash: '#apply-foster', limit: 0, pets: PAWLYTICS_PETS, extra: { needsFoster: true, foster: FOSTER_BUILTIN }, applyRespond: function () { return response( { token: 't.1' } ); } } );
 	assert.deepEqual( [ reloaded.apply.hidden, reloaded.replaced ], [ true, [ '/cats/?a=1' ] ], 'a reload shows the list, with a clean address' );
 }
@@ -1949,6 +2032,80 @@ async function testFormFocusAndExpiry() {
 	const offline = await start( { codes: [ 'pm_bad_token' ], noToken: true } );
 	assert.equal( offline.log.posts.length, 1 );
 	assert.match( offline.w.apply.innerHTML, /role="alert"[\s\S]*This form timed out\./, 'with no new token to be had, it says so at once' );
+
+	const locked = await start( { codes: [ 'pm_bad_token' ] } );
+	assert.match( locked.w.apply.innerHTML, /data-pm-q="agreement"[^>]* disabled/, 'nothing can be changed while it sends' );
+	assert.match( locked.w.apply.innerHTML, /disabled[^>]*data-pm-action="apply-back"|data-pm-action="apply-back"[^>]* disabled/ );
+	assert.doesNotMatch( locked.w.apply.innerHTML, /data-pm-action="apply-close"[^>]* disabled/, 'except to cancel' );
+	locked.press( 'apply-back' );
+	assert.match( locked.w.apply.innerHTML, /Sending/, 'Back waits' );
+	locked.w.root.dispatch( 'input', { target: field( 'first_name', 'Half an ed' ) } );
+	locked.w.root.dispatch( 'click', { target: petAction( 'apply-remove', 'pick-01' ) } );
+	locked.clock.fire();
+	for ( let i = 0; i < 6; i++ ) { await settle(); }
+	assert.deepEqual( [ locked.log.posts[ 1 ].answers, locked.log.posts[ 1 ].pets ], [ locked.log.posts[ 0 ].answers, locked.log.posts[ 0 ].pets ], 'what is sent again is what the visitor checked' );
+
+	// Cancel while the first try is still on its way, then straight back in.
+	for ( const outcome of [ 'expired', 'refused', 'offline', 'received' ] ) {
+		let reply;
+		const clock = fakeClock();
+		const posts = [];
+		const f = await runWidget( { clock: clock, limit: 0, applications: BUILTIN, respond: function () { return searchResponse( animals( 'Pick', 3 ) ); }, applyRespond: function ( request ) {
+			if ( request.url === TOKEN_URL ) { return response( { token: 't.1' } ); }
+			posts.push( request.payload );
+			return new Promise( function ( resolve, reject ) { reply = outcome === 'offline' ? reject : resolve; } );
+		} } );
+		const press = function ( action ) { f.root.dispatch( 'click', { target: actionTarget( action ) } ); };
+		f.root.dispatch( 'click', { target: petAction( 'apply-pet', 'pick-01' ) } );
+		await settle();
+		f.root.dispatch( 'input', { target: field( 'first_name', 'Sam' ) } );
+		f.root.dispatch( 'input', { target: field( 'email', 'sam@example.test' ) } );
+		f.root.dispatch( 'change', { target: field( 'home_type', 'house' ) } );
+		f.root.dispatch( 'change', { target: field( 'agreement', '1', true ) } );
+		press( 'apply-submit' );
+		await settle();
+		press( 'apply-close' );
+		await settle();
+		press( 'apply-open' );
+		press( 'apply-next' );
+		assert.doesNotMatch( f.apply.innerHTML, / disabled/, 'back in, the form can be used' );
+		reply( outcome === 'received' ? response( { ok: true, pets: [ 'Pick 01' ] } ) : { ok: false, status: 403, json: function () { return Promise.resolve( { code: outcome === 'expired' ? 'pm_bad_token' : 'other', message: 'Refused.' } ); } } );
+		for ( let i = 0; i < 6; i++ ) { await settle(); }
+		assert.deepEqual( clock.waiting().filter( function ( ms ) { return ms === 6000; } ), [], 'a cancelled try is never sent again: ' + outcome );
+		assert.equal( posts.length, 1 );
+		assert.doesNotMatch( f.apply.innerHTML, /role="alert"/, 'nor complained about' );
+		assert.equal( /Thank you/.test( f.apply.innerHTML ), outcome === 'received', 'but one that arrived anyway says so' );
+		if ( outcome === 'received' ) {
+			press( 'apply-close' );
+			await settle();
+			assert.deepEqual( [ f.address(), f.steps() ], [ '', 0 ], 'and Back to pets steps back over it' );
+		}
+	}
+
+	// Cancel while the new token is on its way.
+	let renew;
+	let asked = 0;
+	const waits = fakeClock();
+	const r = await runWidget( { clock: waits, limit: 0, applications: BUILTIN, respond: function () { return searchResponse( animals( 'Pick', 3 ) ); }, applyRespond: function ( request ) {
+		if ( request.url !== TOKEN_URL ) {
+			return { ok: false, status: 403, json: function () { return Promise.resolve( { code: 'pm_bad_token', message: 'This form timed out.' } ); } };
+		}
+		asked += 1;
+		return asked === 2 ? new Promise( function ( resolve ) { renew = resolve; } ) : response( { token: 't.1' } );
+	} } );
+	r.root.dispatch( 'click', { target: petAction( 'apply-pet', 'pick-01' ) } );
+	await settle();
+	for ( const [ key, value ] of [ [ 'first_name', 'Sam' ], [ 'email', 'sam@example.test' ], [ 'home_type', 'house' ] ] ) {
+		r.root.dispatch( 'input', { target: field( key, value ) } );
+	}
+	r.root.dispatch( 'change', { target: field( 'agreement', '1', true ) } );
+	r.root.dispatch( 'click', { target: actionTarget( 'apply-submit' ) } );
+	for ( let i = 0; i < 6; i++ ) { await settle(); }
+	assert.ok( renew, 'a new token was asked for' );
+	r.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
+	renew( response( { token: 't.2' } ) );
+	for ( let i = 0; i < 6; i++ ) { await settle(); }
+	assert.equal( waits.waiting().indexOf( 6000 ), -1, 'nothing waits to be sent' );
 
 	const cancelled = await start( { codes: [ 'pm_bad_token' ] } );
 	cancelled.press( 'apply-close' );
@@ -2046,6 +2203,43 @@ async function testPicksWithoutStorage() {
 }
 
 // Several Widgets on a page share picks, but only one form is open at a time.
+// An adoption list beside a needs-foster list: each form minds only its own address.
+async function testAdoptionBesideFoster() {
+	const page = async function () {
+		const a = await runWidget( { limit: 0, pets: PAWLYTICS_PETS, applications: BUILTIN, others: [ { applications: undefined, needsFoster: true, foster: FOSTER_BUILTIN } ], applyRespond: function () { return response( { token: 't.1' } ); } } );
+		const f = a.others[ 0 ];
+		return {
+			a: a,
+			f: f,
+			adopt: function () { a.root.dispatch( 'click', { target: petAction( 'apply-pet', PAWLYTICS_PETS[ 0 ].id ) } ); },
+			foster: function () { f.root.dispatch( 'click', { target: petAction( 'foster-pet', PAWLYTICS_PETS[ 0 ].id ) } ); },
+			open: function () { return [ ! a.apply.hidden, ! f.apply.hidden, a.address() ]; }
+		};
+	};
+	const over = await page();
+	over.foster();
+	over.adopt();
+	await settle();
+	assert.deepEqual( over.open(), [ true, true, '#apply' ], 'Apply beside an open foster form opens, and stays open' );
+	over.a.back();
+	assert.deepEqual( over.open(), [ false, true, '#apply-foster' ], 'Back closes the last one opened' );
+	over.a.back();
+	assert.deepEqual( over.open(), [ false, false, '' ], 'then the first' );
+
+	const under = await page();
+	under.adopt();
+	under.foster();
+	await settle();
+	under.a.apply.focusedIn = null;
+	under.a.back();
+	assert.deepEqual( under.open(), [ true, false, '#apply' ], 'and the other way round' );
+	assert.ok( under.a.apply.focusedIn, 'with focus in the form still open' );
+	under.foster();
+	under.f.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
+	await settle();
+	assert.deepEqual( under.open(), [ true, false, '#apply' ], 'Cancel closes only its own form' );
+}
+
 async function testWidgetsShareAPage() {
 	const cats = [ { id: 'cat-1', name: 'Mochi' } ];
 	const dogs = [ { id: 'dog-1', name: 'Rex' } ];
@@ -2489,6 +2683,7 @@ async function main() {
 	await testLeavingTheForm();
 	await testFormFocusAndExpiry();
 	await testWidgetsShareAPage();
+	await testAdoptionBesideFoster();
 	await testPicksBesideAnOpenForm();
 	await testStandaloneFormBesideWidget();
 	await testTimeouts();

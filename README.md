@@ -135,7 +135,7 @@ For a compact four-card teaser ordered by Petfinder publication time:
 | `organization` | *(none, required)*           | Petfinder display ID(s) or UUID(s), comma-separated.    |
 | `type`         | `cat`                        | `cat`, `dog`, `rabbit`, `small-furry`, `bird`, `horse`, `barnyard`, `scales-fins-other`. |
 | `status`       | `adoptable`                  | `adoptable`, `adopted`, `found`.                        |
-| `sort`         | `default`                    | `default` keeps the established order; `newest` asks for recently published pets first. |
+| `sort`         | `default`                    | `default` keeps the established order; `newest` puts the most recently published pets first (with Pawlytics, the most recently taken in). |
 | `limit`        | `0`                          | Max pets to load (`0` = all; up to 1000).               |
 | `per_page`     | `24`                         | Pets revealed in each visible batch (`0` = show all).   |
 | `columns`      | `3`                          | Desktop columns (2 to 4).                               |
