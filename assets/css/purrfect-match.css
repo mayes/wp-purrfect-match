@@ -400,6 +400,7 @@
 }
 
 .pm-filters-2 { --pm-filter-cols: 2; }
+.pm-wrap .pm-filters-4 { --pm-filter-cols: 4; }
 
 .pm-field { min-width: 0; }
 
@@ -1250,3 +1251,36 @@
 	letter-spacing: .02em;
 }
 .pm-wrap .pm-apply-pending { color: var(--pm-muted); font-weight: 500; }
+
+/* Pawlytics source: plain Pet links (hidden once the Cards paint) and the Pet page panel. */
+.pm-wrap .pm-pet-index { margin: 1rem 0 0; padding-left: 1.25rem; }
+.pm-wrap .pm-pet-index[hidden] { display: none; }
+.pm-wrap.pm-pet-panel { margin: 1.5rem 0; }
+.pm-wrap .pm-pet-facts { display: grid; grid-template-columns: max-content 1fr; gap: .35rem 1rem; margin: 0 0 1rem; }
+.pm-wrap .pm-pet-facts dt { font-weight: 700; }
+.pm-wrap .pm-pet-facts dd { margin: 0; }
+
+/* Pet page gallery: square boxes reserve the space, so nothing shifts as photos load. */
+.pm-wrap .pm-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); gap: .5rem; margin: 0 0 1rem; padding: 0; list-style: none; }
+.pm-wrap .pm-gallery li { margin: 0; }
+.pm-wrap .pm-gallery-link { display: block; border-radius: .5rem; overflow: hidden; }
+.pm-wrap .pm-gallery-link:focus-visible { outline: 3px solid var(--pm-brand); outline-offset: 2px; }
+.pm-wrap .pm-gallery img { display: block; width: 100%; height: auto; aspect-ratio: 1 / 1; object-fit: cover; }
+
+/* [purrfect_match_org]: the organization's details. */
+.pm-wrap.pm-org { display: grid; gap: .5rem; }
+.pm-wrap .pm-org-logo { max-width: 12rem; height: auto; }
+.pm-wrap .pm-org-name { font-weight: 800; margin: 0; }
+.pm-wrap .pm-org-address { font-style: normal; }
+
+/* Adopted gallery, "Recently adopted" strip and Success stories. */
+.pm-wrap .pm-adopted { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr)); gap: .75rem; margin: 0 0 1rem; padding: 0; list-style: none; }
+.pm-wrap .pm-adopted li { margin: 0; }
+.pm-wrap .pm-adopted-link { display: grid; gap: .25rem; text-decoration: none; color: inherit; }
+.pm-wrap .pm-adopted-link:focus-visible { outline: 3px solid var(--pm-brand); outline-offset: 2px; }
+.pm-wrap .pm-adopted img { display: block; width: 100%; height: auto; aspect-ratio: 1 / 1; object-fit: cover; border-radius: .5rem; }
+.pm-wrap .pm-adopted-name { font-weight: 800; }
+.pm-wrap .pm-adopted-when { color: var(--pm-muted); font-size: .85rem; }
+.pm-wrap .pm-success-story { margin: 0 0 1rem; }
+.pm-wrap .pm-adopted-row { margin-top: .4rem; }
+.pm-wrap .pm-adopted-badge { display: inline-block; padding: .15rem .55rem; border-radius: 999px; background: var(--pm-brand); color: var(--pm-on-brand); font-size: .75rem; font-weight: 800; letter-spacing: .02em; }

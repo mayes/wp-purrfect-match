@@ -28,6 +28,13 @@ define( 'PURRFECT_MATCH_URL', plugin_dir_url( __FILE__ ) );
 require_once PURRFECT_MATCH_PATH . 'includes/class-settings.php';
 require_once PURRFECT_MATCH_PATH . 'includes/class-rest.php';
 require_once PURRFECT_MATCH_PATH . 'includes/class-questions.php';
+require_once PURRFECT_MATCH_PATH . 'includes/class-pawlytics.php';
+require_once PURRFECT_MATCH_PATH . 'includes/class-pawlytics-sync.php';
+require_once PURRFECT_MATCH_PATH . 'includes/class-pet-pages.php';
+require_once PURRFECT_MATCH_PATH . 'includes/class-pet-outcomes.php';
+require_once PURRFECT_MATCH_PATH . 'includes/class-pawlytics-org.php';
+require_once PURRFECT_MATCH_PATH . 'includes/class-site-numbers.php';
+require_once PURRFECT_MATCH_PATH . 'includes/class-success-stories.php';
 require_once PURRFECT_MATCH_PATH . 'includes/class-applications.php';
 require_once PURRFECT_MATCH_PATH . 'includes/class-application-admin.php';
 require_once PURRFECT_MATCH_PATH . 'includes/class-application-emails.php';
@@ -46,11 +53,13 @@ function purrfect_match() {
 
 purrfect_match();
 
-// Deactivating stops the daily Application retention job; activating the
-// module again reschedules it.
+// Deactivating stops the daily Application retention job and the Pawlytics
+// sync; both reschedule themselves when the plugin is active again.
 register_deactivation_hook(
 	__FILE__,
 	function () {
 		wp_clear_scheduled_hook( Purrfect_Match_Application_Privacy::CRON_HOOK );
+		wp_clear_scheduled_hook( Purrfect_Match_Pawlytics_Sync::CRON_HOOK );
+		wp_clear_scheduled_hook( Purrfect_Match_Site_Numbers::CRON_HOOK );
 	}
 );

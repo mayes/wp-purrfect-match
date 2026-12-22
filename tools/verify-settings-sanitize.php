@@ -20,11 +20,16 @@ define( 'ABSPATH', __DIR__ . DIRECTORY_SEPARATOR );
 function __( $text ) {
 	return $text;
 }
+function sanitize_title( $t ) { return trim( (string) preg_replace( '/[^a-z0-9]+/', '-', strtolower( strip_tags( (string) $t ) ) ), '-' ); }
 function absint( $value ) {
 	return abs( (int) $value );
 }
 function sanitize_text_field( $value ) {
 	return trim( preg_replace( '/[\r\n\t ]+/', ' ', strip_tags( (string) $value ) ) );
+}
+function add_settings_error() {} // Notices aren't asserted here.
+function get_option( $name, $default = false ) { // Nothing saved yet: sanitize keeps no earlier values.
+	return $default;
 }
 function esc_url_raw( $url ) {
 	$url = trim( (string) $url );

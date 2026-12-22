@@ -36,6 +36,55 @@ class Purrfect_Match {
 	public $rest;
 
 	/**
+	 * The Pawlytics connection (key and Test connection).
+	 *
+	 * @var Purrfect_Match_Pawlytics
+	 */
+	public $pawlytics;
+
+	/**
+	 * The Pawlytics sync and the Pet post type.
+	 *
+	 * @var Purrfect_Match_Pawlytics_Sync
+	 */
+	public $pawlytics_sync;
+
+	/**
+	 * Pet pages: the Pawlytics Widget data and the details panel.
+	 *
+	 * @var Purrfect_Match_Pet_Pages
+	 */
+	public $pet_pages;
+
+	/**
+	 * Pet outcomes: the staff "Needs a decision" list.
+	 *
+	 * @var Purrfect_Match_Pet_Outcomes
+	 */
+	public $pet_outcomes;
+
+	/**
+	 * Organization details from Pawlytics ([purrfect_match_org]).
+	 *
+	 * @var Purrfect_Match_Pawlytics_Org
+	 */
+	public $pawlytics_org;
+
+	/**
+	 * Site numbers ([purrfect_match_stat]).
+	 *
+	 * @var Purrfect_Match_Site_Numbers
+	 */
+	public $site_numbers;
+
+	/**
+	 * Success stories and the Adopted gallery.
+	 *
+	 * @var Purrfect_Match_Success_Stories
+	 */
+	public $success_stories;
+
+	/**
 	 * Built-in Applications (module on only).
 	 *
 	 * @var Purrfect_Match_Applications
@@ -109,6 +158,21 @@ class Purrfect_Match {
 
 		$this->rest = new Purrfect_Match_REST();
 		$this->rest->hooks();
+
+		$this->pawlytics = new Purrfect_Match_Pawlytics();
+		$this->pawlytics->hooks();
+		$this->pawlytics_sync = new Purrfect_Match_Pawlytics_Sync();
+		$this->pawlytics_sync->hooks();
+		$this->pet_pages = new Purrfect_Match_Pet_Pages();
+		$this->pet_pages->hooks();
+		$this->pet_outcomes = new Purrfect_Match_Pet_Outcomes();
+		$this->pet_outcomes->hooks();
+		$this->pawlytics_org = new Purrfect_Match_Pawlytics_Org();
+		$this->pawlytics_org->hooks();
+		$this->site_numbers = new Purrfect_Match_Site_Numbers();
+		$this->site_numbers->hooks();
+		$this->success_stories = new Purrfect_Match_Success_Stories();
+		$this->success_stories->hooks();
 
 		$this->applications = new Purrfect_Match_Applications();
 		$this->applications->hooks();
@@ -338,6 +402,7 @@ class Purrfect_Match {
 				'api_base'             => $options['api_base'],
 				's3_url'               => $options['s3_url'],
 				'petfinder_url'        => $options['petfinder_url'],
+				'featured'             => '',
 			),
 			$atts,
 			'purrfect_match'
@@ -360,6 +425,10 @@ class Purrfect_Match {
 		// one of two internal modes before it reaches the browser/GraphQL layer.
 		$sort         = is_scalar( $atts['sort'] ) ? strtolower( trim( (string) $atts['sort'] ) ) : 'default';
 		$atts['sort'] = in_array( $sort, array( 'default', 'newest' ), true ) ? $sort : 'default';
+
+		// Featured strip (Pawlytics only): newest, longest, foster or staff.
+		$featured         = is_scalar( $atts['featured'] ) ? strtolower( trim( (string) $atts['featured'] ) ) : '';
+		$atts['featured'] = in_array( $featured, array( 'newest', 'longest', 'foster', 'staff' ), true ) ? $featured : '';
 
 		$atts['organization'] = Purrfect_Match_Settings::parse_organizations( $atts['organization'] );
 
@@ -528,6 +597,29 @@ class Purrfect_Match {
 			'strings'           => $this->frontend_strings(),
 		);
 
+		// Pawlytics: the server prints the Pets (ADR 0010). One data path: the
+		// script renders these exactly as it renders Petfinder results.
+		if ( Purrfect_Match_Pawlytics_Sync::source_is_pawlytics() ) {
+			$config['source']             = 'pawlytics';
+			$mix                          = (string) ( $config['strings']['breedMix'] ?? '{breed} Mix' );
+			$config['pets']               = Purrfect_Match_Pet_Pages::cards( $config['type'], $mix );
+			if ( '' !== $atts['featured'] ) {
+				$count              = $atts['limit'] > 0 ? min( 12, $atts['limit'] ) : 4;
+				$config['pets']     = Purrfect_Match_Pet_Pages::featured( $atts['featured'], $count, $config['type'], $mix );
+				$config['featured'] = $atts['featured'];
+				$config['perPage']  = $count;
+			}
+			$config['petfinderMemberUrl'] = '';
+			$config['strings']['sex']      = __( 'Sex', 'purrfect-match' );
+			$config['strings']['goodWith'] = __( 'Good with', 'purrfect-match' );
+			// Dropdown order in the site's language (the script's own list is English).
+			$config['valueOrder'] = array(
+				'age'  => array( __( 'Baby', 'purrfect-match' ), __( 'Young', 'purrfect-match' ), __( 'Adult', 'purrfect-match' ), __( 'Senior', 'purrfect-match' ) ),
+				'sex'  => array( __( 'Female', 'purrfect-match' ), __( 'Male', 'purrfect-match' ) ),
+				'good' => array( __( 'Dogs', 'purrfect-match' ), __( 'Cats', 'purrfect-match' ), __( 'Children', 'purrfect-match' ) ),
+			);
+		}
+
 		// Only sites with the Applications module on carry its settings.
 		if ( null !== $adoption_mode ) {
 			$config['applications'] = array(
@@ -606,6 +698,9 @@ class Purrfect_Match {
 		$this->instance_count++;
 		$instance_id = 'pm-' . $this->instance_count;
 		$config      = $this->build_config( $atts );
+		if ( ! empty( $config['featured'] ) && empty( $config['pets'] ) ) {
+			return ''; // An empty Featured strip shows nothing, not an empty box.
+		}
 		$schema_ld   = $this->build_schema_ld( $atts );
 		$brand_tokens = $this->brand_tokens( $atts['brand'] );
 

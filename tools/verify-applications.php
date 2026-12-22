@@ -339,7 +339,11 @@ pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' 
 
 // Every message the Widget script shows is translatable (in the strings map).
 preg_match_all( "/message\\( '([a-zA-Z]+)'/", file_get_contents( dirname( __DIR__ ) . '/assets/js/purrfect-match.js' ), $pm_keys );
-$pm_missing = array_diff( array_unique( $pm_keys[1] ), array_keys( $config['strings'] ) );
+// Some keys (Sex, Good with) are only used, and only sent, on a Pawlytics site.
+pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => 'builtin', 'shortlist_cap' => '2', 'listing_source' => 'pawlytics' ) );
+list( , $pm_pl_config ) = pm_apps_render();
+pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => 'builtin', 'shortlist_cap' => '2' ) );
+$pm_missing = array_diff( array_unique( $pm_keys[1] ), array_keys( $config['strings'] + $pm_pl_config['strings'] ) );
 pm_apps_same( array(), array_values( $pm_missing ), 'every message() key in the Widget script must have a translatable string' );
 
 // The token route hands out a fresh form token (page caches can't stale it).

@@ -186,12 +186,14 @@ function widgetDom( config ) {
 	const status = element();
 	const more = element();
 	const shortlist = element();
+	const petIndex = element();
 	const apply = element();
 	apply.hidden = true;
 	const controlsSection = element();
 	const clear = element();
 	const shuffle = element();
-	const filters = [ 'breed', 'size', 'age' ].map( function ( key ) {
+	// A Pawlytics Widget has no Size, and adds Sex and Good with.
+	const filters = ( config.featured ? [] : config.pets ? [ 'breed', 'age', 'sex', 'good' ] : [ 'breed', 'size', 'age' ] ).map( function ( key ) {
 		const select = element();
 		select.setAttribute( 'data-pm-filter', key );
 		select.setAttribute( 'data-pm-all', 'All ' + key + 's' );
@@ -206,8 +208,8 @@ function widgetDom( config ) {
 	root.querySelector = function ( selector ) {
 		const matches = {
 			'[data-pm-grid]': grid,
-			'[data-pm-chips]': chips,
-			'[data-pm-count]': count,
+			'[data-pm-chips]': config.featured ? null : chips,
+			'[data-pm-count]': config.featured ? null : count,
 			'[data-pm-status]': status,
 			'[data-pm-more]': more,
 			'[data-pm-shortlist]': config.applications ? shortlist : null,
@@ -219,6 +221,9 @@ function widgetDom( config ) {
 	root.querySelectorAll = function ( selector ) {
 		if ( selector === '[data-pm-filter]' ) {
 			return filters;
+		}
+		if ( selector === '[data-pm-index]' ) {
+			return config.pets ? [ petIndex ] : [];
 		}
 		if ( selector === '[data-pm-action="clear"]' ) {
 			return [ clear ];
@@ -243,12 +248,15 @@ function widgetDom( config ) {
 	};
 
 	return {
-		controls: { breed: filters[ 0 ], size: filters[ 1 ], age: filters[ 2 ], clear: clear, shuffle: shuffle },
+		controls: config.pets
+			? { breed: filters[ 0 ], age: filters[ 1 ], sex: filters[ 2 ], good: filters[ 3 ], clear: clear, shuffle: shuffle }
+			: { breed: filters[ 0 ], size: filters[ 1 ], age: filters[ 2 ], clear: clear, shuffle: shuffle },
 		count: count,
 		document: document,
 		grid: grid,
 		more: more,
 		shortlist: shortlist,
+		petIndex: petIndex,
 		apply: apply,
 		controlsSection: controlsSection,
 		root: root,
@@ -299,6 +307,17 @@ async function runWidget( options ) {
 	};
 	if ( options.applications ) {
 		config.applications = options.applications;
+	}
+	if ( options.featured ) {
+		config.featured = options.featured;
+	}
+	if ( options.valueOrder ) {
+		config.valueOrder = options.valueOrder;
+	}
+	if ( options.pets ) {
+		config.source = 'pawlytics';
+		config.pets = options.pets;
+		config.organization = [];
 	}
 	if ( Object.prototype.hasOwnProperty.call( options, 'sort' ) ) {
 		config.sort = options.sort;
@@ -386,6 +405,7 @@ async function runWidget( options ) {
 		initial: initial,
 		more: dom.more,
 		shortlist: dom.shortlist,
+		petIndex: dom.petIndex,
 		apply: dom.apply,
 		controlsSection: dom.controlsSection,
 		root: dom.root,
@@ -1298,7 +1318,7 @@ async function testBuiltinOpensFromHashAndCancels() {
 /* ---- Adoption pending (Applications ticket 10) -------------------------- */
 
 function cardOf( html, id ) {
-	return html.split( '<article' ).filter( function ( part ) {
+	return html.split( 'role="listitem"' ).slice( 1 ).filter( function ( part ) {
 		return part.indexOf( 'data-pm-select="' + id + '"' ) !== -1 || part.indexOf( 'data-pm-id="' + id + '"' ) !== -1 || part.indexOf( '/' + id ) !== -1;
 	} )[ 0 ] || '';
 }
@@ -1414,6 +1434,101 @@ async function testHostedFormPrefill() {
 	assert.doesNotMatch( result.grid.innerHTML, /prefill_/, 'and Cards add nothing' );
 }
 
+const PAWLYTICS_PETS = [
+	{ id: 'pl-0001', name: 'Fixture One', breed: 'Domestic Shorthair', size: '', age: '', city: '', state: '', bio: '', photo: 'https://img.example.test/1-640.jpg', url: 'https://rescue.example.org/pets/fixture-one-a1b2c3/', internal: true, sex: 'female' },
+	{ id: 'pl-0002', name: 'Fixture Two', breed: 'Tabby', size: '', age: '', city: '', state: '', bio: '', photo: '', url: 'https://rescue.example.org/pets/fixture-two-b2c3d4/', internal: true, sex: 'male' }
+];
+
+async function testPawlytics() {
+	// The server prints the Pets: nothing is fetched, resolved or cached, and Cards are painted.
+	const result = await runWidget( {
+		pets: PAWLYTICS_PETS,
+		applications: APPS,
+		adoptionFormUrl: 'https://rescue.example.org/apply/',
+		respond: function () { throw new Error( 'a Pawlytics Widget must not query Petfinder' ); }
+	} );
+	assert.deepEqual( result.calls, [], 'a Pawlytics Widget makes no request at all (no Petfinder, no cache)' );
+	assert.equal( result.errors.length, 0, 'and reports no error' );
+	assert.match( result.grid.innerHTML, /Fixture One/, 'the Cards are painted from the page\'s own data' );
+	assert.match( result.grid.innerHTML, /<h4 class="pm-name"/, 'in the full Widget, Card names stay h4' );
+	assert.match( result.grid.innerHTML, /<div class="pm-card[^"]*" role="listitem"/, 'each Card is a list item (a div: HTML doesn\'t allow that role on article)' );
+	assert.doesNotMatch( result.grid.innerHTML, /<article/, 'never an article with a list role' );
+	assert.match( result.grid.innerHTML, /Fixture Two/, 'every Pet is painted' );
+	assert.equal( result.petIndex.hidden, true, 'the plain Pet links give way to the Cards' );
+	assert.equal( result.storage.getItem( 'pmcache:v2:' ), null, 'nothing is written to the visitor cache' );
+
+	// A Pet page is on this site: same tab, no "opens in a new tab".
+	assert.match( result.grid.innerHTML, /href="https:\/\/rescue\.example\.org\/pets\/fixture-one-a1b2c3\/"(?![^>]*target=)/, 'a Card links to its Pet page in the same tab' );
+	assert.doesNotMatch( result.grid.innerHTML, /pets\/fixture-one-a1b2c3\/"[^>]*target="_blank"/, 'never in a new tab' );
+	assert.doesNotMatch( result.grid.innerHTML, /View profile<\/span><span class="pm-sr-only"> \(opens in a new tab\)/, 'and doesn\'t claim to' );
+	// The hosted Apply still opens elsewhere, and says so.
+	assert.match( result.grid.innerHTML, /pm-cta-adopt"[^>]*target="_blank"[^>]*>[\s\S]*?opens in a new tab/, 'an Apply link to a hosted form still opens a new tab' );
+
+	// The Shortlist is per source: a pick made on Petfinder is not seen here, and the other way round.
+	const storage = new MemoryStorage();
+	seedShortlist( storage, [ { id: 'pl-0001', name: 'Fixture One', photo: '', url: '' } ] );
+	const other = await runWidget( { pets: PAWLYTICS_PETS, applications: APPS, storage: storage, respond: function () { throw new Error( 'no fetch' ); } } );
+	assert.doesNotMatch( other.shortlist.innerHTML, /Selected: Fixture One/, 'picks saved under the Petfinder key are not carried into a Pawlytics site' );
+	assert.equal( storage.getItem( 'pmshortlist:v1:pawlytics' ), null, 'the Pawlytics site keeps its own, empty, list' );
+	assert.notEqual( storage.getItem( SHORTLIST_KEY ), null, 'and the old list is left where it was' );
+	other.root.dispatch( 'change', { target: selectBox( 'pl-0002', true ) } );
+	assert.notEqual( storage.getItem( 'pmshortlist:v1:pawlytics' ), null, 'a pick on a Pawlytics site is saved under its own key' );
+
+	// A Petfinder Widget is untouched by all this: it still fetches, and its links open a new tab.
+	const pf = await runWidget( { respond: function () { return searchResponse( animals( 'Plain', 2 ) ); } } );
+	assert.ok( pf.calls.length > 0, 'a Petfinder Widget still fetches from Petfinder' );
+	assert.match( pf.grid.innerHTML, /pm-name-link" href="[^"]*" target="_blank" rel="noopener noreferrer"/, 'and its Cards still open Petfinder in a new tab' );
+}
+
+async function testPawlyticsFilters() {
+	const pets = [
+		{ id: 'g1', name: 'Dog Friend', breed: 'Tabby', age: 'Young', ageText: '2 years, 3 months', size: '', bio: '', photo: '', url: 'https://rescue.example.org/pets/g1/', internal: true, sex: 'Female', good: [ 'Dogs', 'Children' ] },
+		{ id: 'g2', name: 'Cat Only', breed: 'Tabby', age: 'Adult', ageText: '4 years', size: '', bio: '', photo: '', url: 'https://rescue.example.org/pets/g2/', internal: true, sex: 'Male', good: [ 'Cats' ] },
+		{ id: 'g3', name: 'Unknown Flags', breed: 'Tabby', age: '', ageText: '', size: '', bio: '', photo: '', url: 'https://rescue.example.org/pets/g3/', internal: true, sex: '', good: [ 'Dogs', 'Cats', 'Children' ] }
+	];
+	const result = await runWidget( { pets: pets, limit: 10, strings: { sex: 'Sex', goodWith: 'Good with' }, respond: function () { throw new Error( 'no fetch' ); } } );
+	// The server's order (in the site's language) wins over the script's English list.
+	const translated = await runWidget( { pets: [ Object.assign( {}, pets[ 0 ], { sex: 'Weiblich' } ), Object.assign( {}, pets[ 1 ], { sex: 'Männlich' } ) ], valueOrder: { sex: [ 'Weiblich', 'Männlich' ] }, limit: 10, respond: function () { throw new Error( 'no fetch' ); } } );
+	assert.deepEqual( translated.controls.sex.options.map( function ( o ) { return o.value; } ), [ 'all', 'Weiblich', 'Männlich' ], 'a translated site keeps the sensible order the server sends' );
+	assert.deepEqual( result.controls.sex.options.map( function ( o ) { return o.value; } ), [ 'all', 'Female', 'Male' ], 'the Sex filter offers the sexes present' );
+	assert.deepEqual( result.controls.good.options.map( function ( o ) { return o.value; } ), [ 'all', 'Dogs', 'Cats', 'Children' ], 'Good with offers each group once, in a sensible order' );
+	assert.match( result.grid.innerHTML, /<div class="pm-badge">2 years, 3 months<\/div>/, 'a Card shows the real age' );
+	assert.doesNotMatch( result.grid.innerHTML, /pm-badge">Young/, 'not the age group' );
+
+	result.controls.good.value = 'Dogs';
+	result.controls.good.dispatch( 'change' );
+	assert.match( result.grid.innerHTML, /Dog Friend/, 'Good with dogs keeps a Pet known to be fine with dogs' );
+	assert.match( result.grid.innerHTML, /Unknown Flags/, 'and one whose flag is unknown (never hidden wrongly)' );
+	assert.doesNotMatch( result.grid.innerHTML, /Cat Only/, 'and leaves out one known not to be' );
+	assert.match( result.chips.innerHTML, /Good with: Dogs/, 'the filter shows as a Chip like the others' );
+
+	result.controls.sex.value = 'Male';
+	result.controls.sex.dispatch( 'change' );
+	assert.doesNotMatch( result.grid.innerHTML, /Dog Friend|Cat Only|Unknown Flags/, 'filters combine: no male Pet is fine with dogs here' );
+	assert.match( result.chips.innerHTML, /Sex: Male/, 'with a Chip for each' );
+	result.controls.good.value = 'all';
+	result.controls.good.dispatch( 'change' );
+	assert.match( result.grid.innerHTML, /Cat Only/, 'and lifting one shows the Pets the other allows' );
+	assert.doesNotMatch( result.grid.innerHTML, /Dog Friend/, 'and still applies the other' );
+
+	// A Petfinder Card (no real age) still shows its age group and size.
+	const one = animal( 'pf-1', 'Petfinder Pet' );
+	one.physical = { age: { label: 'Adult' }, size: { label: 'Small' }, breed: { primary: 'Tabby' } };
+	const pf = await runWidget( { respond: function () { return searchResponse( [ one ] ); } } );
+	assert.match( pf.grid.innerHTML, /<div class="pm-badge">Adult · Small<\/div>/, 'a Petfinder Card still shows its age group and size' );
+}
+
+async function testFeaturedStrip() {
+	// A strip has no filters, chips or count: the Widget still paints its Cards.
+	const result = await runWidget( { pets: PAWLYTICS_PETS, featured: 'newest', limit: 2, respond: function () { throw new Error( 'no fetch' ); } } );
+	assert.deepEqual( result.calls, [], 'a Featured strip makes no request' );
+	assert.equal( result.errors.length, 0, 'and reports no error' );
+	assert.match( result.grid.innerHTML, /Fixture One[\s\S]*Fixture Two/, 'it paints the picked Pets with the Widget\'s Card template' );
+	assert.match( result.grid.innerHTML, /class="pm-card/, 'as Cards' );
+	assert.match( result.grid.innerHTML, /<h3 class="pm-name"/, 'whose names are h3, under the strip\'s h2' );
+	assert.doesNotMatch( result.grid.innerHTML, /<h4 class="pm-name"/, 'not h4' );
+}
+
 async function main() {
 	assertEs5ProductionSyntax();
 	await testAllowListAndDefaultParity();
@@ -1438,6 +1553,9 @@ async function main() {
 	await testBuiltinOpensFromHashAndCancels();
 	await testAdoptionPending();
 	await testHostedFormPrefill();
+	await testPawlytics();
+	await testPawlyticsFilters();
+	await testFeaturedStrip();
 	console.log( 'JAVASCRIPT SORT CONTRACT VERIFICATION PASSED' );
 }
 

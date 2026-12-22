@@ -198,6 +198,7 @@ class Purrfect_Match_Application_Admin {
 	protected function print_pets( $post_id, $listings = false ) {
 		$options = Purrfect_Match_Settings::get_options();
 		$links   = array();
+		$open    = ! in_array( (string) get_post_meta( $post_id, Purrfect_Match_Applications::META_STATUS, true ), array( Purrfect_Match_Applications::STATUS_DECLINED, Purrfect_Match_Applications::STATUS_WITHDRAWN ), true );
 		foreach ( self::meta_list( $post_id, Purrfect_Match_Applications::META_PETS ) as $pet ) {
 			if ( ! is_array( $pet ) || ! isset( $pet['id'], $pet['name'] ) ) {
 				continue;
@@ -212,9 +213,18 @@ class Purrfect_Match_Application_Admin {
 			/* translators: %s: pet name. */
 			$link = '<a href="' . esc_url( $url ) . '" title="' . esc_attr( sprintf( __( 'Every application for %s', 'purrfect-match' ), $pet['name'] ) ) . '">' . esc_html( $pet['name'] ) . '</a>';
 			if ( $listings ) {
-				$listing = trailingslashit( $options['petfinder_url'] ) . 'petdetail/' . rawurlencode( $pet['id'] );
+				// Pawlytics: the Pet's page on this site; Petfinder: its listing there.
+				$listing = Purrfect_Match_Pawlytics_Sync::source_is_pawlytics() ? Purrfect_Match_Pet_Pages::url_for( $pet['id'] ) : trailingslashit( $options['petfinder_url'] ) . 'petdetail/' . rawurlencode( $pet['id'] );
+				if ( '' === $listing ) {
+					$links[] = $link;
+					continue;
+				}
 				/* translators: %s: pet name. */
 				$link .= ' (<a href="' . esc_url( $listing ) . '" target="_blank" rel="noopener noreferrer">' . esc_html__( 'listing', 'purrfect-match' ) . '<span class="screen-reader-text"> ' . esc_html( sprintf( __( 'for %s (opens in a new tab)', 'purrfect-match' ), $pet['name'] ) ) . '</span></a>)';
+			}
+			// An open Application naming a Pet that died in care: staff only, nothing is sent to the applicant.
+			if ( $open && in_array( (string) $pet['id'], Purrfect_Match_Pet_Outcomes::died_ids(), true ) ) {
+				$link .= ' <strong class="pm-pet-flag">' . esc_html__( '(no longer available: check before replying)', 'purrfect-match' ) . '</strong>';
 			}
 			$links[] = $link;
 		}

@@ -2,11 +2,14 @@
 /**
  * Runs when the plugin is deleted from the WordPress admin.
  *
- * Removes the plugin's saved options, its transients (the shared cache,
- * pm_cache_*, and the application rate limit, pm_apply_*), the "review
- * applications" capability, the retention job, and every stored
- * Application. No custom tables are created. The readme warns that deleting
- * the plugin deletes Applications.
+ * Removes the plugin's saved options (which hold the Pawlytics key), its
+ * transients (the shared cache, pm_cache_*, the application rate limit,
+ * pm_apply_*, and Pawlytics test results, pm_pawlytics_*), the "review
+ * applications" capability, the retention, sync and Site numbers jobs, every
+ * stored Application, every Pet post synced from Pawlytics (with its meta:
+ * Success stories and staff picks included) and all Pawlytics sync state. No
+ * custom tables are created. The readme warns that deleting the plugin
+ * deletes Applications and Pet pages.
  *
  * @package PurrfectMatch
  */
@@ -27,6 +30,12 @@ function purrfect_match_delete_site_data() {
 	delete_option( 'purrfect_match_caps_granted' );
 	delete_option( 'purrfect_match_pending_pets' ); // Purrfect_Match_Applications::PENDING_OPTION.
 	wp_clear_scheduled_hook( 'purrfect_match_application_retention' );
+	wp_clear_scheduled_hook( 'purrfect_match_pawlytics_sync' ); // Purrfect_Match_Pawlytics_Sync::CRON_HOOK.
+	wp_clear_scheduled_hook( 'purrfect_match_site_numbers' ); // Purrfect_Match_Site_Numbers::CRON_HOOK (also its option).
+	// Note: 'purrfect_match_pawlytics_sync' is both the cron hook above and the last-result option below.
+	foreach ( array( 'purrfect_match_pawlytics_sync', 'purrfect_match_pawlytics_last_ok', 'purrfect_match_pawlytics_org', 'purrfect_match_pawlytics_org_error', 'purrfect_match_site_numbers', 'purrfect_match_pawlytics_cursor', 'purrfect_match_pawlytics_retry_at', 'pm_pawlytics_sync_lock', 'purrfect_match_pet_rewrite', 'purrfect_match_died_pets' ) as $pm_option ) {
+		delete_option( $pm_option ); // Sync results, organization copy, Site numbers, change cursor, retry time, lock, rewrite state, Pets that died.
+	}
 
 	// Every Application, trash included, with its meta (applicants' personal
 	// data). Names match Purrfect_Match_Applications::POST_TYPE / all_statuses()
@@ -48,13 +57,36 @@ function purrfect_match_delete_site_data() {
 			}
 		}
 	} while ( $ids && $deleted ); // Stop if WordPress refuses every delete.
+
+	// Every Pet post from Pawlytics, in any status, with its meta. The name
+	// matches Purrfect_Match_Pawlytics_Sync::POST_TYPE.
+	do {
+		$ids     = get_posts(
+			array(
+				'post_type'      => 'pm_pet',
+				'post_status'    => array( 'publish', 'private', 'draft', 'pending', 'future', 'trash', 'auto-draft', 'inherit' ),
+				'fields'         => 'ids',
+				'posts_per_page' => 100,
+				'no_found_rows'  => true,
+			)
+		);
+		$deleted = 0;
+		foreach ( $ids as $id ) {
+			if ( wp_delete_post( $id, true ) ) {
+				$deleted++;
+			}
+		}
+	} while ( $ids && $deleted );
+
+	delete_option( 'rewrite_rules' ); // WordPress rebuilds it without the Pet page addresses.
+
 	foreach ( wp_roles()->role_objects as $role ) {
 		$role->remove_cap( 'pm_review_applications' );
 	}
 
 	// Remove the shared-cache transients (value + timeout rows) created by the
 	// REST cache. `_` is escaped so it is treated literally in the LIKE.
-	foreach ( array( 'pm_cache_', 'pm_apply_' ) as $prefix ) {
+	foreach ( array( 'pm_cache_', 'pm_apply_', 'pm_pawlytics_' ) as $prefix ) {
 		$wpdb->query(
 			$wpdb->prepare(
 				"DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s",

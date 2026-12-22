@@ -68,10 +68,13 @@
 	// Order dropdown values sensibly instead of plain alphabetical.
 	var VALUE_ORDER = {
 		size: [ 'Small', 'Medium', 'Large', 'Extra Large', 'X-Large' ],
-		age: [ 'Baby', 'Kitten', 'Puppy', 'Young', 'Adult', 'Senior', 'Mature' ]
+		age: [ 'Baby', 'Kitten', 'Puppy', 'Young', 'Adult', 'Senior', 'Mature' ],
+		sex: [ 'Female', 'Male' ],
+		good: [ 'Dogs', 'Cats', 'Children' ]
 	};
 
-	var FILTER_ORDER = [ 'breed', 'size', 'age' ];
+	// sex and good only exist in the markup on a Pawlytics site.
+	var FILTER_ORDER = [ 'breed', 'size', 'age', 'sex', 'good' ];
 
 	// Per-request page size when fetching the full set (kept small for safety).
 	var PAGE_SIZE = 24;
@@ -652,6 +655,11 @@
 			cfg = {};
 		}
 		cfg.sort = normalizeSortMode( cfg.sort );
+		// One Shortlist per Listing source, so a source switch starts picks empty and
+		// ids from one source never meet the other's.
+		if ( cfg.source ) {
+			SHORTLIST_KEY = 'pmshortlist:v1:' + String( cfg.source );
+		}
 
 		var strings = cfg.strings || {};
 		function message( key, fallback, values ) {
@@ -665,7 +673,9 @@
 		var filterLabels = {
 			breed: message( 'breed', 'Breed' ),
 			size: message( 'size', 'Size' ),
-			age: message( 'age', 'Age' )
+			age: message( 'age', 'Age' ),
+			sex: message( 'sex', 'Sex' ),
+			good: message( 'goodWith', 'Good with' )
 		};
 
 		var grid = root.querySelector( '[data-pm-grid]' );
@@ -732,17 +742,21 @@
 			var seen = {};
 			var out = [];
 			list.forEach( function ( item ) {
-				var v = item[ key ];
-				if ( v && ! seen[ v ] ) {
-					seen[ v ] = true;
-					out.push( v );
-				}
+				// A list value (Good with) offers each of its entries.
+				var vs = Array.isArray( item[ key ] ) ? item[ key ] : [ item[ key ] ];
+				vs.forEach( function ( v ) {
+					if ( v && ! seen[ v ] ) {
+						seen[ v ] = true;
+						out.push( v );
+					}
+				} );
 			} );
 			return out;
 		}
 
 		function sortValues( key, values ) {
-			var order = VALUE_ORDER[ key ];
+			// The server may send the order in the site's language (Pawlytics filters).
+			var order = ( cfg.valueOrder && Array.isArray( cfg.valueOrder[ key ] ) ) ? cfg.valueOrder[ key ] : VALUE_ORDER[ key ];
 			if ( ! order ) {
 				return values.slice().sort( function ( a, b ) {
 					return a.localeCompare( b );
@@ -1417,13 +1431,19 @@
 			var loc = escapeHtml( [ cat.city, cat.state ].filter( Boolean ).join( ', ' ) );
 			var photo = escapeHtml( safeUrl( cat.photo ) );
 			var url = escapeHtml( safeUrl( cat.url ) );
-			var badge = escapeHtml( [ cat.age, cat.size ].filter( Boolean ).join( ' · ' ) );
+			// A real age (Pawlytics) reads better on the Card than its age group.
+			var badge = escapeHtml( [ cat.ageText || cat.age, cat.size ].filter( Boolean ).join( ' · ' ) );
 			var hasStory = !! ( cfg.showBios && cat.bio );
 			var cardId = root.id + '-pet-' + index;
 			var nameId = cardId + '-name';
 			var storyId = cardId + '-story';
 			var storyNameId = cardId + '-story-name';
 			var newTab = '<span class="pm-sr-only"> ' + escapeHtml( message( 'newTab', '(opens in a new tab)' ) ) + '</span>';
+			// A Pet page on this site opens in the same tab; Petfinder listings open a new one.
+			var ext = cat.internal ? '' : ' target="_blank" rel="noopener noreferrer"';
+			var viewTab = cat.internal ? '' : newTab;
+			// A Featured strip has no banner: its results heading is an h2, so Card names are h3.
+			var nameTag = cfg.featured ? 'h3' : 'h4';
 
 			var media = photo
 				? '<img class="pm-card-img" src="' + photo + '" alt="' + escapeHtml( message( 'photoOf', 'Photo of {name}', { name: rawName } ) ) + '" loading="lazy" decoding="async" />'
@@ -1439,32 +1459,32 @@
 				: '';
 
 			var ctas;
-			var viewLink = '<a class="pm-cta-view" href="' + url + '" target="_blank" rel="noopener noreferrer"><span>' + escapeHtml( message( 'viewProfile', 'View profile' ) ) + '</span>' + newTab + '</a>';
+			var viewLink = '<a class="pm-cta-view" href="' + url + '"' + ext + '><span>' + escapeHtml( message( 'viewProfile', 'View profile' ) ) + '</span>' + viewTab + '</a>';
 			if ( cat.id && isLocked( cat.id ) && ( applyEl || cfg.adoptionFormUrl ) ) {
 				// An approved application holds this Pet: no Apply, in any mode.
 				ctas = viewLink;
 			} else if ( applyEl && cat.id ) {
 				ctas =
 					'<button type="button" class="pm-cta pm-cta-adopt" data-pm-action="apply-pet" data-pm-id="' + escapeHtml( cat.id ) + '">' + icon( 'mail' ) + '<span>' + escapeHtml( message( 'apply', 'Apply to adopt' ) ) + '</span><span class="pm-sr-only"> ' + name + '</span></button>' +
-					'<a class="pm-cta-view" href="' + url + '" target="_blank" rel="noopener noreferrer"><span>' + escapeHtml( message( 'viewProfile', 'View profile' ) ) + '</span>' + newTab + '</a>';
+					'<a class="pm-cta-view" href="' + url + '"' + ext + '><span>' + escapeHtml( message( 'viewProfile', 'View profile' ) ) + '</span>' + viewTab + '</a>';
 			} else if ( cfg.adoptionFormUrl ) {
 				ctas =
 					'<a class="pm-cta pm-cta-adopt" href="' + escapeHtml( safeUrl( adoptionLink( cat ) ) ) + '" target="_blank" rel="noopener noreferrer">' + icon( 'mail' ) + '<span>' + escapeHtml( message( 'apply', 'Apply to adopt' ) ) + '</span>' + newTab + '</a>' +
-					'<a class="pm-cta-view" href="' + url + '" target="_blank" rel="noopener noreferrer"><span>' + escapeHtml( message( 'viewProfile', 'View profile' ) ) + '</span>' + newTab + '</a>';
+					'<a class="pm-cta-view" href="' + url + '"' + ext + '><span>' + escapeHtml( message( 'viewProfile', 'View profile' ) ) + '</span>' + viewTab + '</a>';
 			} else {
 				ctas =
-					'<a class="pm-cta" href="' + url + '" target="_blank" rel="noopener noreferrer"><span>' + escapeHtml( message( 'meetPet', 'Meet {name}', { name: rawName } ) ) + '</span>' + icon( 'arrow' ) + newTab + '</a>';
+					'<a class="pm-cta" href="' + url + '"' + ext + '><span>' + escapeHtml( message( 'meetPet', 'Meet {name}', { name: rawName } ) ) + '</span>' + icon( 'arrow' ) + viewTab + '</a>';
 			}
 
 			var front =
 				'<div class="pm-card-front">' +
 				// Same destination as the name link, so keep it out of the tab
 				// order and the accessibility tree (one link per pet for AT).
-				'<a class="pm-media-link" href="' + url + '" target="_blank" rel="noopener noreferrer" tabindex="-1" aria-hidden="true">' +
+				'<a class="pm-media-link" href="' + url + '"' + ext + ' tabindex="-1" aria-hidden="true">' +
 				'<div class="pm-card-media">' + media + badgeHtml + '</div></a>' +
 				'<div class="pm-card-body">' +
 				'<div class="pm-card-head"><div>' +
-				'<h4 class="pm-name" id="' + nameId + '"><a class="pm-name-link" href="' + url + '" target="_blank" rel="noopener noreferrer">' + name + newTab + '</a></h4>' +
+				'<' + nameTag + ' class="pm-name" id="' + nameId + '"><a class="pm-name-link" href="' + url + '"' + ext + '>' + name + viewTab + '</a></' + nameTag + '>' +
 				breedHtml + locHtml +
 				// In the body, not the photo link: that link is hidden from screen readers.
 				( cat.id && isPending( cat.id ) ? '<div class="pm-pending-row"><span class="pm-pending">' + escapeHtml( message( 'adoptionPending', 'Adoption pending' ) ) + '</span></div>' : '' ) +
@@ -1485,7 +1505,8 @@
 					'</section>';
 			}
 
-			return '<article class="pm-card' + ( hasStory ? ' pm-card--flip' : '' ) + '" role="listitem" aria-labelledby="' + nameId + '"><div class="pm-card-inner">' + front + back + '</div></article>';
+			// A div, not an article: HTML doesn't allow role="listitem" on article.
+			return '<div class="pm-card' + ( hasStory ? ' pm-card--flip' : '' ) + '" role="listitem" aria-labelledby="' + nameId + '"><div class="pm-card-inner">' + front + back + '</div></div>';
 		}
 
 		function renderChips() {
@@ -1552,7 +1573,7 @@
 		function applyFilters( list ) {
 			return list.filter( function ( c ) {
 				return activeKeys.every( function ( k ) {
-					return state[ k ] === 'all' || c[ k ] === state[ k ];
+					return state[ k ] === 'all' || ( Array.isArray( c[ k ] ) ? c[ k ].indexOf( state[ k ] ) !== -1 : c[ k ] === state[ k ] );
 				} );
 			} );
 		}
@@ -1813,6 +1834,10 @@
 			hydrateFilterOptions();
 			injectSchema( cats );
 			resetAndPaint();
+			// The plain Pet links (for visitors without JavaScript) give way to the Cards.
+			each( root.querySelectorAll( '[data-pm-index]' ), function ( el ) {
+				el.hidden = true;
+			} );
 			if ( shortlistEl ) {
 				if ( fresh ) {
 					pruneShortlist();
@@ -1859,6 +1884,14 @@
 		function load() {
 			var orgs = Array.isArray( cfg.organization ) ? cfg.organization : [];
 			if ( loading ) {
+				return;
+			}
+
+			// Pawlytics: the server already printed the Pets (ADR 0010), so
+			// there is nothing to fetch, resolve or cache.
+			if ( cfg.source === 'pawlytics' ) {
+				setBusy( true );
+				useCats( Array.isArray( cfg.pets ) ? cfg.pets : [], true );
 				return;
 			}
 

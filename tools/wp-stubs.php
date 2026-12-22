@@ -12,6 +12,8 @@
  *   $GLOBALS['pm_wp']['routes']          REST routes registered (register_rest_route)
  *   $GLOBALS['pm_wp']['post_types']      post types registered (register_post_type)
  *   $GLOBALS['pm_wp']['posts']           posts inserted (wp_insert_post)
+ *   $GLOBALS['pm_wp']['kses']            true: post titles and content are filtered as wp_filter_kses does for a user
+ *                                        without unfiltered_html (tags stripped, a bare & saved as &amp;)
  *   $GLOBALS['pm_wp']['insert_fails']    true: wp_insert_post returns a WP_Error
  *   $GLOBALS['pm_wp']['meta_fails']      true: wp_insert_post saves the post but not its meta_input
  *   $GLOBALS['pm_wp']['transients']      transients (get/set/delete_transient)
@@ -20,15 +22,25 @@
  *   $GLOBALS['pm_wp']['user']            current user: array( 'id' => int, 'name' => string )
  *   $GLOBALS['pm_wp']['roles'][ role ]   capabilities added to a role (get_role()->add_cap)
  *   $GLOBALS['pm_wp']['actions']         actions fired: list of array( hook, args )
+ *   $GLOBALS['pm_wp']['http']            callable( $url, $args ): array|WP_Error that wp_remote_get answers with;
+ *                                        responses are array( 'code' => int, 'body' => string, 'headers' => array )
+ *   $GLOBALS['pm_wp']['http_calls']      every wp_remote_get made: list of array( url, args )
+ *   $GLOBALS['pm_wp']['settings_errors'] add_settings_error calls: list of array( setting, code, message )
+ *   $GLOBALS['pm_wp']['redirects']       wp_safe_redirect targets; the stand-in then throws RuntimeException( 'redirect' )
  *   $GLOBALS['pm_wp']['meta_primed']     update_meta_cache calls: list of array( type, ids )
  *   $GLOBALS['pm_wp']['hooks'][ hook ]   callbacks added (add_action/add_filter): array( callback, accepted_args );
  *                                        do_action runs them, as WordPress does
  *   $GLOBALS['pm_wp']['mail']            emails sent: list of array( to, subject, message, headers )
- *   $GLOBALS['pm_wp']['cron']            scheduled events: hook => list of array( time, recurrence ) (duplicates kept, as in WordPress)
+ *   $GLOBALS['pm_wp']['cron']            scheduled events: hook => list of array( time, recurrence ) (duplicates kept, as in WordPress);
+ *                                        a single event has recurrence 'single'
+ *   $GLOBALS['pm_wp']['shortcodes']      add_shortcode calls: tag => callback
+ *   $GLOBALS['pm_wp']['is_admin']        true: is_admin() answers true
+ *   $GLOBALS['pm_wp']['screen']          admin screen id for get_current_screen() ('' for none)
+ *   $GLOBALS['pm_wp']['query']           the request: array( 'singular' => post type|'', 'id' => int, 'loop' => bool ) for is_singular/get_the_ID
  *   $GLOBALS['pm_wp']['policy']          privacy-policy text added: plugin name => text
  *   get_posts() understands post_type, post_status ('any' leaves out trash and
  *   auto-draft, as WordPress does; or a list), fields ids, posts_per_page, paged,
- *   and a meta_query of array( key, value, compare '=' or 'IN' ) clauses (AND).
+ *   and a meta_query of array( key, value, compare '=', 'IN' or 'EXISTS' ) clauses (AND).
  *   $GLOBALS['pm_wp']['delete_fails']    true: wp_delete_post refuses (returns false)
  *   $GLOBALS['pm_wp']['mail_fails']      list of recipients wp_mail fails for ('*': every one; 'throw': it throws)
  * Nonces: wp_nonce_field( $action ) prints "nonce:<action>", the only value
@@ -67,6 +79,10 @@ $GLOBALS['pm_wp'] = array(
 	'roles'        => array( 'administrator' => array() ),
 	'actions'      => array(),
 	'hooks'        => array(),
+	'http'         => null,
+	'http_calls'   => array(),
+	'redirects'    => array(),
+	'settings_errors' => array(),
 	'mail'         => array(),
 	'mail_fails'   => array(),
 	'cron'         => array(),
@@ -123,6 +139,21 @@ if ( ! function_exists( 'register_post_type' ) ) {
 		$GLOBALS['pm_wp']['post_types'][ $type ] = $args;
 	}
 }
+if ( ! function_exists( 'pm_wp_kses_fields' ) ) {
+	/** What kses does to a post's title and content when it is on (see the header). */
+	function pm_wp_kses_fields( array $postarr ) {
+		if ( empty( $GLOBALS['pm_wp']['kses'] ) ) {
+			return $postarr;
+		}
+		foreach ( array( 'post_title', 'post_content' ) as $field ) {
+			if ( isset( $postarr[ $field ] ) ) {
+				$value              = preg_replace( '/<[^>]*>?/', '', (string) $postarr[ $field ] );
+				$postarr[ $field ] = preg_replace( '/&(?![A-Za-z][A-Za-z0-9]*;|#[0-9]+;|#x[0-9A-Fa-f]+;)/', '&amp;', $value );
+			}
+		}
+		return $postarr;
+	}
+}
 if ( ! function_exists( 'wp_insert_post' ) ) {
 	function wp_insert_post( $postarr, $wp_error = false ) {
 		if ( $GLOBALS['pm_wp']['insert_fails'] ) {
@@ -136,7 +167,7 @@ if ( ! function_exists( 'wp_insert_post' ) ) {
 		// is unslashed again by update_post_meta (so callers must wp_slash() both).
 		$meta                             = isset( $postarr['meta_input'] ) ? $postarr['meta_input'] : array();
 		unset( $postarr['meta_input'] );
-		$postarr                          = wp_unslash( $postarr );
+		$postarr                          = pm_wp_kses_fields( wp_unslash( $postarr ) );
 		$postarr['meta_input']            = $meta;
 		$GLOBALS['pm_wp']['posts'][ $id ] = $postarr;
 		$GLOBALS['pm_wp']['meta'][ $id ]  = array();
@@ -164,6 +195,23 @@ if ( ! function_exists( 'update_post_meta' ) ) {
 		return true;
 	}
 }
+if ( ! function_exists( 'delete_post_meta' ) ) {
+	function delete_post_meta( $id, $key ) {
+		unset( $GLOBALS['pm_wp']['meta'][ $id ][ $key ] );
+		return true;
+	}
+}
+if ( ! function_exists( 'wp_update_post' ) ) {
+	function wp_update_post( $postarr ) {
+		$id = (int) $postarr['ID'];
+		unset( $postarr['ID'] );
+		if ( ! isset( $GLOBALS['pm_wp']['posts'][ $id ] ) ) {
+			return 0;
+		}
+		$GLOBALS['pm_wp']['posts'][ $id ] = array_merge( $GLOBALS['pm_wp']['posts'][ $id ], pm_wp_kses_fields( wp_unslash( $postarr ) ) ); // As core: callers wp_slash().
+		return $id;
+	}
+}
 if ( ! function_exists( 'wp_delete_post' ) ) {
 	function wp_delete_post( $id ) {
 		if ( $GLOBALS['pm_wp']['delete_fails'] ) {
@@ -181,6 +229,46 @@ if ( ! function_exists( 'add_meta_box' ) ) {
 if ( ! function_exists( 'remove_meta_box' ) ) {
 	function remove_meta_box( $id ) {
 		$GLOBALS['pm_wp']['meta_boxes'][ 'removed:' . $id ] = true;
+	}
+}
+if ( ! function_exists( 'add_settings_error' ) ) {
+	function add_settings_error( $setting, $code, $message ) {
+		$GLOBALS['pm_wp']['settings_errors'][] = array( $setting, $code, $message );
+	}
+}
+if ( ! function_exists( 'wp_remote_get' ) ) {
+	function wp_remote_get( $url, $args = array() ) {
+		$GLOBALS['pm_wp']['http_calls'][] = array( $url, $args );
+		$handler                          = $GLOBALS['pm_wp']['http'];
+		return $handler ? call_user_func( $handler, $url, $args ) : new WP_Error( 'http_request_failed', 'No HTTP stand-in set.' );
+	}
+}
+if ( ! function_exists( 'wp_remote_retrieve_response_code' ) ) {
+	function wp_remote_retrieve_response_code( $response ) {
+		return is_array( $response ) && isset( $response['code'] ) ? (int) $response['code'] : '';
+	}
+}
+if ( ! function_exists( 'wp_remote_retrieve_body' ) ) {
+	function wp_remote_retrieve_body( $response ) {
+		return is_array( $response ) && isset( $response['body'] ) ? (string) $response['body'] : '';
+	}
+}
+if ( ! function_exists( 'wp_remote_retrieve_header' ) ) {
+	function wp_remote_retrieve_header( $response, $header ) {
+		$headers = is_array( $response ) && isset( $response['headers'] ) ? array_change_key_case( $response['headers'] ) : array();
+		return isset( $headers[ strtolower( $header ) ] ) ? $headers[ strtolower( $header ) ] : '';
+	}
+}
+if ( ! function_exists( 'wp_safe_redirect' ) ) {
+	function wp_safe_redirect( $location ) {
+		$GLOBALS['pm_wp']['redirects'][] = $location;
+		throw new RuntimeException( 'redirect' );
+	}
+}
+if ( ! function_exists( 'delete_transient' ) ) {
+	function delete_transient( $name ) {
+		unset( $GLOBALS['pm_wp']['transients'][ $name ] );
+		return true;
 	}
 }
 if ( ! function_exists( 'update_meta_cache' ) ) {
@@ -283,6 +371,12 @@ if ( ! function_exists( 'get_posts' ) ) {
 				}
 				$values  = get_post_meta( $id, $clause['key'] );
 				$compare = isset( $clause['compare'] ) ? $clause['compare'] : '=';
+				if ( 'EXISTS' === $compare ) {
+					if ( ! $values ) {
+						$match = false;
+					}
+					continue;
+				}
 				$wanted  = 'IN' === $compare ? (array) $clause['value'] : array( $clause['value'] );
 				if ( ! array_intersect( array_map( 'strval', $values ), array_map( 'strval', $wanted ) ) ) {
 					$match = false;
@@ -307,6 +401,11 @@ if ( ! function_exists( 'get_post' ) ) {
 			'ID'            => $id,
 			'post_type'     => $post['post_type'],
 			'post_title'    => isset( $post['post_title'] ) ? $post['post_title'] : '',
+			'post_content'  => isset( $post['post_content'] ) ? $post['post_content'] : '',
+			'post_status'   => isset( $post['post_status'] ) ? $post['post_status'] : 'publish',
+			'post_name'     => isset( $post['post_name'] ) ? $post['post_name'] : '',
+			'post_excerpt'  => isset( $post['post_excerpt'] ) ? $post['post_excerpt'] : '',
+			'post_password' => isset( $post['post_password'] ) ? $post['post_password'] : '',
 			'post_date_gmt' => isset( $post['post_date_gmt'] ) ? $post['post_date_gmt'] : gmdate( 'Y-m-d H:i:s' ),
 		);
 	}
@@ -324,6 +423,27 @@ if ( ! function_exists( 'wp_next_scheduled' ) ) {
 if ( ! function_exists( 'wp_schedule_event' ) ) {
 	function wp_schedule_event( $time, $recurrence, $hook ) {
 		$GLOBALS['pm_wp']['cron'][ $hook ][] = array( $time, $recurrence );
+		return true;
+	}
+}
+if ( ! function_exists( 'wp_schedule_single_event' ) ) {
+	function wp_schedule_single_event( $time, $hook ) {
+		$GLOBALS['pm_wp']['cron'][ $hook ][] = array( $time, 'single' );
+		return true;
+	}
+}
+if ( ! function_exists( 'add_option' ) ) {
+	function add_option( $name, $value = '', $deprecated = '', $autoload = 'yes' ) {
+		if ( array_key_exists( $name, $GLOBALS['pm_wp']['options'] ) ) {
+			return false; // As core: add_option never overwrites.
+		}
+		$GLOBALS['pm_wp']['options'][ $name ] = $value;
+		return true;
+	}
+}
+if ( ! function_exists( 'delete_option' ) ) {
+	function delete_option( $name ) {
+		unset( $GLOBALS['pm_wp']['options'][ $name ] );
 		return true;
 	}
 }
@@ -406,6 +526,91 @@ if ( ! function_exists( 'wp_unslash' ) ) {
 			return array_map( 'wp_unslash', $value );
 		}
 		return is_string( $value ) ? stripslashes( $value ) : $value;
+	}
+}
+if ( ! function_exists( 'sanitize_title' ) ) {
+	function sanitize_title( $title ) {
+		return trim( (string) preg_replace( '/[^a-z0-9]+/', '-', strtolower( strip_tags( (string) $title ) ) ), '-' );
+	}
+}
+if ( ! function_exists( 'get_current_screen' ) ) {
+	function get_current_screen() {
+		return ! empty( $GLOBALS['pm_wp']['screen'] ) ? (object) array( 'id' => $GLOBALS['pm_wp']['screen'] ) : null;
+	}
+}
+if ( ! function_exists( 'esc_attr_x' ) ) {
+	function esc_attr_x( $text, $context, $domain = 'default' ) {
+		unset( $context, $domain );
+		return esc_attr( $text );
+	}
+}
+if ( ! function_exists( 'esc_html_x' ) ) {
+	function esc_html_x( $text, $context, $domain = 'default' ) {
+		unset( $context, $domain );
+		return esc_html( $text );
+	}
+}
+if ( ! function_exists( 'number_format_i18n' ) ) {
+	function number_format_i18n( $number, $decimals = 0 ) {
+		return number_format( (float) $number, (int) $decimals );
+	}
+}
+if ( ! function_exists( 'esc_textarea' ) ) {
+	function esc_textarea( $text ) {
+		return htmlspecialchars( (string) $text, ENT_QUOTES, 'UTF-8' );
+	}
+}
+if ( ! function_exists( '_n' ) ) {
+	function _n( $single, $plural, $number, $domain = 'default' ) {
+		unset( $domain );
+		return 1 === (int) $number ? $single : $plural;
+	}
+}
+if ( ! function_exists( 'get_permalink' ) ) {
+	function get_permalink( $id ) {
+		$post = isset( $GLOBALS['pm_wp']['posts'][ $id ] ) ? $GLOBALS['pm_wp']['posts'][ $id ] : array();
+		return 'https://example.test/pets/' . ( isset( $post['post_name'] ) ? $post['post_name'] : $id ) . '/';
+	}
+}
+if ( ! function_exists( 'get_the_title' ) ) {
+	function get_the_title( $id ) {
+		return isset( $GLOBALS['pm_wp']['posts'][ $id ]['post_title'] ) ? $GLOBALS['pm_wp']['posts'][ $id ]['post_title'] : '';
+	}
+}
+if ( ! function_exists( 'wp_strip_all_tags' ) ) {
+	function wp_strip_all_tags( $text ) {
+		return trim( strip_tags( preg_replace( '@<(script|style)[^>]*?>.*?</\\1>@si', '', (string) $text ) ) );
+	}
+}
+if ( ! function_exists( 'is_singular' ) ) {
+	function is_singular( $type = '' ) {
+		return ! empty( $GLOBALS['pm_wp']['query']['singular'] ) && ( '' === $type || $type === $GLOBALS['pm_wp']['query']['singular'] );
+	}
+}
+if ( ! function_exists( 'in_the_loop' ) ) {
+	function in_the_loop() {
+		return ! empty( $GLOBALS['pm_wp']['query']['loop'] );
+	}
+}
+if ( ! function_exists( 'is_main_query' ) ) {
+	function is_main_query() {
+		return true;
+	}
+}
+if ( ! function_exists( 'get_the_ID' ) ) {
+	function get_the_ID() {
+		return isset( $GLOBALS['pm_wp']['query']['id'] ) ? $GLOBALS['pm_wp']['query']['id'] : 0;
+	}
+}
+if ( ! function_exists( 'human_time_diff' ) ) {
+	function human_time_diff( $from, $to = 0 ) {
+		$diff = abs( ( $to ? $to : time() ) - $from );
+		return $diff < 60 ? '1 min' : floor( $diff / 60 ) . ' mins';
+	}
+}
+if ( ! function_exists( 'flush_rewrite_rules' ) ) {
+	function flush_rewrite_rules() {
+		$GLOBALS['pm_wp']['rewrite_flushes'] = isset( $GLOBALS['pm_wp']['rewrite_flushes'] ) ? $GLOBALS['pm_wp']['rewrite_flushes'] + 1 : 1;
 	}
 }
 if ( ! function_exists( 'wp_slash' ) ) {
@@ -501,7 +706,8 @@ if ( ! function_exists( 'esc_url' ) ) {
 if ( ! function_exists( 'esc_url_raw' ) ) {
 	function esc_url_raw( $url ) {
 		$url = trim( (string) $url );
-		return ( '' === $url || preg_match( '#^https?://#i', $url ) ) ? $url : '';
+		// As core: a safe-protocol allow-list wider than the web (ftp, mailto, tel…), so callers needing web-only must check themselves.
+		return ( '' === $url || preg_match( '#^(https?|ftps?)://#i', $url ) || preg_match( '#^(mailto|tel):#i', $url ) ) ? $url : '';
 	}
 }
 if ( ! function_exists( 'sanitize_text_field' ) ) {
@@ -605,7 +811,9 @@ if ( ! function_exists( 'add_filter' ) ) {
 	}
 }
 if ( ! function_exists( 'add_shortcode' ) ) {
-	function add_shortcode() {}
+	function add_shortcode( $tag = '', $callback = null ) {
+		$GLOBALS['pm_wp']['shortcodes'][ $tag ] = $callback;
+	}
 }
 if ( ! function_exists( 'register_activation_hook' ) ) {
 	function register_activation_hook() {}
@@ -640,7 +848,7 @@ if ( ! function_exists( 'wp_script_is' ) ) {
 }
 if ( ! function_exists( 'is_admin' ) ) {
 	function is_admin() {
-		return false;
+		return ! empty( $GLOBALS['pm_wp']['is_admin'] );
 	}
 }
 
