@@ -1,5 +1,7 @@
 # 11: Keep the picks and Apply in view
 
+**Status:** resolved
+
 **Why:** audit finding 24. The strip sits above the grid, so on a phone it was 1,730 px away after ticking the fourth Pet. Choosing one gave no visible sign that it worked.
 
 **What was built**
@@ -13,4 +15,3 @@
 
 **Not checked:** Safari and Firefox. The changelog line waits for the next release.
 
-Status: resolved

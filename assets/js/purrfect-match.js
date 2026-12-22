@@ -169,20 +169,53 @@
 		return ! ( clips( document.body ) && clips( document.documentElement ) );
 	}
 
+	// Where an application form is open for the picks.
+	var APPLY_HASH = '#apply';
 	// Where a foster form is open. Never followed: only the page that opened it knows for which Pet.
 	var FOSTER_HASH = '#apply-foster';
 
 	// Give an open form its own step in the browser's history, so Back closes it.
+	// The step is marked with the form's address, to tell it from the page's own.
+	// Call it before opening the form: the browser keeps the place in the list to return to.
+	var steppingBack = false; // The browser steps back a moment after it's asked to.
+	var pushAfter = ''; // A form opened in that moment: its step comes after.
 	function pushHash( hash ) {
+		if ( steppingBack ) {
+			pushAfter = hash;
+			return;
+		}
 		if ( window.location && window.history && window.history.pushState && window.location.hash !== hash ) {
-			window.history.pushState( null, '', window.location.pathname + window.location.search + hash );
+			window.history.pushState( { pmForm: hash }, '', window.location.pathname + window.location.search + hash );
 		}
 	}
 
-	// Leave a form's address behind without a jump or another entry in the history.
-	function clearApplyHash() {
-		if ( window.location && ( window.location.hash === '#apply' || window.location.hash === FOSTER_HASH || applyHashId() !== null ) && window.history && window.history.replaceState ) {
-			window.history.replaceState( null, '', window.location.pathname + window.location.search );
+	// Whether the address is this form's: an adoption form also answers to #apply=<Pet>.
+	function isAddressOf( hash ) {
+		return !! window.location && ( window.location.hash === hash || ( hash === APPLY_HASH && applyHashId() !== null ) );
+	}
+
+	// Take a form's address away without a jump. Its step in the history stays, still marked.
+	function clearHash( hash ) {
+		if ( isAddressOf( hash ) && window.history && window.history.replaceState ) {
+			window.history.replaceState( window.history.state || null, '', window.location.pathname + window.location.search );
+		}
+	}
+
+	// A closed form's address goes. Its own step is stepped back over, so the
+	// visitor's next Back isn't a press that does nothing. Only when they closed the
+	// form themselves: if the address changed, the browser has already moved.
+	var following = false;
+	function leaveHash( hash ) {
+		var state = window.history ? window.history.state : null;
+		if ( steppingBack ) {
+			pushAfter = '';
+			return;
+		}
+		if ( ! following && state && state.pmForm === hash && window.history.back ) {
+			steppingBack = true;
+			window.history.back();
+		} else {
+			clearHash( hash );
 		}
 	}
 
@@ -213,6 +246,31 @@
 		} );
 	}
 
+	// Foster forms on the page. Their address closes them but never opens one.
+	var fosterForms = [];
+	function followFosterHash() {
+		var isOpen = function ( form ) {
+			return form.isOpen();
+		};
+		if ( isAddressOf( FOSTER_HASH ) ) {
+			if ( ! fosterForms.some( isOpen ) ) {
+				clearHash( FOSTER_HASH );
+			}
+			return;
+		}
+		var adopting = isAddressOf( APPLY_HASH );
+		var closing = fosterForms.filter( isOpen );
+		closing.forEach( function ( form ) {
+			form.close( adopting );
+		} );
+		if ( adopting && closing.length ) {
+			// Back from a foster form to the adoption form it was opened over.
+			applyTargets.filter( isOpen ).forEach( function ( target ) {
+				target.focus();
+			} );
+		}
+	}
+
 	// Act on the address, on load and when it changes.
 	function followApplyHash( changed ) {
 		var id = applyHashId();
@@ -240,7 +298,7 @@
 				closeOtherForms( null );
 				targets[ 0 ].missing();
 			}
-		} else if ( window.location && window.location.hash === '#apply' ) {
+		} else if ( window.location && window.location.hash === APPLY_HASH ) {
 			// A Widget's own Apply has already opened its form by now.
 			if ( targets.length && ! targets.some( function ( target ) {
 				return target.isOpen();
@@ -931,7 +989,8 @@
 			var attrs = ' id="' + escapeHtml( id ) + '" data-pm-q="' + escapeHtml( q.key ) + '"' +
 				( q.required ? ' required' : '' ) +
 				( error ? ' aria-invalid="true"' : '' ) +
-				( described.length ? ' aria-describedby="' + escapeHtml( described.join( ' ' ) ) + '"' : '' );
+				( described.length ? ' aria-describedby="' + escapeHtml( described.join( ' ' ) ) + '"' : '' ) +
+				( applyState.sending ? ' disabled' : '' );
 			var help = q.help ? '<p class="pm-apply-help" id="' + escapeHtml( id ) + '-help">' + escapeHtml( q.help ) + '</p>' : '';
 			var err = error ? '<p class="pm-apply-error" id="' + escapeHtml( id ) + '-err">' + escapeHtml( error ) + '</p>' : '';
 			var optional = q.required ? '' : ' <span class="pm-apply-optional">' + escapeHtml( message( 'applyOptional', '(optional)' ) ) + '</span>';
@@ -942,7 +1001,7 @@
 				var boxes = '';
 				each( Object.keys( q.options || {} ), function ( optionValue, i ) {
 					var boxId = id + '-' + i;
-					boxes += '<label class="pm-apply-check" for="' + escapeHtml( boxId ) + '"><input type="checkbox" id="' + escapeHtml( boxId ) + '" data-pm-q="' + escapeHtml( q.key ) + '" value="' + escapeHtml( optionValue ) + '"' + ( ticked.indexOf( optionValue ) !== -1 ? ' checked' : '' ) + ( error ? ' aria-invalid="true" aria-describedby="' + escapeHtml( id ) + '-err"' : '' ) + '> <span>' + escapeHtml( q.options[ optionValue ] ) + '</span></label>';
+					boxes += '<label class="pm-apply-check" for="' + escapeHtml( boxId ) + '"><input type="checkbox" id="' + escapeHtml( boxId ) + '" data-pm-q="' + escapeHtml( q.key ) + '" value="' + escapeHtml( optionValue ) + '"' + ( ticked.indexOf( optionValue ) !== -1 ? ' checked' : '' ) + ( error ? ' aria-invalid="true" aria-describedby="' + escapeHtml( id ) + '-err"' : '' ) + ( applyState.sending ? ' disabled' : '' ) + '> <span>' + escapeHtml( q.options[ optionValue ] ) + '</span></label>';
 				} );
 				// The boxes carry aria-invalid (a group can't) and the error, so focus lands on
 				// the first box and the error is read with it.
@@ -1049,7 +1108,7 @@
 				// Honeypot: hidden from people and assistive tech; bots fill it in.
 				'<div class="pm-apply-hp" aria-hidden="true"><label>Website <input type="text" name="website" tabindex="-1" autocomplete="off" data-pm-hp></label></div>' +
 				'<div class="pm-apply-nav">' +
-				( index > 0 ? '<button type="button" class="pm-btn" data-pm-action="apply-back">' + escapeHtml( message( 'back', 'Back' ) ) + '</button>' : '' ) +
+				( index > 0 ? '<button type="button" class="pm-btn" data-pm-action="apply-back"' + ( applyState.sending ? ' disabled' : '' ) + '>' + escapeHtml( message( 'back', 'Back' ) ) + '</button>' : '' ) +
 				( ctx.standalone ? '' : '<button type="button" class="pm-link-btn" data-pm-action="apply-close">' + escapeHtml( message( 'applyCancel', 'Cancel' ) ) + '</button>' ) +
 				( last
 					? '<button type="submit" class="pm-btn pm-btn-brand" data-pm-action="apply-submit"' + ( applyState.sending ? ' disabled aria-disabled="true"' : '' ) + '>' + escapeHtml( message( applyState.sending ? 'applySending' : 'applySubmit', applyState.sending ? 'Sending…' : 'Send application' ) ) + '</button>'
@@ -1093,9 +1152,10 @@
 			} );
 		}
 
-		// Hold the page while this form is open with an answer in it, and unsent.
+		// Hold the page while this form has an unsent answer in it, open or closed
+		// by Back. After Cancel the visitor doesn't want it.
 		function checkUnsent() {
-			holdPage( ctx, !! applyState && !! applyState.restore && ! applyState.done && Object.keys( applyState.answers ).some( function ( key ) {
+			holdPage( ctx, !! applyState && applyState.wanted && ! applyState.done && Object.keys( applyState.answers ).some( function ( key ) {
 				var answer = applyState.answers[ key ];
 				return Array.isArray( answer ) ? answer.length > 0 : !! answer;
 			} ) );
@@ -1114,7 +1174,7 @@
 				applyQuestions().forEach( function ( q ) {
 					answers[ q.key ] = q.kind === 'checkbox' ? false : ( q.kind === 'choices' ? [] : '' );
 				} );
-				applyState = { step: 0, answers: answers, errors: {}, alert: '', token: '', form: newFormId(), sending: false, done: null };
+				applyState = { step: 0, answers: answers, errors: {}, alert: '', token: '', form: newFormId(), sending: false, attempt: null, wanted: true, done: null };
 			}
 			applyState.step = 0;
 			applyState.alert = '';
@@ -1127,6 +1187,7 @@
 				return { el: el, hidden: was };
 			} );
 			applyEl.hidden = false;
+			applyState.wanted = true;
 			checkUnsent();
 			fetchApplyToken();
 			if ( ctx.standalone ) {
@@ -1147,11 +1208,10 @@
 				}
 			} );
 			applyState.restore = null;
-			if ( applyState.resend ) {
-				clearTimeout( applyState.resend ); // Waiting to send again: Cancel means don't.
-				applyState.resend = 0;
-				applyState.sending = false;
-			}
+			// Whatever is on its way can't be called back, but nothing more is sent.
+			clearTimeout( applyState.resend );
+			applyState.attempt = null;
+			applyState.sending = false;
 			if ( applyState.done ) {
 				applyState = null;
 			}
@@ -1187,13 +1247,24 @@
 				return { id: pet.id, name: pet.name };
 			} );
 			var hp = applyEl.querySelector ? applyEl.querySelector( '[data-pm-hp]' ) : null;
+			var state = applyState;
+			var attempt = {};
+			applyState.attempt = attempt;
 			applyState.sending = true;
 			applyState.alert = '';
 			renderApply();
 			focusApply( '[data-pm-apply-title]', true ); // The Send button is disabled now.
 			announce( message( 'applySending', 'Sending…' ) );
 
+			// Whether the form was closed since: then only good news matters.
+			function dropped() {
+				return applyState !== state || state.attempt !== attempt;
+			}
+
 			function fail( text ) {
+				if ( dropped() ) {
+					return;
+				}
 				applyState.sending = false;
 				applyState.alert = text;
 				renderApply();
@@ -1213,6 +1284,9 @@
 					} );
 				} ).then( function ( res ) {
 					var body = res.body;
+					if ( applyState !== state || ( dropped() && ! ( res.ok && body.ok ) ) ) {
+						return;
+					}
 					if ( res.ok && body.ok ) {
 						applyState.sending = false;
 						applyState.done = Array.isArray( body.pets ) && body.pets.length ? body.pets : sent.map( function ( pet ) {
@@ -1251,18 +1325,11 @@
 						fetchApplyToken().then( function ( renewed ) {
 							if ( ! renewed || again ) {
 								fail( text );
-								return;
+							} else if ( ! dropped() ) {
+								applyState.resend = setTimeout( function () {
+									send( true );
+								}, RESEND_WAIT_MS );
 							}
-							if ( ! applyState || ! applyState.restore ) {
-								if ( applyState ) {
-									applyState.sending = false; // Cancelled meanwhile.
-								}
-								return;
-							}
-							applyState.resend = setTimeout( function () {
-								applyState.resend = 0;
-								send( true );
-							}, RESEND_WAIT_MS );
 						} );
 						return;
 					}
@@ -1277,7 +1344,10 @@
 
 		function applyAction( action, btn ) {
 			if ( action === 'apply-close' ) {
+				applyState.wanted = false;
 				closeApply();
+			} else if ( applyState && applyState.sending && action.indexOf( 'apply-' ) === 0 ) {
+				return true; // What was checked is what is sent.
 			} else if ( action === 'apply-remove' ) {
 				pets.remove( btn.getAttribute( 'data-pm-id' ) );
 				renderApply();
@@ -1304,7 +1374,7 @@
 			// Keep answers as they're typed, so Back and re-renders never lose them.
 			var keepAnswer = function ( e ) {
 				var input = e.target && e.target.closest ? e.target.closest( '[data-pm-q]' ) : null;
-				if ( ! input || ! applyState ) {
+				if ( ! input || ! applyState || applyState.sending ) {
 					return;
 				}
 				var key = input.getAttribute( 'data-pm-q' );
@@ -1824,12 +1894,12 @@
 				'<button type="button" class="pm-link-btn" data-pm-action="shortlist-clear">' + escapeHtml( message( 'shortlistClear', 'Clear' ) ) + '</button></div>';
 		}
 
-		// Focus whichever of the two has something to say.
-		function focusPicks() {
+		// Focus whichever of the two has something to say; `stay` doesn't scroll to it.
+		function focusPicks( stay ) {
 			var el = readShortlist().length ? picksEl : shortlistEl;
 			if ( el && el.focus ) {
 				el.setAttribute( 'tabindex', '-1' );
-				el.focus();
+				el.focus( { preventScroll: !! stay } );
 			}
 		}
 
@@ -1864,7 +1934,7 @@
 			},
 			onRestore: updateMore,
 			onClose: function () {
-				clearApplyHash();
+				leaveHash( APPLY_HASH );
 				focusPicks();
 			},
 			pets: {
@@ -1873,7 +1943,7 @@
 					setSelected( id, false );
 				},
 				sent: function () {
-					clearApplyHash(); // A reload must not start the same application again.
+					clearHash( APPLY_HASH ); // A reload must not start the same application again.
 					shortlistNotice = '';
 					writeShortlist( [] );
 				}
@@ -1892,6 +1962,7 @@
 
 		function applyAction( action, btn ) {
 			if ( action === 'apply-open' ) {
+				pushHash( APPLY_HASH );
 				openApply();
 			} else if ( action === 'apply-pet' ) {
 				var id = btn.getAttribute( 'data-pm-id' );
@@ -1899,8 +1970,8 @@
 					setSelected( id, true );
 				}
 				if ( isSelected( id ) ) {
+					pushHash( APPLY_HASH );
 					openApply();
-					pushHash( '#apply' );
 				}
 			} else {
 				return applyForm.action( action, btn );
@@ -1920,6 +1991,7 @@
 				open: openApply,
 				close: applyForm.close,
 				isOpen: applyForm.isOpen,
+				focus: applyForm.focus,
 				featured: !! cfg.featured,
 				lists: function ( id ) {
 					return cats.some( function ( cat ) {
@@ -1985,7 +2057,7 @@
 				// Back where the visitor started: their Card's button, else the list.
 				var back = fosterOpener && root.contains( fosterOpener ) ? fosterOpener : null;
 				fosterOpener = null;
-				clearApplyHash();
+				leaveHash( FOSTER_HASH );
 				if ( back && back.focus ) {
 					back.focus();
 				} else {
@@ -2034,12 +2106,8 @@
 			return '';
 		}
 
-		if ( fosterForm && window.addEventListener ) {
-			window.addEventListener( 'hashchange', function () {
-				if ( window.location.hash !== FOSTER_HASH ) {
-					fosterForm.close();
-				}
-			} );
+		if ( fosterForm ) {
+			fosterForms.push( fosterForm );
 		}
 
 		function openFoster( id, opener ) {
@@ -2048,8 +2116,8 @@
 			} )[ 0 ] : null;
 			fosterNamed = cat ? [ { id: cat.id, name: cat.name || '' } ] : [];
 			fosterOpener = opener || null;
-			fosterForm.open();
 			pushHash( FOSTER_HASH );
+			fosterForm.open();
 		}
 
 		function card( cat, index ) {
@@ -2586,16 +2654,15 @@
 				return;
 			}
 			var action = btn.getAttribute( 'data-pm-action' );
-			if ( applyEl && action.indexOf( 'apply-' ) === 0 && action !== 'apply-open' && applyAction( action, btn ) ) {
+			if ( applyEl && action === 'apply-open' && ( e.ctrlKey || e.metaKey || e.shiftKey ) ) {
+				return; // A link to #apply: the browser opens it in a new tab.
+			}
+			if ( applyEl && action.indexOf( 'apply-' ) === 0 && applyAction( action, btn ) ) {
 				// Next / Send are submit buttons (so Enter works): don't let the
-				// browser post the form itself.
+				// browser post the form itself, or follow the link to #apply.
 				if ( e.preventDefault ) {
 					e.preventDefault();
 				}
-				return;
-			}
-			if ( applyEl && action === 'apply-open' ) {
-				applyAction( action, btn ); // a link to #apply: let the hash change too
 				return;
 			}
 			if ( fosterForm && ( action === 'foster-pet' || action === 'foster-open' ) ) {
@@ -2622,8 +2689,7 @@
 				writeShortlist( [] );
 				announce( message( 'shortlistCleared', 'Selection cleared' ) );
 				// The button has gone. Focus the strip, without scrolling up to it.
-				shortlistEl.setAttribute( 'tabindex', '-1' );
-				shortlistEl.focus( { preventScroll: true } );
+				focusPicks( true );
 			} else if ( action === 'retry' ) {
 				load();
 				focusGrid();
@@ -2714,14 +2780,24 @@
 				initWidget( root );
 			}
 		} );
-		if ( window.location && window.location.hash === FOSTER_HASH ) {
-			clearApplyHash(); // A reload: the form it was for is gone.
-		}
+		clearHash( FOSTER_HASH ); // A reload: the form it was for is gone.
 		followApplyHash( false );
-		if ( applyTargets.length && window.addEventListener ) {
-			window.addEventListener( 'hashchange', function () {
+		if ( ( applyTargets.length || fosterForms.length ) && window.addEventListener ) {
+			var followAddress = function () {
+				var next = pushAfter;
+				steppingBack = false;
+				pushAfter = '';
+				if ( next ) {
+					pushHash( next );
+				}
+				following = true;
+				followFosterHash();
 				followApplyHash( true );
-			} );
+				following = false;
+			};
+			window.addEventListener( 'hashchange', followAddress );
+			// Back from the thanks, whose address is already gone, changes no hash.
+			window.addEventListener( 'popstate', followAddress );
 		}
 	} );
 }());

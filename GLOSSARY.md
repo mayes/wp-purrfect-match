@@ -73,7 +73,7 @@ The number of **Cards** revealed at a time before "Load more pets" (`per_page`).
 _Avoid_: Page (Petfinder's own request paging is a separate thing)
 
 **Newest sort**:
-The opt-in ordering that asks Petfinder for the most recently published **Pets** first, used for **Teasers**; falls back to the default order if Petfinder rejects it.
+The opt-in ordering that puts the newest **Pets** first, used for **Teasers**. From Petfinder, the most recently published, falling back to the default order if Petfinder rejects it; from Pawlytics, the most recently taken in.
 _Avoid_: Latest, recent
 
 **Teaser**:

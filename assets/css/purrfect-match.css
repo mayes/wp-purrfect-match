@@ -400,6 +400,7 @@
 .pm-wrap .pm-btn:active { transform: translateY(0) scale(.98); }
 
 .pm-wrap .pm-btn[disabled],
+.pm-wrap .pm-input[disabled],
 .pm-wrap .pm-select[disabled] {
 	cursor: wait;
 	opacity: .58;

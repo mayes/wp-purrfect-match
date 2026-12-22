@@ -81,7 +81,7 @@ function preview_state_panel( $icon, $title, $text, $actions = '' ) {
 	</style>
 </head>
 <body>
-	<div class="preview-note">Purrfect Match 1.9.2 / Public adoption grid / <?php echo htmlspecialchars( $state ); ?><?php echo $same_site ? ' / same-site embed' : ''; ?><?php echo $hide_breed ? ' / breed hidden' : ''; ?><?php echo $teaser ? ' / newest teaser' : ''; ?><?php echo $pawlytics ? ' / Pawlytics' : ''; ?><?php echo $featured ? ' / featured strip' : ''; ?><?php echo $petpage ? ( $adopted ? ' / Success story' : ' / Pet page' ) : ''; ?></div>
+	<div class="preview-note">Purrfect Match 1.9.3 / Public adoption grid / <?php echo htmlspecialchars( $state ); ?><?php echo $same_site ? ' / same-site embed' : ''; ?><?php echo $hide_breed ? ' / breed hidden' : ''; ?><?php echo $teaser ? ' / newest teaser' : ''; ?><?php echo $pawlytics ? ' / Pawlytics' : ''; ?><?php echo $featured ? ' / featured strip' : ''; ?><?php echo $petpage ? ( $adopted ? ' / Success story' : ' / Pet page' ) : ''; ?></div>
 	<?php if ( $petpage ) : ?>
 	<main class="preview-petpage">
 		<h1><?php echo htmlspecialchars( $pets[0][0] ); ?></h1>
@@ -105,7 +105,7 @@ She still greets every visitor at the door.</p></div>
 		</div>
 	</main>
 	<?php else : ?>
-	<section class="pm-wrap pm-cols-<?php echo $preview_columns; ?><?php echo $featured ? ' pm-featured' : ''; ?>" id="pm-preview" style="--pm-brand:#e93396;--pm-brand-rgb:233,51,150;--pm-on-brand:#1b1714" <?php echo $featured ? 'aria-label="Featured cats"' : 'aria-labelledby="pm-preview-title"'; ?>>
+	<section class="pm-wrap pm-cols-<?php echo $preview_columns; ?><?php echo $featured ? ' pm-featured' : ''; ?><?php echo $shortlist && ! $apply ? ' pm-picking' : ''; ?>" id="pm-preview" style="--pm-brand:#e93396;--pm-brand-rgb:233,51,150;--pm-on-brand:#1b1714" <?php echo $featured ? 'aria-label="Featured cats"' : 'aria-labelledby="pm-preview-title"'; ?>>
 		<div class="pm-shell">
 			<?php if ( ! $featured ) : ?>
 			<header class="pm-banner">

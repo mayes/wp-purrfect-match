@@ -615,6 +615,16 @@ class Purrfect_Match_Pet_Pages {
 	}
 
 	/**
+	 * Whether this is a Pet page and the SEO setting lets the plugin describe it.
+	 *
+	 * @return bool
+	 */
+	protected static function describes_page() {
+		$options = Purrfect_Match_Settings::get_options();
+		return ! empty( $options['seo'] ) && is_singular( Purrfect_Match_Pawlytics_Sync::POST_TYPE );
+	}
+
+	/**
 	 * Name the Pet's first photo as the picture for a shared link, when the
 	 * SEO setting is on. Only the picture: a title and description come from
 	 * the page itself, or from an SEO plugin.
@@ -622,8 +632,7 @@ class Purrfect_Match_Pet_Pages {
 	 * @return void
 	 */
 	public function print_share_image() {
-		$options = Purrfect_Match_Settings::get_options();
-		if ( empty( $options['seo'] ) || ! is_singular( Purrfect_Match_Pawlytics_Sync::POST_TYPE ) ) {
+		if ( ! self::describes_page() ) {
 			return;
 		}
 		$post   = get_post( (int) get_the_ID() );
@@ -719,8 +728,7 @@ class Purrfect_Match_Pet_Pages {
 	 * @return void
 	 */
 	public function print_structured_data() {
-		$options = Purrfect_Match_Settings::get_options();
-		if ( empty( $options['seo'] ) || ! is_singular( Purrfect_Match_Pawlytics_Sync::POST_TYPE ) ) {
+		if ( ! self::describes_page() ) {
 			return;
 		}
 		$data = self::structured_data( (int) get_the_ID() );
