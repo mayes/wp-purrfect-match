@@ -2172,6 +2172,20 @@ $nf_render = function ( array $settings, array $atts = array( 'needs_foster' => 
 	preg_match( '/data-pm-config="([^"]*)"/', $html, $m );
 	return array( $html, json_decode( html_entity_decode( $m[1], ENT_QUOTES, 'UTF-8' ), true ) );
 };
+list( , $lim ) = $nf_render( array(), array( 'limit' => '2' ) );
+list( , $all ) = $nf_render( array(), array() );
+pm_pl_true( count( $all['pets'] ) > 2, 'without a limit every Pet is sent' );
+pm_pl_same( array_slice( $names( $all['pets'] ), 0, 2 ), $names( $lim['pets'] ), 'limit sends only that many Pets, in the usual order' );
+pm_pl_same( $names( $all['pets'] ), $names( $nf_render( array(), array( 'limit' => '99' ) )[1]['pets'] ), 'a limit above the number of Pets changes nothing' );
+$by_new = $names( $nf_render( array(), array( 'featured' => 'newest', 'limit' => '12' ) )[1]['pets'] );
+pm_pl_same( $by_new, $names( $nf_render( array(), array( 'sort' => 'newest' ) )[1]['pets'] ), 'sort="newest" lists the most recently taken in first' );
+pm_pl_same( array_slice( $by_new, 0, 2 ), $names( $nf_render( array(), array( 'sort' => 'newest', 'limit' => '2' ) )[1]['pets'] ), 'before the limit is applied' );
+pm_pl_same( 1, count( $nf_render( array(), array( 'needs_foster' => '1', 'limit' => '1' ) )[1]['pets'] ), 'the Foster listing keeps to its limit too' );
+$sub = function ( $settings, $atts = array() ) use ( $nf_render ) {
+	return 1 === preg_match( '#<p class="pm-subtitle">([^<]*)</p>#', $nf_render( $settings, $atts )[0], $m ) ? $m[1] : '';
+};
+pm_pl_same( 'Filter by breed, age, and more.', $sub( array() ), 'the default subtitle doesn\'t promise a Size filter Pawlytics lists don\'t have' );
+pm_pl_same( 'Our cats.', $sub( array( 'subtitle' => 'Our cats.' ) ), 'the site\'s own subtitle is left alone' );
 $nf_apps = array( 'applications' => '1', 'adoption_form_mode' => 'builtin', 'adoption_form_url' => 'https://rescue.example.org/adopt/' );
 list( $nf_html, $nf_cfg ) = $nf_render( $nf_apps + array( 'foster_form_mode' => 'builtin' ) );
 pm_pl_same( array( 'Feat Two', 'Feat Three' ), $names( $nf_cfg['pets'] ), 'the needs-foster Widget lists only Pets needing a foster' );

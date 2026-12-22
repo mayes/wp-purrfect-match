@@ -298,6 +298,7 @@
 .pm-card-section .form-table td { padding: .82rem 0; }
 
 .pm-admin-main input[type="text"],
+.pm-admin-main input[type="password"],
 .pm-admin-main input[type="url"],
 .pm-admin-main input[type="number"],
 .pm-admin-main select {

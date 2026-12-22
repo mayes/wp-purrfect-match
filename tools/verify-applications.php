@@ -356,7 +356,7 @@ add_filter( 'purrfect_match_questions', 'pm_apps_add_choices', 10, 2 );
 list( , $pm_choices_config ) = pm_apps_render();
 unset( $GLOBALS['pm_wp']['hooks']['purrfect_match_questions'] );
 // And some only in a standalone form's config: checked with the form, below.
-$pm_missing = array_diff( array_unique( $pm_keys[1] ), array_keys( $config['strings'] + $pm_pl_config['strings'] + $pm_choices_config['strings'] ), array( 'applyReceivedNoPets', 'applyChoosePetsFirst', 'applyFosterPetStep', 'applyFosterNoPet', 'offerFoster', 'applyFoster', 'fosterEmptyTitle', 'fosterEmptyText' ) );
+$pm_missing = array_diff( array_unique( $pm_keys[1] ), array_keys( $config['strings'] + $pm_pl_config['strings'] + $pm_choices_config['strings'] ), array( 'applyKind', 'applyReceivedNoPets', 'applyChoosePetsFirst', 'applyFosterPetStep', 'applyFosterNoPet', 'offerFoster', 'applyFoster', 'fosterEmptyTitle', 'fosterEmptyText' ) );
 pm_apps_same( array(), array_values( $pm_missing ), 'every message() key in the Widget script must have a translatable string' );
 
 // The token route hands out a fresh form token (page caches can't stale it).
@@ -1563,6 +1563,13 @@ function pm_apps_form( $atts ) {
 }
 
 pm_apps_true( isset( $GLOBALS['pm_wp']['shortcodes']['purrfect_match_form'] ), 'the [purrfect_match_form] shortcode is registered' );
+pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => 'builtin', 'foster_form_mode' => 'builtin' ) );
+foreach ( array( 'foster' => 'Foster application', 'adoption' => 'Adoption application' ) as $kind_type => $kind ) {
+	$kind_html = Purrfect_Match::instance()->render_form_shortcode( array( 'type' => $kind_type ) );
+	pm_apps_true( false !== strpos( html_entity_decode( $kind_html, ENT_QUOTES, 'UTF-8' ), '"applyKind":"' . $kind . '"' ), 'a standalone form can say it is the ' . $kind );
+}
+$admin_css = file_get_contents( dirname( __DIR__ ) . '/assets/css/admin.css' );
+pm_apps_true( 1 === preg_match( '/input\[type="password"\],[^{}]*\{[^}]*min-height: 40px/', $admin_css ), 'the API key box is styled like the other settings' );
 pm_wp_save_settings( $base + array( 'foster_form_mode' => 'builtin' ) );
 pm_apps_same( '', pm_apps_form( array( 'type' => 'foster' ) )[0], 'with the module off, the form prints nothing' );
 pm_wp_save_settings( $base + array( 'applications' => '1', 'foster_form_mode' => 'builtin', 'adoption_form_mode' => 'builtin', 'brand' => '#1a6b54' ) );
