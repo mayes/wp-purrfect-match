@@ -81,7 +81,7 @@ function preview_state_panel( $icon, $title, $text, $actions = '' ) {
 	</style>
 </head>
 <body>
-	<div class="preview-note">Purrfect Match 1.9.1 / Public adoption grid / <?php echo htmlspecialchars( $state ); ?><?php echo $same_site ? ' / same-site embed' : ''; ?><?php echo $hide_breed ? ' / breed hidden' : ''; ?><?php echo $teaser ? ' / newest teaser' : ''; ?><?php echo $pawlytics ? ' / Pawlytics' : ''; ?><?php echo $featured ? ' / featured strip' : ''; ?><?php echo $petpage ? ( $adopted ? ' / Success story' : ' / Pet page' ) : ''; ?></div>
+	<div class="preview-note">Purrfect Match 1.9.2 / Public adoption grid / <?php echo htmlspecialchars( $state ); ?><?php echo $same_site ? ' / same-site embed' : ''; ?><?php echo $hide_breed ? ' / breed hidden' : ''; ?><?php echo $teaser ? ' / newest teaser' : ''; ?><?php echo $pawlytics ? ' / Pawlytics' : ''; ?><?php echo $featured ? ' / featured strip' : ''; ?><?php echo $petpage ? ( $adopted ? ' / Success story' : ' / Pet page' ) : ''; ?></div>
 	<?php if ( $petpage ) : ?>
 	<main class="preview-petpage">
 		<h1><?php echo htmlspecialchars( $pets[0][0] ); ?></h1>

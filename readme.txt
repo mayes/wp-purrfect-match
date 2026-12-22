@@ -4,7 +4,7 @@ Tags: petfinder, adoption, pets, animal shelter, rescue
 Requires at least: 5.6
 Tested up to: 6.8
 Requires PHP: 7.0
-Stable tag: 1.9.1
+Stable tag: 1.9.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -315,6 +315,15 @@ subject to Petfinder's terms and policies:
 
 == Changelog ==
 
+= 1.9.2 =
+* Important for Pawlytics sites: **Maximum pets to load** now takes effect. Set it to 0 to show every pet.
+* Fix: "Load more" no longer disappears after closing an application form that opened before the pets had loaded.
+* Fix: an application form left open too long now sends itself again after a few seconds, instead of needing several tries.
+* Fix: keyboard focus stays in place after Clear and while an application is being sent.
+* Fix: with Pawlytics, `limit` and `sort="newest"` now work on the main list.
+* Fix: with Pawlytics, the default subtitle no longer mentions a size filter, the footer has no stray dot, and the API key box matches the other settings.
+* Improvement: an application form on its own page says which form it is.
+
 = 1.9.1 =
 * Improvement: with Applications on, the pets a visitor picks and the Apply button stay at the bottom of the screen while they browse, instead of scrolling out of view. In themes that don't allow it, they show above the pets as before.
 * Clear your page cache after updating, so visitors get the new layout.
@@ -445,6 +454,9 @@ subject to Petfinder's terms and policies:
 * Initial release: shortcode, settings page, client-side Petfinder GraphQL data layer, and the filterable "Find your purr-fect match" grid.
 
 == Upgrade Notice ==
+
+= 1.9.2 =
+Fixes "Load more" and expired application forms. Pawlytics sites: Maximum pets to load now takes effect, so set it to 0 to show every pet.
 
 = 1.9.1 =
 Picked pets and the Apply button now stay in view while visitors browse. Only affects sites with Applications on.
