@@ -96,8 +96,45 @@
 	var SHORTLIST_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days.
 	var shortlistListeners = [];
 
-	// A Pet page's Apply button links to the Listing page as #apply=ID. Each
-	// Widget with the built-in form offers itself here; one of them answers.
+	// Picks kept for this page view when the browser won't store them, by key.
+	// Once a write has failed these win: what is stored is out of date.
+	var unsavedPicks = {};
+
+	// The stored list as it is, expired picks included.
+	function storedShortlist() {
+		if ( Object.prototype.hasOwnProperty.call( unsavedPicks, SHORTLIST_KEY ) ) {
+			return unsavedPicks[ SHORTLIST_KEY ];
+		}
+		try {
+			var obj = JSON.parse( window.localStorage.getItem( SHORTLIST_KEY ) || 'null' );
+			return obj && Array.isArray( obj.pets ) ? obj.pets : [];
+		} catch ( e ) {
+			return [];
+		}
+	}
+
+	function readShortlist() {
+		var now = Date.now();
+		return storedShortlist().filter( function ( pet ) {
+			return pet && typeof pet.id === 'string' && typeof pet.t === 'number' && now - pet.t <= SHORTLIST_TTL_MS;
+		} );
+	}
+
+	function writeShortlist( pets ) {
+		try {
+			window.localStorage.setItem( SHORTLIST_KEY, JSON.stringify( { v: 1, pets: pets } ) );
+			delete unsavedPicks[ SHORTLIST_KEY ];
+		} catch ( e ) {
+			unsavedPicks[ SHORTLIST_KEY ] = pets.slice();
+		}
+		shortlistListeners.forEach( function ( listener ) {
+			listener();
+		} );
+	}
+
+	// The page address (#apply) belongs to one Widget at a time. Each Widget
+	// with the built-in form is listed here; opening one closes the others.
+	// #apply=ID is a Pet page's Apply button linking to the Listing page.
 	var applyTargets = [];
 
 	// The ID in #apply=ID; null for any other address.
@@ -113,51 +150,54 @@
 		}
 	}
 
-	function openApplyFromHash() {
+	// Close every open form but one, leaving the address and focus alone.
+	function closeOtherForms( keep ) {
+		applyTargets.forEach( function ( target ) {
+			if ( target !== keep ) {
+				target.close( true );
+			}
+		} );
+	}
+
+	// Act on the address, on load and when it changes.
+	function followApplyHash( changed ) {
 		var id = applyHashId();
-		if ( id === null || ! applyTargets.length ) {
-			return;
-		}
 		// The full list answers before a Featured strip.
 		var targets = applyTargets.filter( function ( target ) {
 			return ! target.featured;
 		} ).concat( applyTargets.filter( function ( target ) {
 			return target.featured;
 		} ) );
-		var listing = targets.filter( function ( target ) {
-			return target.lists( id );
-		} );
-		if ( listing.length ) {
-			listing[ 0 ].apply( id );
-		} else {
-			targets[ 0 ].missing();
-		}
-	}
-
-	function readShortlist() {
-		try {
-			var obj = JSON.parse( window.localStorage.getItem( SHORTLIST_KEY ) || 'null' );
-			if ( ! obj || ! Array.isArray( obj.pets ) ) {
-				return [];
-			}
-			var now = Date.now();
-			return obj.pets.filter( function ( pet ) {
-				return pet && typeof pet.id === 'string' && typeof pet.t === 'number' && now - pet.t <= SHORTLIST_TTL_MS;
+		if ( id !== null ) {
+			// Pawlytics only: Petfinder Pets have no page here to link from, and
+			// their list isn't loaded yet when the address is read.
+			targets = targets.filter( function ( target ) {
+				return target.byId;
 			} );
-		} catch ( e ) {
-			return [];
+			if ( ! targets.length ) {
+				return;
+			}
+			var listing = targets.filter( function ( target ) {
+				return target.lists( id );
+			} );
+			if ( listing.length ) {
+				listing[ 0 ].apply( id );
+			} else {
+				closeOtherForms( null );
+				targets[ 0 ].missing();
+			}
+		} else if ( window.location && window.location.hash === '#apply' ) {
+			// A Widget's own Apply has already opened its form by now.
+			if ( targets.length && ! targets.some( function ( target ) {
+				return target.isOpen();
+			} ) ) {
+				targets[ 0 ].open();
+			}
+		} else if ( changed ) {
+			targets.forEach( function ( target ) {
+				target.close();
+			} );
 		}
-	}
-
-	function writeShortlist( pets ) {
-		try {
-			window.localStorage.setItem( SHORTLIST_KEY, JSON.stringify( { v: 1, pets: pets } ) );
-		} catch ( e ) {
-			/* storage unavailable: the Shortlist lasts for this page view only. */
-		}
-		shortlistListeners.forEach( function ( listener ) {
-			listener();
-		} );
 	}
 
 	/* ----------------------------------------------------------------- */
@@ -244,12 +284,47 @@
 	/* Data layer.                                                       */
 	/* ----------------------------------------------------------------- */
 
+	// How long to wait for an answer before giving up on it. Sending an
+	// application gets longer: the site may be emailing before it replies.
+	var LIST_TIMEOUT_MS = 20000;
+	var APPLY_TIMEOUT_MS = 45000;
+
+	// fetch(), then read( response ), within ms altogether: a stalled body
+	// counts as much as a stalled connection. An answer after that is ignored.
+	function fetchWithin( ms, url, init, read ) {
+		return new Promise( function ( resolve, reject ) {
+			var controller = typeof window.AbortController === 'function' ? new window.AbortController() : null;
+			var timer = setTimeout( function () {
+				reject( new Error( 'Timed out' ) );
+				if ( controller ) {
+					controller.abort();
+				}
+			}, ms );
+			if ( controller ) {
+				init.signal = controller.signal;
+			}
+			var request;
+			try {
+				request = fetch( url, init );
+			} catch ( e ) {
+				request = Promise.reject( e );
+			}
+			request.then( read ).then( function ( value ) {
+				clearTimeout( timer );
+				resolve( value );
+			}, function ( e ) {
+				clearTimeout( timer );
+				reject( e );
+			} );
+		} );
+	}
+
 	function gql( apiBase, query, variables ) {
-		return fetch( apiBase, {
+		return fetchWithin( LIST_TIMEOUT_MS, apiBase, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify( { query: query, variables: variables } )
-		} ).then( function ( res ) {
+		}, function ( res ) {
 			if ( ! res.ok ) {
 				throw new Error( 'HTTP error ' + res.status );
 			}
@@ -387,11 +462,11 @@
 		if ( normalizeSortMode( sortMode ) === 'newest' ) {
 			variables.sort = searchSort( sortMode );
 		}
-		return fetch( cfg.apiBase, {
+		return fetchWithin( LIST_TIMEOUT_MS, cfg.apiBase, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify( { query: buildSearchQuery( rich, sortMode ), variables: variables } )
-		} ).then( function ( res ) {
+		}, function ( res ) {
 			// Apollo returns the validation error body with HTTP 400, so parse
 			// the JSON regardless of status to detect an unsupported field.
 			return res.json().then(
@@ -659,10 +734,9 @@
 	// Shared (server) cache: visitors read; only capable, logged-in users write.
 	function serverGet( cfg ) {
 		var url = cfg.restUrl + ( cfg.restUrl.indexOf( '?' ) === -1 ? '?' : '&' ) + 'key=' + encodeURIComponent( cacheKey( cfg ) );
-		return fetch( url, { headers: { Accept: 'application/json' } } )
-			.then( function ( r ) {
-				return r.ok ? r.json() : null;
-			} )
+		return fetchWithin( LIST_TIMEOUT_MS, url, { headers: { Accept: 'application/json' } }, function ( r ) {
+			return r.ok ? r.json() : null;
+		} )
 			.then( function ( j ) {
 				return ( j && Array.isArray( j.cats ) ) ? j.cats : null;
 			} )
@@ -695,6 +769,15 @@
 	/* petsTitle, noPetsText, petsRequired, isPending, standalone,       */
 	/* hide(), onClose(), and pets: { read(), remove( id ), sent() }.    */
 	/* ----------------------------------------------------------------- */
+
+	// Names one filled-in form, so the site can tell a resend from a second application.
+	function newFormId() {
+		var id = '';
+		while ( id.length < 32 ) {
+			id += Math.floor( Math.random() * 16 ).toString( 16 );
+		}
+		return id;
+	}
 
 	function createApplyForm( ctx ) {
 		var root = ctx.root;
@@ -937,17 +1020,14 @@
 		}
 
 		function fetchApplyToken() {
-			try {
-				fetch( ctx.tokenUrl, { headers: { Accept: 'application/json' } } ).then( function ( r ) {
-					return r.ok ? r.json() : null;
-				} ).then( function ( j ) {
-					if ( applyState && j && typeof j.token === 'string' ) {
-						applyState.token = j.token;
-					}
-				} ).catch( function () {} );
-			} catch ( e ) {
-				/* the server will ask for a reload */
-			}
+			// POST: a cache could keep a GET, and an old token refuses everyone.
+			fetchWithin( LIST_TIMEOUT_MS, ctx.tokenUrl, { method: 'POST', cache: 'no-store', headers: { Accept: 'application/json' } }, function ( r ) {
+				return r.ok ? r.json() : null;
+			} ).then( function ( j ) {
+				if ( applyState && j && typeof j.token === 'string' ) {
+					applyState.token = j.token;
+				}
+			} ).catch( function () {} ); // No token: the server asks for another try.
 		}
 
 		function openApply() {
@@ -963,7 +1043,7 @@
 				applyQuestions().forEach( function ( q ) {
 					answers[ q.key ] = q.kind === 'checkbox' ? false : ( q.kind === 'choices' ? [] : '' );
 				} );
-				applyState = { step: 0, answers: answers, errors: {}, alert: '', token: '', sending: false, done: null };
+				applyState = { step: 0, answers: answers, errors: {}, alert: '', token: '', form: newFormId(), sending: false, done: null };
 			}
 			applyState.step = 0;
 			applyState.alert = '';
@@ -984,7 +1064,8 @@
 			}
 		}
 
-		function closeApply() {
+		// quiet: another form is taking over, so leave the address and focus alone.
+		function closeApply( quiet ) {
 			if ( ! applyState || ! applyState.restore ) {
 				return;
 			}
@@ -999,7 +1080,7 @@
 			}
 			applyEl.hidden = true;
 			applyEl.innerHTML = '';
-			if ( ctx.onClose ) {
+			if ( ctx.onClose && quiet !== true ) {
 				ctx.onClose();
 			}
 		}
@@ -1037,17 +1118,11 @@
 				focusApply( '[role="alert"]' );
 			}
 
-			var request;
-			try {
-				request = fetch( ctx.applyUrl, {
-					method: 'POST',
-					headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-					body: JSON.stringify( { type: ctx.type, token: applyState.token, website: hp ? String( hp.value || '' ) : '', pets: sent, answers: applyState.answers } )
-				} );
-			} catch ( e ) {
-				request = Promise.reject( e );
-			}
-			request.then( function ( r ) {
+			fetchWithin( APPLY_TIMEOUT_MS, ctx.applyUrl, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+				body: JSON.stringify( { type: ctx.type, token: applyState.token, form: applyState.form, website: hp ? String( hp.value || '' ) : '', pets: sent, answers: applyState.answers } )
+			}, function ( r ) {
 				return r.json().then( function ( body ) {
 					return { ok: r.ok, body: body || {} };
 				}, function () {
@@ -1155,7 +1230,22 @@
 		return {
 			open: openApply,
 			close: closeApply,
-			action: applyAction
+			action: applyAction,
+			isOpen: function () {
+				return !! ( applyState && applyState.restore );
+			},
+			focus: function () {
+				focusApply( '[data-pm-apply-title]' );
+			},
+			// The picks changed elsewhere: redraw the two steps that show them.
+			refresh: function () {
+				if ( ! applyState || ! applyState.restore || applyState.done || applyState.sending ) {
+					return;
+				}
+				if ( applySteps[ applyState.step ].key === 'pets' || applyState.step === applySteps.length - 1 ) {
+					renderApply();
+				}
+			}
 		};
 	}
 
@@ -1249,6 +1339,16 @@
 				e.preventDefault(); // Next / Send are submit buttons, for Enter.
 			}
 		} );
+		if ( adoption ) {
+			// Picks made in a Widget beside this form count without a reload.
+			shortlistListeners.push( function () {
+				if ( form.isOpen() ) {
+					form.refresh();
+				} else if ( readShortlist().length ) {
+					form.open();
+				}
+			} );
+		}
 		if ( adoption && ! readShortlist().length ) {
 			// Nothing to apply for yet: say where to start.
 			el.hidden = false;
@@ -1531,12 +1631,7 @@
 		// The notice is neutral: the plugin can't tell an adoption from a
 		// death in care.
 		function pruneShortlist() {
-			var stored = 0;
-			try {
-				stored = ( JSON.parse( window.localStorage.getItem( SHORTLIST_KEY ) || 'null' ) || { pets: [] } ).pets.length;
-			} catch ( e ) {
-				stored = 0;
-			}
+			var stored = storedShortlist().length;
 			var pets = readShortlist();
 			var complete = cfg.status === 'adoptable' && ! ( cfg.limit > 0 ) && ! cfg.featured;
 			var asOf = apps && apps.listedAt > 0 ? apps.listedAt * 1000 : Date.now();
@@ -1662,8 +1757,12 @@
 			}
 		} ) : null;
 
+		// This Widget's place in applyTargets, while it has the built-in form.
+		var applyTarget = null;
+
 		function openApply() {
 			if ( applyForm ) {
+				closeOtherForms( applyTarget );
 				applyForm.open();
 			}
 		}
@@ -1685,27 +1784,17 @@
 			return true;
 		}
 
-		if ( applyForm && window.addEventListener ) {
-			window.addEventListener( 'hashchange', function () {
-				if ( window.location.hash === '#apply' ) {
-					applyForm.open();
-				} else if ( applyHashId() !== null ) {
-					openApplyFromHash(); // Every Widget hears this; opening twice does nothing.
-				} else {
-					applyForm.close();
-				}
-			} );
-		}
-
-		// Pawlytics only: Petfinder Pets have no page here to link from, and
-		// their list isn't loaded yet when the address is read.
-		if ( applyForm && cfg.source === 'pawlytics' ) {
+		if ( applyForm ) {
 			var showStrip = function () {
 				renderShortlist();
 				shortlistEl.setAttribute( 'tabindex', '-1' );
 				shortlistEl.focus();
 			};
-			applyTargets.push( {
+			applyTarget = {
+				byId: cfg.source === 'pawlytics',
+				open: openApply,
+				close: applyForm.close,
+				isOpen: applyForm.isOpen,
 				featured: !! cfg.featured,
 				lists: function ( id ) {
 					return cats.some( function ( cat ) {
@@ -1721,9 +1810,13 @@
 					} else if ( ! isSelected( id ) ) {
 						setSelected( id, true );
 					}
-					if ( isSelected( id ) ) {
+					if ( isSelected( id ) && applyForm.isOpen() ) {
+						applyForm.refresh(); // Already open, without this Pet.
+						applyForm.focus();
+					} else if ( isSelected( id ) ) {
 						openApply();
 					} else {
+						closeOtherForms( null );
 						showStrip(); // The notice there says why.
 					}
 				},
@@ -1731,7 +1824,8 @@
 					notify( message( 'petNotInList', 'That pet isn\'t in this list. Choose a pet below to apply.' ) );
 					showStrip();
 				}
-			} );
+			};
+			applyTargets.push( applyTarget );
 		}
 
 		/* ---- needs-foster list: Apply to foster (Foster ticket 04) ---- */
@@ -2469,9 +2563,6 @@
 		} );
 
 		load();
-		if ( applyEl && window.location && window.location.hash === '#apply' ) {
-			openApply();
-		}
 	}
 
 	ready( function () {
@@ -2482,6 +2573,11 @@
 				initWidget( root );
 			}
 		} );
-		openApplyFromHash();
+		followApplyHash( false );
+		if ( applyTargets.length && window.addEventListener ) {
+			window.addEventListener( 'hashchange', function () {
+				followApplyHash( true );
+			} );
+		}
 	} );
 }());

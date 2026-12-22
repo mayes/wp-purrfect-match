@@ -189,6 +189,8 @@ function widgetDom( config ) {
 	const petIndex = element();
 	const apply = element();
 	apply.hidden = true;
+	// Focus is lost if what had it is drawn again: remember what was on screen when it moved.
+	apply.querySelector = function () { return { focus: function () { apply.focusedIn = apply.innerHTML; } }; };
 	const controlsSection = element();
 	const clear = element();
 	const shuffle = element();
@@ -283,6 +285,37 @@ function waitFor( predicate, message ) {
 	} );
 }
 
+// Timers that fire when a test says so.
+function fakeClock() {
+	let next = 1;
+	const waiting = new Map();
+	return {
+		setTimeout: function ( fn, ms ) { waiting.set( next, { fn: fn, ms: ms } ); return next++; },
+		clearTimeout: function ( id ) { waiting.delete( id ); },
+		waiting: function () { return Array.from( waiting.values() ).map( function ( t ) { return t.ms; } ); },
+		fire: function () {
+			const due = Array.from( waiting.values() );
+			waiting.clear();
+			due.forEach( function ( t ) { t.fn(); } );
+		}
+	};
+}
+
+// The markup of a standalone [purrfect_match_form].
+function formDom( config ) {
+	const apply = element();
+	apply.hidden = true;
+	const status = element();
+	const root = element();
+	root.setAttribute( 'data-pm-config', JSON.stringify( config ) );
+	root.setAttribute( 'data-pm-form', '' );
+	root.hasAttribute = function ( name ) { return Object.prototype.hasOwnProperty.call( root.attributes, name ); };
+	root.querySelector = function ( selector ) {
+		return { '[data-pm-apply]': apply, '[data-pm-status]': status }[ selector ] || null;
+	};
+	return { root: root, apply: apply, status: status };
+}
+
 async function runWidget( options ) {
 	const storage = options.storage || new MemoryStorage();
 	const config = {
@@ -327,6 +360,17 @@ async function runWidget( options ) {
 	}
 
 	const dom = widgetDom( config );
+	// More Widgets, or a standalone adoption form, on the same page.
+	const others = ( options.others || [] ).map( function ( extra ) {
+		return widgetDom( Object.assign( {}, config, extra ) );
+	} );
+	const form = options.form ? formDom( options.form ) : null;
+	const roots = [ dom.root ].concat( others.map( function ( other ) { return other.root; } ), form ? [ form.root ] : [] );
+	if ( roots.length > 1 ) {
+		roots.forEach( function ( root, i ) { root.id = 'pm-' + ( i + 1 ); } );
+	}
+	dom.document.querySelectorAll = function ( selector ) { return selector === '.pm-wrap' ? roots : []; };
+	const listeners = {};
 	const calls = [];
 	const errors = [];
 	let graphIndex = 0;
@@ -380,12 +424,15 @@ async function runWidget( options ) {
 		localStorage: storage,
 		location: { hash: options.hash || '', pathname: '/cats/', search: '?a=1' },
 		history: { replaceState: function ( state, title, url ) { replaced.push( url ); } },
-		addEventListener: function () {}
+		addEventListener: function ( type, listener ) { ( listeners[ type ] = listeners[ type ] || [] ).push( listener ); }
 	};
 	window.window = window;
+	const clock = options.clock || { setTimeout: setTimeout, clearTimeout: clearTimeout };
 
 	const context = vm.createContext( {
 		document: dom.document,
+		setTimeout: clock.setTimeout,
+		clearTimeout: clock.clearTimeout,
 		fetch: fetchStub,
 		window: window
 	} );
@@ -397,10 +444,12 @@ async function runWidget( options ) {
 		role: dom.grid.getAttribute( 'role' )
 	};
 
-	await waitFor(
-		function () { return dom.grid.getAttribute( 'aria-busy' ) === 'false'; },
-		'widget did not reach a settled state'
-	);
+	if ( ! options.stalled ) {
+		await waitFor(
+			function () { return dom.grid.getAttribute( 'aria-busy' ) === 'false'; },
+			'widget did not reach a settled state'
+		);
+	}
 	await Promise.resolve();
 
 	return {
@@ -420,7 +469,13 @@ async function runWidget( options ) {
 		status: dom.status,
 		chips: dom.chips,
 		storage: storage,
-		replaced: replaced
+		replaced: replaced,
+		others: others,
+		form: form,
+		go: function ( hash ) {
+			window.location.hash = hash;
+			( listeners.hashchange || [] ).forEach( function ( listener ) { listener(); } );
+		}
 	};
 }
 
@@ -1237,7 +1292,7 @@ async function testBuiltinApplication() {
 	const posts = [];
 	const result = await openBuiltin( function ( request ) {
 		if ( request.url === TOKEN_URL ) {
-			assert.equal( request.method, 'GET' );
+			assert.equal( request.method, 'POST', 'the token is fetched in a way caches don\'t keep' );
 			return response( { token: '1700000000.abc' } );
 		}
 		posts.push( request );
@@ -1300,6 +1355,8 @@ async function testBuiltinApplication() {
 	await settle();
 	assert.equal( posts.length, 1, 'Submit must send once' );
 	assert.equal( posts[ 0 ].method, 'POST' );
+	assert.match( posts[ 0 ].payload.form, /^[a-f0-9]{32}$/, 'the form names itself, so a resend is not a second application' );
+	delete posts[ 0 ].payload.form;
 	assert.deepEqual( posts[ 0 ].payload, {
 		type: 'adoption',
 		token: '1700000000.abc',
@@ -1425,17 +1482,11 @@ const FORM_TOKEN_URL = TOKEN_URL + '?type=foster';
 async function runForm( options ) {
 	const storage = options.storage || new MemoryStorage();
 	const config = Object.assign( { type: 'foster', applyUrl: APPLY_URL, tokenUrl: FORM_TOKEN_URL, questions: options.questions, strings: options.strings || {} }, options.config || {} );
-	const apply = element();
-	apply.hidden = true;
-	const status = element();
-	const root = element();
-	root.setAttribute( 'data-pm-config', JSON.stringify( config ) );
-	root.setAttribute( 'data-pm-form', '' );
+	const dom = formDom( config );
+	const root = dom.root;
+	const apply = dom.apply;
+	const status = dom.status;
 	root.id = 'pm-7';
-	root.hasAttribute = function ( name ) { return Object.prototype.hasOwnProperty.call( root.attributes, name ); };
-	root.querySelector = function ( selector ) {
-		return { '[data-pm-apply]': apply, '[data-pm-status]': status }[ selector ] || null;
-	};
 	const calls = [];
 	const document = {
 		readyState: 'complete',
@@ -1449,7 +1500,7 @@ async function runForm( options ) {
 		calls.push( request );
 		return Promise.resolve( options.respond( request ) );
 	}
-	vm.runInContext( runtimeSource, vm.createContext( { document: document, fetch: fetchStub, window: window } ), { filename: runtimePath } );
+	vm.runInContext( runtimeSource, vm.createContext( { document: document, setTimeout: setTimeout, clearTimeout: clearTimeout, fetch: fetchStub, window: window } ), { filename: runtimePath } );
 	await settle();
 	return { root: root, apply: apply, status: status, calls: calls, storage: storage };
 }
@@ -1509,6 +1560,8 @@ async function testStandaloneFosterForm() {
 	await settle();
 	await settle();
 	assert.equal( posts.length, 1, 'Send posts once' );
+	assert.match( posts[ 0 ].payload.form, /^[a-f0-9]{32}$/ );
+	delete posts[ 0 ].payload.form;
 	assert.deepEqual( posts[ 0 ].payload, { type: 'foster', token: 'foster.t', website: '', pets: [], answers: { first_name: 'Robin', can_foster: [ 'kittens' ], agreement: true } }, 'a Foster form sends its type, its token, no pets and its answers' );
 	assert.match( result.apply.innerHTML, /Thank you![\s\S]*Got it, thanks\./, 'the thanks makes sense with no pet named' );
 	assert.doesNotMatch( result.apply.innerHTML, /Back to pets/, 'and offers no way back to a grid that isn\'t there' );
@@ -1599,6 +1652,8 @@ async function testNeedsFosterList() {
 	await settle();
 	await settle();
 	assert.equal( posts.length, 1 );
+	assert.match( posts[ 0 ].payload.form, /^[a-f0-9]{32}$/ );
+	delete posts[ 0 ].payload.form;
 	assert.deepEqual( posts[ 0 ].payload, { type: 'foster', token: 'foster.t', website: '', pets: [ { id: 'pl-0002', name: 'Fixture Two' } ], answers: { first_name: 'Robin', can_foster: [ 'adults' ], agreement: true } }, 'a foster application names that one Pet' );
 	assert.match( result.apply.innerHTML, /We received your application for Fixture Two\./ );
 	result.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
@@ -1703,6 +1758,7 @@ async function testApplyLinkFromPetPage() {
 	assert.deepEqual( ids( one ), [ 'pet-2' ], '#apply=ID selects that Pet' );
 	assert.equal( one.apply.hidden, false, 'and opens the form' );
 	assert.match( one.apply.innerHTML, /Juniper/, 'naming the Pet' );
+	assert.equal( one.apply.focusedIn, one.apply.innerHTML, 'with focus in it' );
 	one.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
 	assert.equal( one.apply.hidden, true, 'Cancel returns to the grid' );
 	assert.deepEqual( one.replaced, [ '/cats/?a=1' ], 'and clears the address, so a reload stays on the grid' );
@@ -1732,6 +1788,183 @@ async function testApplyLinkFromPetPage() {
 	assert.equal( plain.apply.hidden, false, 'plain #apply still opens the form with the Shortlist' );
 	assert.doesNotMatch( ( await open( '#apply', {} ) ).shortlist.innerHTML, /in this list/, 'and never mentions a missing Pet' );
 	assert.doesNotMatch( ( await open( '#other' ) ).shortlist.innerHTML, /in this list/, 'nor does an unrelated address' );
+}
+
+// A browser that won't store anything (or is full): picks last for the page view.
+async function testPicksWithoutStorage() {
+	const blocked = new MemoryStorage();
+	blocked.getItem = blocked.setItem = function () { throw new Error( 'SecurityError' ); };
+	const full = new MemoryStorage();
+	full.setItem( SHORTLIST_KEY, JSON.stringify( { v: 1, pets: [ { id: 'pick-03', name: 'Pick 03', photo: '', breed: '', age: '', org: organizationId, list: 'cat|adoptable', t: Date.now() } ] } ) );
+	full.setItem = function () { throw new Error( 'QuotaExceededError' ); };
+	for ( const [ name, storage, before ] of [ [ 'blocked', blocked, 0 ], [ 'full', full, 1 ] ] ) {
+		const result = await runWidget( { storage: storage, limit: 0, applications: BUILTIN, applyRespond: function () { return response( { token: 't.1' } ); }, respond: function () { return searchResponse( animals( 'Pick', 3 ) ); } } );
+		result.root.dispatch( 'click', { target: petAction( 'apply-pet', 'pick-01' ) } );
+		await settle();
+		assert.equal( result.apply.hidden, false, name + ' storage: a Card\'s Apply opens the form' );
+		assert.match( result.apply.innerHTML, /Pick 01/, name + ' storage: with its Pet' );
+		result.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
+		assert.match( result.shortlist.innerHTML, new RegExp( 'Apply \\(' + ( before + 1 ) + '\\)' ), name + ' storage: the pick is kept' );
+		result.root.dispatch( 'click', { target: actionTarget( 'shortlist-clear' ) } );
+		assert.doesNotMatch( result.shortlist.innerHTML, /Apply \(/, name + ' storage: and Clear clears it' );
+	}
+}
+
+// Several Widgets on a page share picks, but only one form is open at a time.
+async function testWidgetsShareAPage() {
+	const cats = [ { id: 'cat-1', name: 'Mochi' } ];
+	const dogs = [ { id: 'dog-1', name: 'Rex' } ];
+	const pick = { id: 'cat-1', name: 'Mochi', photo: '', breed: '', age: '', org: '', list: 'cat|adoptable', t: Date.now() };
+	const page = function ( hash, stored, more ) {
+		const storage = new MemoryStorage();
+		storage.setItem( SHORTLIST_KEY + ':pawlytics', JSON.stringify( { v: 1, pets: stored } ) );
+		return runWidget( Object.assign( { storage: storage, hash: hash, pets: cats, limit: 0, featured: 'newest', applications: BUILTIN, others: [ { featured: '', type: 'dog', pets: dogs }, { featured: '', type: 'cat' } ], applyRespond: function () { return response( { token: 't.1' } ); } }, more ) );
+	};
+	const open = function ( result ) {
+		return [ result ].concat( result.others ).map( function ( w ) { return ! w.apply.hidden; } );
+	};
+	const grids = function ( result ) {
+		return [ result ].concat( result.others ).map( function ( w ) { return ! w.grid.hidden; } );
+	};
+
+	const direct = await page( '#apply', [ pick ] );
+	assert.deepEqual( open( direct ), [ false, true, false ], '#apply opens one form: the first full list\'s, not a Featured strip\'s' );
+	direct.others[ 0 ].root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
+	assert.deepEqual( [ open( direct ), grids( direct ) ], [ [ false, false, false ], [ true, true, true ] ], 'Cancel leaves no form open and no list hidden' );
+
+	const clicked = await page( '', [ pick ] );
+	clicked.others[ 1 ].root.dispatch( 'click', { target: actionTarget( 'apply-open' ) } );
+	clicked.go( '#apply' );
+	assert.deepEqual( open( clicked ), [ false, false, true ], 'Apply opens the form of the Widget it is in, and the address change adds no other' );
+	clicked.others[ 0 ].root.dispatch( 'click', { target: petAction( 'apply-pet', 'dog-1' ) } );
+	assert.deepEqual( [ open( clicked ), grids( clicked ) ], [ [ false, true, false ], [ true, false, true ] ], 'a Card\'s Apply elsewhere moves the form there, bringing the other list back' );
+	assert.deepEqual( clicked.replaced, [], 'without touching the address' );
+	assert.match( clicked.others[ 0 ].apply.innerHTML, /Mochi[\s\S]*Rex/, 'with every pick' );
+	clicked.go( '' );
+	assert.deepEqual( open( clicked ), [ false, false, false ], 'Back closes it' );
+
+	const moved = await page( '#apply=cat-1', [] );
+	assert.deepEqual( open( moved ), [ false, false, true ], '#apply=ID opens the full list that has the Pet' );
+	moved.go( '#apply=dog-1' );
+	assert.deepEqual( [ open( moved ), grids( moved ) ], [ [ false, true, false ], [ true, false, true ] ], 'another Pet\'s address moves the form to its list' );
+	moved.go( '#apply=nope' );
+	assert.deepEqual( open( moved ), [ false, false, false ], 'a Pet listed nowhere closes it' );
+	const same = await page( '#apply=cat-1', [], { others: [], featured: '', pets: [ cats[ 0 ], { id: 'cat-2', name: 'Otis' } ] } );
+	same.go( '#apply=cat-2' );
+	assert.match( same.apply.innerHTML, /Mochi[\s\S]*Otis/, 'a second Pet from the same list joins the open form' );
+	assert.equal( same.apply.focusedIn, same.apply.innerHTML, 'and focus stays in it' );
+}
+
+// A standalone Adoption form follows the picks made beside it.
+async function testStandaloneFormBesideWidget() {
+	const posts = [];
+	const result = await runWidget( {
+		pets: [ { id: 'cat-1', name: 'Mochi' }, { id: 'cat-2', name: 'Otis' } ],
+		limit: 0,
+		applications: BUILTIN,
+		form: { type: 'adoption', source: 'pawlytics', applyUrl: APPLY_URL, tokenUrl: TOKEN_URL, questions: QUESTIONS },
+		applyRespond: function ( request ) {
+			if ( request.url === TOKEN_URL ) { return response( { token: 't.1' } ); }
+			posts.push( request );
+			return response( { ok: true, pets: [ 'Mochi' ] } );
+		}
+	} );
+	const form = result.form;
+	const press = function ( action ) { form.root.dispatch( 'click', { target: actionTarget( action ) } ); };
+	form.root.contains = function () { return true; };
+	assert.match( form.apply.innerHTML, /pm-apply-empty/, 'with nothing picked it says where to start' );
+	result.root.dispatch( 'change', { target: selectBox( 'cat-1', true ) } );
+	assert.match( form.apply.innerHTML, /Step 1 of 4[\s\S]*Mochi/, 'the first pick opens it, without a reload' );
+	result.root.dispatch( 'change', { target: selectBox( 'cat-2', true ) } );
+	assert.match( form.apply.innerHTML, /Mochi[\s\S]*Otis/, 'the next joins it' );
+	press( 'apply-next' );
+	const step = form.apply.innerHTML += '<!-- not redrawn -->';
+	result.root.dispatch( 'change', { target: selectBox( 'cat-2', false ) } );
+	assert.equal( form.apply.innerHTML, step, 'a step that shows no Pets is not redrawn under the visitor' );
+	form.root.dispatch( 'input', { target: field( 'first_name', 'Sam' ) } );
+	form.root.dispatch( 'input', { target: field( 'email', 'sam@example.test' ) } );
+	press( 'apply-next' );
+	form.root.dispatch( 'change', { target: field( 'home_type', 'house' ) } );
+	press( 'apply-next' );
+	form.root.dispatch( 'change', { target: field( 'agreement', '1', true ) } );
+	press( 'apply-submit' );
+	await settle();
+	await settle();
+	assert.equal( posts.length, 1 );
+	assert.match( form.apply.innerHTML, /Thank you/, 'sending clears the picks but keeps the thank-you on screen' );
+	const thanks = form.apply.innerHTML += '<!-- not redrawn -->';
+	result.root.dispatch( 'change', { target: selectBox( 'cat-2', true ) } );
+	assert.equal( form.apply.innerHTML, thanks, 'and so does picking again' );
+}
+
+// Nothing waits for ever, and a resend is recognisable.
+async function testTimeouts() {
+	const never = new Promise( function () {} );
+	const stalls = {
+		'a stalled connection': function () { return never; },
+		'a stalled body': function () { return { ok: true, status: 200, json: function () { return never; } }; }
+	};
+	for ( const name of Object.keys( stalls ) ) {
+		const clock = fakeClock();
+		const listing = await runWidget( { clock: clock, stalled: true, adoptapetUrl: 'https://www.adoptapet.com/x', respond: stalls[ name ] } );
+		await settle();
+		assert.deepEqual( clock.waiting(), [ 20000 ], name + ': the listing request has a limit' );
+		clock.fire();
+		await settle();
+		assert.match( listing.grid.innerHTML, /adoptapet\.com/, name + ': then the fallback links show' );
+	}
+
+	const clock = fakeClock();
+	const posts = [];
+	let answer = never;
+	const result = await runWidget( { clock: clock, limit: 0, applications: BUILTIN, respond: function () { return searchResponse( animals( 'Pick', 3 ) ); }, applyRespond: function ( request ) {
+		if ( request.url === TOKEN_URL ) { return response( { token: 't.1' } ); }
+		posts.push( request );
+		return answer;
+	} } );
+	const press = function ( action ) { result.root.dispatch( 'click', { target: actionTarget( action ) } ); };
+	result.root.dispatch( 'click', { target: petAction( 'apply-pet', 'pick-01' ) } );
+	await settle();
+	assert.deepEqual( clock.waiting(), [], 'an answered request leaves no timer' );
+	press( 'apply-next' );
+	result.root.dispatch( 'input', { target: field( 'first_name', 'Sam' ) } );
+	result.root.dispatch( 'input', { target: field( 'email', 'sam@example.test' ) } );
+	press( 'apply-next' );
+	result.root.dispatch( 'change', { target: field( 'home_type', 'house' ) } );
+	press( 'apply-next' );
+	result.root.dispatch( 'change', { target: field( 'agreement', '1', true ) } );
+	let late;
+	answer = new Promise( function ( resolve ) { late = resolve; } );
+	press( 'apply-submit' );
+	assert.match( result.apply.innerHTML, /Sending/ );
+	assert.deepEqual( clock.waiting(), [ 45000 ], 'sending has a longer limit' );
+	clock.fire();
+	await settle();
+	assert.match( result.apply.innerHTML, /role="alert"[\s\S]*Send application/, 'then the visitor is told, and can send again' );
+	late( response( { ok: true, pets: [ 'Pick 01' ] } ) );
+	await settle();
+	assert.doesNotMatch( result.apply.innerHTML, /Thank you/, 'an answer after that is ignored' );
+	answer = response( { ok: true, pets: [ 'Pick 01' ] } );
+	press( 'apply-submit' );
+	await settle();
+	await settle();
+	assert.match( result.apply.innerHTML, /Thank you/ );
+	assert.equal( posts[ 0 ].payload.form, posts[ 1 ].payload.form, 'a resend carries the same form id' );
+	press( 'apply-close' );
+	result.root.dispatch( 'click', { target: petAction( 'apply-pet', 'pick-02' ) } );
+	await settle();
+	for ( let i = 0; i < 3; i++ ) {
+		press( 'apply-next' );
+		result.root.dispatch( 'input', { target: field( 'first_name', 'Sam' ) } );
+		result.root.dispatch( 'input', { target: field( 'email', 'sam@example.test' ) } );
+		result.root.dispatch( 'change', { target: field( 'home_type', 'house' ) } );
+	}
+	press( 'apply-next' );
+	result.root.dispatch( 'change', { target: field( 'agreement', '1', true ) } );
+	press( 'apply-submit' );
+	await settle();
+	assert.equal( posts.length, 3 );
+	assert.notEqual( posts[ 2 ].payload.form, posts[ 0 ].payload.form, 'the next application has its own' );
 }
 
 /* ---- Adoption pending (Applications ticket 10) -------------------------- */
@@ -1977,6 +2210,10 @@ async function main() {
 	await testNeedsFosterEmptyAndLink();
 	await testBuiltinOpensFromHashAndCancels();
 	await testApplyLinkFromPetPage();
+	await testPicksWithoutStorage();
+	await testWidgetsShareAPage();
+	await testStandaloneFormBesideWidget();
+	await testTimeouts();
 	await testAdoptionPending();
 	await testHostedFormPrefill();
 	await testPawlytics();
