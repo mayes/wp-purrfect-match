@@ -186,6 +186,7 @@ function widgetDom( config ) {
 	const status = element();
 	const more = element();
 	const shortlist = element();
+	const bar = element();
 	const petIndex = element();
 	const apply = element();
 	apply.hidden = true;
@@ -215,6 +216,7 @@ function widgetDom( config ) {
 			'[data-pm-status]': status,
 			'[data-pm-more]': more,
 			'[data-pm-shortlist]': config.applications ? shortlist : null,
+			'[data-pm-shortlist-bar]': config.applications ? bar : null,
 			'[data-pm-apply]': ( config.applications && config.applications.adoptionFormMode === 'builtin' ) || ( config.foster && config.foster.mode === 'builtin' ) ? apply : null,
 			'.pm-controls': controlsSection
 		};
@@ -258,6 +260,7 @@ function widgetDom( config ) {
 		grid: grid,
 		more: more,
 		shortlist: shortlist,
+		bar: bar,
 		petIndex: petIndex,
 		apply: apply,
 		controlsSection: controlsSection,
@@ -427,6 +430,16 @@ async function runWidget( options ) {
 		addEventListener: function ( type, listener ) { ( listeners[ type ] = listeners[ type ] || [] ).push( listener ); }
 	};
 	window.window = window;
+	// A browser that can keep the bar in view; options.sticky lists the page's
+	// elements around the Widget, from the inside out, by their overflow.
+	if ( options.sticky ) {
+		window.CSS = { supports: function ( property, value ) { return property === 'overflow' && value === 'clip' && ! options.noClip; } };
+		window.getComputedStyle = function ( el ) { return { overflowX: el.overflow || 'visible', overflowY: el.overflow || 'visible' }; };
+		dom.document.body = { overflow: options.bodyOverflow };
+		dom.document.documentElement = { overflow: options.htmlOverflow };
+		dom.document.body.parentElement = dom.document.documentElement;
+		dom.root.parentElement = options.sticky.reduceRight( function ( parent, overflow ) { return { overflow: overflow, parentElement: parent }; }, dom.document.body );
+	}
 	const clock = options.clock || { setTimeout: setTimeout, clearTimeout: clearTimeout };
 
 	const context = vm.createContext( {
@@ -462,6 +475,7 @@ async function runWidget( options ) {
 		initial: initial,
 		more: dom.more,
 		shortlist: dom.shortlist,
+		bar: dom.bar,
 		petIndex: dom.petIndex,
 		apply: dom.apply,
 		controlsSection: dom.controlsSection,
@@ -1790,6 +1804,64 @@ async function testApplyLinkFromPetPage() {
 	assert.doesNotMatch( ( await open( '#other' ) ).shortlist.innerHTML, /in this list/, 'nor does an unrelated address' );
 }
 
+// Once something is picked, the picks and Apply sit in a bar after the Pets that stays in view.
+async function testPicksBar() {
+	const page = function ( more ) {
+		return runWidget( Object.assign( { sticky: [ 'visible' ], pets: [ { id: 'cat-1', name: 'Mochi' }, { id: 'cat-2', name: 'Otis' }, { id: 'cat-3', name: 'Rex' } ], limit: 0, applications: BUILTIN, applyRespond: function () { return response( { token: 't.1' } ); } }, more ) );
+	};
+	const pick = function ( w, id, on ) { w.root.dispatch( 'change', { target: selectBox( id, on ) } ); };
+	const w = await page();
+	assert.match( w.shortlist.innerHTML, /Select up to 2 pets/, 'nothing picked: the strip above the Pets says how' );
+	assert.equal( w.bar.innerHTML, '', 'and there is no bar' );
+	const strip = w.shortlist.innerHTML;
+	pick( w, 'cat-1', true );
+	assert.match( w.bar.innerHTML, /Selected: Mochi[\s\S]*Apply \(1\)[\s\S]*Clear/, 'a pick shows in the bar, with Apply and Clear' );
+	assert.equal( w.shortlist.innerHTML, strip, 'the strip stays as it was, so the Pets don\'t move under the visitor\'s finger' );
+	assert.ok( w.root.classList.contains( 'pm-picking' ), 'the Widget knows, to keep focused controls clear of the bar' );
+	pick( w, 'cat-2', true );
+	pick( w, 'cat-3', true );
+	assert.match( w.bar.innerHTML, /pm-shortlist-notice">You can select up to 2 pets/, 'a full Shortlist says so in the bar, where the visitor is' );
+	assert.doesNotMatch( w.shortlist.innerHTML, /pm-shortlist-notice/, 'and only there' );
+
+	w.root.dispatch( 'click', { target: actionTarget( 'apply-open' ) } );
+	await settle();
+	assert.deepEqual( [ w.bar.hidden, w.shortlist.hidden ], [ true, true ], 'the open form hides both' );
+	w.root.dispatch( 'click', { target: petAction( 'apply-remove', 'cat-2' ) } );
+	assert.equal( w.bar.hidden, true, 'and a change in it doesn\'t bring the bar back' );
+	w.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
+	assert.ok( ! w.bar.hidden && ! w.shortlist.hidden, 'Cancel brings both back' );
+	assert.match( w.bar.innerHTML, /Selected: Mochi</, 'up to date' );
+	assert.deepEqual( [ w.bar.focused, w.shortlist.focused ], [ true, false ], 'with focus on the bar, where the picks are' );
+	w.root.dispatch( 'click', { target: actionTarget( 'shortlist-clear' ) } );
+	assert.equal( w.bar.innerHTML, '', 'Clear removes the bar' );
+	assert.ok( ! w.root.classList.contains( 'pm-picking' ) );
+
+	const gone = await page( { hash: '#apply=nope' } );
+	assert.match( gone.shortlist.innerHTML, /in this list/, 'with nothing picked, a notice shows above the Pets' );
+	assert.equal( gone.shortlist.focused, true );
+
+	for ( const [ why, more ] of [
+		[ 'an element around the Widget clips its content', { sticky: [ 'visible', 'hidden' ] } ],
+		[ 'one scrolls', { sticky: [ 'auto' ] } ],
+		[ 'html and body both clip, so body no longer lends its overflow to the page', { bodyOverflow: 'hidden', htmlOverflow: 'hidden' } ],
+		[ 'the browser has no overflow: clip', { noClip: true } ]
+	] ) {
+		const old = await page( more );
+		pick( old, 'cat-1', true );
+		assert.match( old.shortlist.innerHTML, /Selected: Mochi[\s\S]*Apply \(1\)/, 'the bar can\'t stay in view when ' + why + ': picks show in the strip, as before' );
+		assert.equal( old.bar.innerHTML, '' );
+		old.root.dispatch( 'click', { target: actionTarget( 'apply-open' ) } );
+		await settle();
+		old.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
+		assert.ok( ! old.shortlist.hidden, 'and the strip comes back after the form' );
+	}
+	for ( const more of [ { bodyOverflow: 'hidden' }, { sticky: [ 'clip', 'visible' ] } ] ) {
+		const fine = await page( more );
+		pick( fine, 'cat-1', true );
+		assert.match( fine.bar.innerHTML, /Mochi/, 'overflow on body alone, or clip, doesn\'t stop the bar: ' + JSON.stringify( more ) );
+	}
+}
+
 // A browser that won't store anything (or is full): picks last for the page view.
 async function testPicksWithoutStorage() {
 	const blocked = new MemoryStorage();
@@ -2249,6 +2321,7 @@ async function main() {
 	await testBuiltinOpensFromHashAndCancels();
 	await testApplyLinkFromPetPage();
 	await testPicksWithoutStorage();
+	await testPicksBar();
 	await testWidgetsShareAPage();
 	await testPicksBesideAnOpenForm();
 	await testStandaloneFormBesideWidget();

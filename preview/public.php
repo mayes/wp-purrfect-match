@@ -152,7 +152,7 @@ She still greets every visitor at the door.</p></div>
 						<div class="pm-apply-nav"><button type="button" class="pm-btn" data-pm-action="apply-back">Back</button><button type="button" class="pm-link-btn" data-pm-action="apply-close">Cancel</button><button type="submit" class="pm-btn pm-btn-brand" data-pm-action="apply-next">Next</button></div>
 					</form></div>
 				<?php endif; ?>
-				<?php if ( $shortlist && ! $apply ) : ?><div class="pm-shortlist" data-pm-shortlist><p class="pm-shortlist-names"><strong>Selected: <?php echo htmlspecialchars( $pets[0][0] . ', ' . $pets[1][0] ); ?></strong></p><div class="pm-shortlist-actions"><?php if ( ! $paused ) : ?><a class="pm-btn pm-btn-brand" href="#" target="_blank" rel="noopener noreferrer">Apply (2)<span class="pm-sr-only"> (opens in a new tab)</span></a><?php endif; ?><button type="button" class="pm-link-btn" data-pm-action="shortlist-clear">Clear</button></div></div><?php endif; ?>
+				<?php if ( $shortlist && ! $apply ) : ?><div class="pm-shortlist" data-pm-shortlist><p class="pm-shortlist-hint">Select up to 3 pets to apply for together</p></div><?php endif; ?>
 				<div class="pm-grid" role="<?php echo in_array( $state, array( 'empty', 'error' ), true ) ? 'region' : 'list'; ?>"<?php echo $apply ? ' hidden' : ''; ?>>
 					<?php if ( 'loading' === $state ) : ?>
 						<?php for ( $i = 0; $i < count( $pets ); $i++ ) : ?>
@@ -182,6 +182,7 @@ She still greets every visitor at the door.</p></div>
 						<?php endforeach; ?>
 					<?php endif; ?>
 				</div>
+				<?php if ( $shortlist && ! $apply ) : ?><div class="pm-shortlist pm-shortlist-bar" data-pm-shortlist-bar><p class="pm-shortlist-names"><strong>Selected: <?php echo htmlspecialchars( $pets[0][0] . ', ' . $pets[1][0] ); ?></strong></p><div class="pm-shortlist-actions"><?php if ( ! $paused ) : ?><a class="pm-btn pm-btn-brand" href="#" target="_blank" rel="noopener noreferrer">Apply (2)<span class="pm-sr-only"> (opens in a new tab)</span></a><?php endif; ?><button type="button" class="pm-link-btn" data-pm-action="shortlist-clear">Clear</button></div></div><?php endif; ?>
 				<?php if ( in_array( $state, array( 'ready', 'story' ), true ) && ! $featured ) : ?><div class="pm-more"><button type="button" class="pm-btn pm-btn-brand">Load more pets</button></div><?php endif; ?>
 				<?php if ( ! $featured ) : ?><footer class="pm-footer"><span><?php echo $pawlytics ? 'Listings from our own records' : 'Listings provided by Petfinder'; ?></span><span>Made with care for adoptable pets.</span></footer><?php endif; ?>
 			</div>

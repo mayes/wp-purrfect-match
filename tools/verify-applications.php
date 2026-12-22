@@ -130,8 +130,10 @@ pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' 
 list( $link_html ) = pm_apps_render();
 pm_apps_same( 1, substr_count( $link_html, '<div class="pm-shortlist" data-pm-shortlist></div>' ), 'with the module on, the Widget must carry one Shortlist strip' );
 pm_apps_true( false === strpos( $module_off_html, 'data-pm-shortlist' ), 'with the module off, there must be no Shortlist strip' );
-$without_strip = str_replace( "<div class=\"pm-shortlist\" data-pm-shortlist></div>\n\t\t\t", '', $link_html );
-pm_apps_same( $strip_config( $module_off_html ), $strip_config( $without_strip ), 'the module may add only the Shortlist strip in Link mode' );
+pm_apps_true( 1 === preg_match( '#data-pm-grid[^>]*></div>\s*<div class="pm-shortlist pm-shortlist-bar" data-pm-shortlist-bar></div>#', $link_html ), 'and the bar that keeps the picks in view, right after the Pets' );
+pm_apps_true( false === strpos( $module_off_html, 'pm-shortlist-bar' ), 'which is only there with the module on' );
+$without_strip = str_replace( array( "<div class=\"pm-shortlist\" data-pm-shortlist></div>\n\t\t\t", "<div class=\"pm-shortlist pm-shortlist-bar\" data-pm-shortlist-bar></div>\n\t\t\t" ), '', $link_html );
+pm_apps_same( $strip_config( $module_off_html ), $strip_config( $without_strip ), 'the module may add only the Shortlist strip and bar in Link mode' );
 pm_apps_true( false !== strpos( $module_off_html, "</div>\n\t\t\t<div class=\"pm-grid\"" ) || false !== strpos( $module_off_html, "\t\t\t<div class=\"pm-grid\"" ), 'the grid must keep its original indentation' );
 pm_apps_true( false === strpos( $module_off_html, "\t\t\t\t\t\t<div class=\"pm-grid\"" ), 'the module must not leave stray whitespace before the grid' );
 

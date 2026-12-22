@@ -194,7 +194,8 @@ if ( $pm_show_org_website ) {
 			<?php endif; ?><?php if ( isset( $config['applications']['applyUrl'] ) || isset( $config['foster']['applyUrl'] ) ) : ?><div class="pm-apply" data-pm-apply hidden></div>
 			<?php endif; ?><?php /* The one live region sits outside the filters, which hide while a form is open. */ ?><div class="pm-sr-only" data-pm-status role="status" aria-live="polite" aria-atomic="true"></div>
 			<div class="pm-grid" data-pm-grid role="list" aria-labelledby="<?php echo esc_attr( $pm_results_id ); ?>" aria-busy="false"></div>
-			<?php if ( $pm_index ) : echo Purrfect_Match_Pet_Pages::index_html(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- each value escaped in index_html(). ?><?php endif; ?><noscript>
+			<?php if ( isset( $config['applications'] ) ) : /* The picks, kept in view below the Pets. */ ?><div class="pm-shortlist pm-shortlist-bar" data-pm-shortlist-bar></div>
+			<?php endif; ?><?php if ( $pm_index ) : echo Purrfect_Match_Pet_Pages::index_html(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- each value escaped in index_html(). ?><?php endif; ?><noscript>
 				<div class="pm-state">
 					<h4 class="pm-state-title"><?php echo $pm_needs_foster ? esc_html__( 'Turn on JavaScript to see the pets needing a foster', 'purrfect-match' ) : esc_html__( 'Turn on JavaScript to see our adoptable pets', 'purrfect-match' ); ?></h4>
 					<p class="pm-state-text"><?php echo $pm_index ? esc_html__( 'Every pet is listed above.', 'purrfect-match' ) : esc_html__( 'The live listings load in your browser.', 'purrfect-match' ); ?></p>
