@@ -4,7 +4,7 @@ Tags: petfinder, adoption, pets, animal shelter, rescue
 Requires at least: 5.6
 Tested up to: 6.8
 Requires PHP: 7.0
-Stable tag: 1.9.0
+Stable tag: 1.9.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -315,6 +315,10 @@ subject to Petfinder's terms and policies:
 
 == Changelog ==
 
+= 1.9.1 =
+* Improvement: with Applications on, the pets a visitor picks and the Apply button stay at the bottom of the screen while they browse, instead of scrolling out of view. In themes that don't allow it, they show above the pets as before.
+* Clear your page cache after updating, so visitors get the new layout.
+
 = 1.9.0 =
 * Important: if your site has its own CSS for this plugin, a rule like `.pm-title { … }` now needs the wrapper in front: `.pm-wrap .pm-title { … }`.
 * Important: with Applications or Pawlytics in use, deleting the plugin also deletes every stored application and Pet page. Export the applications you need first.
@@ -441,6 +445,9 @@ subject to Petfinder's terms and policies:
 * Initial release: shortcode, settings page, client-side Petfinder GraphQL data layer, and the filterable "Find your purr-fect match" grid.
 
 == Upgrade Notice ==
+
+= 1.9.1 =
+Picked pets and the Apply button now stay in view while visitors browse. Only affects sites with Applications on.
 
 = 1.9.0 =
 Adds optional applications, foster forms and a Pawlytics source, all off by default, and stops themes restyling the widget. If you wrote your own CSS for this plugin, put .pm-wrap in front of each rule.
