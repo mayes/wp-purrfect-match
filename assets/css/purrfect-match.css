@@ -1311,6 +1311,9 @@
 .pm-wrap .pm-pet-index[hidden] { display: none; }
 .pm-wrap.pm-pet-panel { margin: calc(var(--pm-unit) * 1.5) 0; }
 .pm-wrap.pm-pet-panel :where(p) { margin: var(--pm-unit) 0; }
+/* Staff only: why this Pet page has no Apply. */
+.pm-wrap .pm-staff-note { padding: calc(var(--pm-unit) * .75) var(--pm-unit); border: 1px dashed var(--pm-subtle); border-radius: calc(var(--pm-unit) * .5); color: var(--pm-ink); font-size: calc(var(--pm-unit) * .9); }
+.pm-wrap .pm-staff-note a { color: inherit; text-decoration: underline !important; }
 .pm-wrap .pm-pet-facts { display: grid; grid-template-columns: max-content 1fr; gap: calc(var(--pm-unit) * .35) var(--pm-unit); margin: 0 0 var(--pm-unit); }
 .pm-wrap .pm-pet-facts dt { font-weight: 700; }
 .pm-wrap .pm-pet-facts dd { margin: 0; }

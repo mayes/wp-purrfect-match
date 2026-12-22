@@ -93,6 +93,9 @@ Values for `type`, `status`, and `sort` are case-insensitive.
    press **Test connection**, then **Sync now**.
 3. Pets sync every 15 minutes through Pawlytics' change feed, with a full read
    daily. Each gets a Pet page under the **Pet page address** (default `pets`).
+4. With the Built-in Adoption form, choose your main list's page under
+   **Applications → Listing page**. **Apply to adopt** on a Pet page then opens
+   the form there with that pet picked. The list must include that kind of pet.
 
 Extra shortcodes and attributes (Pawlytics only):
 

@@ -861,6 +861,48 @@ pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_
 pm_pl_true( false === strpos( $hooks->add_details( '' ), 'Apply to adopt' ), 'with the form Off there is no Apply' );
 pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY, 'adoption_form_url' => 'https://forms.example.test/adopt' ) );
 pm_pl_true( false !== strpos( $hooks->add_details( '' ), 'Apply to adopt' ), 'with Applications off, a configured hosted form still gets its Apply link, as on Cards' );
+
+// Built-in form: Apply opens the form on the Listing page, naming the Pet.
+$lp_opts = $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY, 'applications' => 1, 'adoption_form_mode' => 'builtin' );
+$lp_caps = isset( $GLOBALS['pm_wp']['caps'] ) ? $GLOBALS['pm_wp']['caps'] : array();
+$GLOBALS['pm_wp']['posts'][990001] = array( 'post_type' => 'page', 'post_title' => 'Our cats', 'post_name' => 'our-cats', 'post_status' => 'publish' );
+$GLOBALS['pm_wp']['caps'] = array();
+pm_wp_save_settings( $lp_opts );
+pm_pl_true( false === strpos( $hooks->add_details( '' ), 'Apply to adopt' ) && false === strpos( $hooks->add_details( '' ), 'Listing page' ), 'Built-in with no Listing page: no Apply, and visitors aren\'t told why' );
+$GLOBALS['pm_wp']['caps'] = array( 'manage_options' );
+pm_pl_true( 1 === preg_match( '#pm-staff-note.*Listing page.*<a href="[^"]*options-general\.php\?page=#s', $hooks->add_details( '' ) ), 'but an administrator is, with a link to the settings' );
+$GLOBALS['pm_wp']['caps'] = array();
+pm_wp_save_settings( $lp_opts + array( 'listing_page' => 990001 ) );
+$lp_html = $hooks->add_details( '' );
+pm_pl_true( 1 === preg_match( '#<a class="pm-cta pm-cta-adopt" href="https://example\.test/pets/our-cats/\#apply=' . $PET_A . '">Apply to adopt</a>#', $lp_html ), 'Built-in with a Listing page: Apply goes there, naming the Pet, in the same tab' );
+$GLOBALS['pm_wp']['caps'] = array( 'manage_options' );
+pm_pl_true( false === strpos( $hooks->add_details( '' ), 'pm-staff-note' ), 'and the administrator\'s note is gone' );
+$GLOBALS['pm_wp']['caps'] = array();
+ob_start();
+( new Purrfect_Match_Settings() )->render_field( array( 'key' => 'listing_page', 'type' => 'page', 'desc' => 'Help' ) );
+$lp_field = ob_get_clean();
+pm_pl_true( 1 === preg_match( '#^<select aria-describedby="pm_listing_page_description" name=.purrfect_match_options\[listing_page\]. id=.pm_listing_page.><option value="0">— None —</option>.*<option value="990001" selected="selected">Our cats</option>#', $lp_field ), 'the setting lists published pages, with the saved one chosen and its help linked' );
+$GLOBALS['pm_wp']['posts'][990001]['post_status'] = 'draft';
+pm_pl_true( false === strpos( $hooks->add_details( '' ), 'Apply to adopt' ), 'an unpublished Listing page is never linked' );
+$GLOBALS['pm_wp']['posts'][990001]['post_status'] = 'publish';
+$GLOBALS['pm_wp']['posts'][990001]['post_type']   = 'post';
+pm_pl_true( false === strpos( $hooks->add_details( '' ), 'Apply to adopt' ), 'nor anything but a page' );
+$GLOBALS['pm_wp']['posts'][990001]['post_type'] = 'page';
+update_option( Purrfect_Match_Applications::PENDING_OPTION, array( $PET_A ) );
+pm_pl_true( false !== strpos( $hooks->add_details( '' ), 'Apply to adopt' ), 'a pending Pet can still be applied for as a backup' );
+pm_wp_save_settings( $lp_opts + array( 'listing_page' => 990001, 'pending_locked' => 1 ) );
+$GLOBALS['pm_wp']['caps'] = array( 'manage_options' );
+pm_pl_true( false === strpos( $hooks->add_details( '' ), 'Apply to adopt' ), 'unless the site locks pending Pets' );
+pm_wp_save_settings( $lp_opts + array( 'pending_locked' => 1 ) );
+pm_pl_true( false === strpos( $hooks->add_details( '' ), 'pm-staff-note' ), 'where a missing Listing page isn\'t the reason, so there is no note' );
+$GLOBALS['pm_wp']['caps'] = array();
+update_option( Purrfect_Match_Applications::PENDING_OPTION, array() );
+foreach ( array( 'off', 'link' ) as $lp_mode ) {
+	pm_wp_save_settings( array( 'adoption_form_mode' => $lp_mode, 'listing_page' => 990001 ) + $lp_opts );
+	pm_pl_true( false === strpos( $hooks->add_details( '' ), 'Apply to adopt' ), $lp_mode . ' mode never links to the Listing page' );
+}
+unset( $GLOBALS['pm_wp']['posts'][990001] );
+$GLOBALS['pm_wp']['caps'] = $lp_caps;
 pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) );
 $GLOBALS['pm_wp']['query'] = array();
 

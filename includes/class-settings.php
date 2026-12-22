@@ -91,6 +91,7 @@ class Purrfect_Match_Settings {
 			'adoption_wording'            => array(),
 			'pending_locked'              => 0,
 			'adoption_prefill_param'      => '',
+			'listing_page'                => 0,
 			// Foster: the same settings as Adoption, for its own form.
 			'foster_form_mode'            => self::FORM_MODE_LINK,
 			'foster_form_url'             => '',
@@ -149,6 +150,21 @@ class Purrfect_Match_Settings {
 			return null;
 		}
 		return in_array( $options['adoption_form_mode'], self::form_modes(), true ) ? $options['adoption_form_mode'] : self::defaults()['adoption_form_mode'];
+	}
+
+	/**
+	 * The Listing page's address: where a Pet page's Apply button opens the
+	 * built-in Adoption form. '' unless it is a published page.
+	 *
+	 * @return string
+	 */
+	public static function listing_page_url() {
+		$options = self::get_options();
+		$page    = $options['listing_page'] > 0 ? get_post( (int) $options['listing_page'] ) : null;
+		if ( ! $page || 'page' !== $page->post_type || 'publish' !== $page->post_status ) {
+			return '';
+		}
+		return (string) get_permalink( $page->ID );
 	}
 
 	/**
@@ -716,6 +732,7 @@ class Purrfect_Match_Settings {
 		$applications_fields = array(
 			'applications'                => array( __( 'Applications', 'purrfect-match' ), 'checkbox', __( 'Control how visitors apply for pets. Off by default; with it off, the widget works exactly as before.', 'purrfect-match' ) ),
 			'adoption_form_mode'          => array( __( 'Adoption form', 'purrfect-match' ), 'form_mode', __( 'Off pauses applications and shows your message. Link sends visitors to your Adoption form URL. Built-in opens a step-by-step application in the Widget and keeps each one as a private Application on this site.', 'purrfect-match' ) ),
+			'listing_page'                => array( __( 'Listing page', 'purrfect-match' ), 'page', __( 'Pawlytics with the Built-in Adoption form only. The page with your main [purrfect_match] list. "Apply to adopt" on a pet\'s own page opens the form there, with that pet picked. Without it, those pages have no Apply button.', 'purrfect-match' ) ),
 			'shortlist_cap'               => array( __( 'Pets per adoption application', 'purrfect-match' ), 'number', __( 'The most pets one adoption application can include. A foster application names one pet at most.', 'purrfect-match' ) ),
 			'applications_paused_message' => array( __( 'Adoption paused message', 'purrfect-match' ), 'text', __( 'Shown instead of Apply while the Adoption form is Off.', 'purrfect-match' ) ),
 			'adoption_prefill_param'      => array( __( 'Hosted form prefill field', 'purrfect-match' ), 'text', __( 'Link mode only. The query parameter your form uses to prefill a field, e.g. prefill_Pets for an Airtable field named Pets, or entry.1234567 for Google Forms. Apply then fills it with the selected pets, as "Name (ID 123), …". Leave empty to open the form unprefilled.', 'purrfect-match' ) ),
@@ -931,6 +948,24 @@ class Purrfect_Match_Settings {
 				);
 				break;
 
+			case 'page':
+				$select = (string) wp_dropdown_pages(
+					array(
+						'echo'              => 0,
+						'id'                => esc_attr( $id ),
+						'name'              => esc_attr( $name ),
+						'selected'          => (int) $value,
+						'show_option_none'  => esc_html__( '— None —', 'purrfect-match' ),
+						'option_none_value' => '0',
+					)
+				);
+				if ( '' === $select ) {
+					echo '<em id="' . esc_attr( $id ) . '">' . esc_html__( 'Publish a page first, then choose it here.', 'purrfect-match' ) . '</em>';
+				} else {
+					echo preg_replace( '/^\s*<select /', '<select' . $describedby . ' ', $select, 1 ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Core markup; the attribute is assembled from an escaped internal ID.
+				}
+				break;
+
 			case 'secret':
 				Purrfect_Match_Pawlytics::render_key_field( $id, $name, $describedby );
 				break;
@@ -1043,6 +1078,7 @@ class Purrfect_Match_Settings {
 		$out['pending_locked']              = empty( $input['pending_locked'] ) ? 0 : 1;
 		$prefill                            = isset( $input['adoption_prefill_param'] ) && is_scalar( $input['adoption_prefill_param'] ) ? sanitize_text_field( (string) $input['adoption_prefill_param'] ) : '';
 		$out['adoption_prefill_param']      = trim( mb_substr( $prefill, 0, 100 ) ); // Cut, then trim; encoded where used.
+		$out['listing_page']                = isset( $input['listing_page'] ) && is_scalar( $input['listing_page'] ) ? absint( $input['listing_page'] ) : 0;
 		$mode                               = isset( $input['adoption_form_mode'] ) && is_scalar( $input['adoption_form_mode'] ) ? (string) $input['adoption_form_mode'] : '';
 		$out['adoption_form_mode']          = in_array( $mode, self::form_modes(), true ) ? $mode : $defaults['adoption_form_mode'];
 		$out['shortlist_cap']               = isset( $input['shortlist_cap'] ) ? max( 1, min( self::SHORTLIST_CAP_MAX, absint( $input['shortlist_cap'] ) ) ) : $defaults['shortlist_cap'];

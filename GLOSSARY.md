@@ -40,6 +40,10 @@ _Avoid_: Species, category
 One rendered instance of the shortcode on a page: banner, **Filters**, grid of **Cards**, and footer.
 _Avoid_: Grid, embed, block
 
+**Listing page**:
+The page a site picks in settings as the home of its main **Widget**. **Apply** on a **Pet page** opens the built-in **Adoption form** there, naming that **Pet**.
+_Avoid_: main page, adoption page
+
 **Pet page**:
 A page on the **Organization**'s own site for one **Pet**: photos, **Story**, details and Apply. Exists when the **Listing source** is Pawlytics or Managed in WordPress, and stays as a **Success story** after adoption.
 _Avoid_: Profile (Petfinder's page), detail page

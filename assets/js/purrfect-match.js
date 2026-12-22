@@ -96,6 +96,44 @@
 	var SHORTLIST_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days.
 	var shortlistListeners = [];
 
+	// A Pet page's Apply button links to the Listing page as #apply=ID. Each
+	// Widget with the built-in form offers itself here; one of them answers.
+	var applyTargets = [];
+
+	// The ID in #apply=ID; null for any other address.
+	function applyHashId() {
+		var match = /^#apply=(.*)$/.exec( ( window.location && window.location.hash ) || '' );
+		if ( ! match ) {
+			return null;
+		}
+		try {
+			return decodeURIComponent( match[ 1 ] );
+		} catch ( e ) {
+			return '';
+		}
+	}
+
+	function openApplyFromHash() {
+		var id = applyHashId();
+		if ( id === null || ! applyTargets.length ) {
+			return;
+		}
+		// The full list answers before a Featured strip.
+		var targets = applyTargets.filter( function ( target ) {
+			return ! target.featured;
+		} ).concat( applyTargets.filter( function ( target ) {
+			return target.featured;
+		} ) );
+		var listing = targets.filter( function ( target ) {
+			return target.lists( id );
+		} );
+		if ( listing.length ) {
+			listing[ 0 ].apply( id );
+		} else {
+			targets[ 0 ].missing();
+		}
+	}
+
 	function readShortlist() {
 		try {
 			var obj = JSON.parse( window.localStorage.getItem( SHORTLIST_KEY ) || 'null' );
@@ -1604,7 +1642,7 @@
 				return [ root.querySelector( '.pm-controls' ), grid, shortlistEl, moreEl ];
 			},
 			onClose: function () {
-				if ( window.location && window.location.hash === '#apply' && window.history && window.history.replaceState ) {
+				if ( window.location && ( window.location.hash === '#apply' || applyHashId() !== null ) && window.history && window.history.replaceState ) {
 					window.history.replaceState( null, '', window.location.pathname + window.location.search );
 				}
 				if ( shortlistEl && shortlistEl.focus ) {
@@ -1651,8 +1689,47 @@
 			window.addEventListener( 'hashchange', function () {
 				if ( window.location.hash === '#apply' ) {
 					applyForm.open();
+				} else if ( applyHashId() !== null ) {
+					openApplyFromHash(); // Every Widget hears this; opening twice does nothing.
 				} else {
 					applyForm.close();
+				}
+			} );
+		}
+
+		// Pawlytics only: Petfinder Pets have no page here to link from, and
+		// their list isn't loaded yet when the address is read.
+		if ( applyForm && cfg.source === 'pawlytics' ) {
+			var showStrip = function () {
+				renderShortlist();
+				shortlistEl.setAttribute( 'tabindex', '-1' );
+				shortlistEl.focus();
+			};
+			applyTargets.push( {
+				featured: !! cfg.featured,
+				lists: function ( id ) {
+					return cats.some( function ( cat ) {
+						return String( cat.id ) === id;
+					} );
+				},
+				apply: function ( id ) {
+					var cat = cats.filter( function ( c ) {
+						return String( c.id ) === id;
+					} )[ 0 ];
+					if ( isLocked( id ) ) {
+						notify( message( 'petPendingLocked', '{name} already has an approved application', { name: cat.name } ) );
+					} else if ( ! isSelected( id ) ) {
+						setSelected( id, true );
+					}
+					if ( isSelected( id ) ) {
+						openApply();
+					} else {
+						showStrip(); // The notice there says why.
+					}
+				},
+				missing: function () {
+					notify( message( 'petNotInList', 'That pet isn\'t in this list. Choose a pet below to apply.' ) );
+					showStrip();
 				}
 			} );
 		}
@@ -2405,5 +2482,6 @@
 				initWidget( root );
 			}
 		} );
+		openApplyFromHash();
 	} );
 }());

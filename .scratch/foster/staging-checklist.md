@@ -62,6 +62,9 @@ Needs Pawlytics as the Listing source and at least one cat marked "needs foster"
 - [ ] Open a Pet page that has no Widget on it. The photos are a small grid, the facts line up, and buttons use your Brand color.
 - [ ] `[purrfect_match_adopted]`, `[purrfect_match_org]` and `[purrfect_match_form]` (Link and Off) are styled on a page of their own.
 - [ ] Publish a memorial for a pet that died. It shows with `[purrfect_match_adopted show="memorial"]`, and **nowhere** among the pets to adopt or foster: not in the grid, a Featured strip or the Foster listing.
+- [ ] Built-in Adoption form: open a Pet page while logged in as an administrator. With no **Listing page** chosen, a dashed note says visitors can't apply. A visitor sees neither the note nor a button.
+- [ ] Choose your main list's page in **Settings → Purrfect Match → Applications → Listing page**. **Apply to adopt** on a Pet page now opens the form on that page, with that pet picked. Cancel, then reload: the list shows, not the form.
+- [ ] With other pets already selected, Apply on a Pet page adds that pet to them. At the limit, it says to unselect one first.
 
 ## 5. Privacy text (ticket 05)
 

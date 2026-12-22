@@ -574,6 +574,21 @@ if ( ! function_exists( 'get_permalink' ) ) {
 		return 'https://example.test/pets/' . ( isset( $post['post_name'] ) ? $post['post_name'] : $id ) . '/';
 	}
 }
+if ( ! function_exists( 'wp_dropdown_pages' ) ) {
+	// Published pages only, as in WordPress; '' when there are none.
+	function wp_dropdown_pages( $args ) {
+		$html = '';
+		foreach ( isset( $GLOBALS['pm_wp']['posts'] ) ? $GLOBALS['pm_wp']['posts'] : array() as $id => $post ) {
+			if ( 'page' === $post['post_type'] && ( ! isset( $post['post_status'] ) || 'publish' === $post['post_status'] ) ) {
+				$html .= '<option value="' . (int) $id . '"' . ( (int) $args['selected'] === (int) $id ? ' selected="selected"' : '' ) . '>' . esc_html( $post['post_title'] ) . '</option>';
+			}
+		}
+		if ( '' === $html ) {
+			return '';
+		}
+		return "<select name='" . esc_attr( $args['name'] ) . "' id='" . esc_attr( $args['id'] ) . "'><option value=\"" . esc_attr( $args['option_none_value'] ) . '">' . $args['show_option_none'] . '</option>' . $html . '</select>';
+	}
+}
 if ( ! function_exists( 'get_the_title' ) ) {
 	function get_the_title( $id ) {
 		return isset( $GLOBALS['pm_wp']['posts'][ $id ]['post_title'] ) ? $GLOBALS['pm_wp']['posts'][ $id ]['post_title'] : '';

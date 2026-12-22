@@ -330,6 +330,7 @@ async function runWidget( options ) {
 	const calls = [];
 	const errors = [];
 	let graphIndex = 0;
+	const replaced = [];
 
 	function fetchStub( url, init ) {
 		const request = {
@@ -377,7 +378,8 @@ async function runWidget( options ) {
 			error: function () { errors.push( Array.from( arguments ).join( ' ' ) ); }
 		},
 		localStorage: storage,
-		location: { hash: options.hash || '' },
+		location: { hash: options.hash || '', pathname: '/cats/', search: '?a=1' },
+		history: { replaceState: function ( state, title, url ) { replaced.push( url ); } },
 		addEventListener: function () {}
 	};
 	window.window = window;
@@ -417,7 +419,8 @@ async function runWidget( options ) {
 		root: dom.root,
 		status: dom.status,
 		chips: dom.chips,
-		storage: storage
+		storage: storage,
+		replaced: replaced
 	};
 }
 
@@ -1681,6 +1684,56 @@ async function testBuiltinOpensFromHashAndCancels() {
 	assert.equal( empty.apply.hidden, false, 'and opens the form' );
 }
 
+// A Pet page's Apply button: the Listing page opens the form with that Pet.
+async function testApplyLinkFromPetPage() {
+	const pets = [ { id: 'pet-1', name: 'Mochi', url: 'https://example.test/pets/mochi/' }, { id: 'pet-2', name: 'Juniper', url: 'https://example.test/pets/juniper/' } ];
+	const kept = { id: 'old-1', name: 'Clover', photo: '', breed: '', age: '', org: '', list: 'dog|adoptable', t: Date.now() };
+	const open = function ( hash, applications, stored, more ) {
+		const storage = new MemoryStorage();
+		if ( stored ) {
+			storage.setItem( SHORTLIST_KEY + ':pawlytics', JSON.stringify( { v: 1, pets: stored } ) );
+		}
+		return runWidget( Object.assign( { storage: storage, hash: hash, pets: pets, applications: Object.assign( {}, BUILTIN, applications ), applyRespond: function () { return response( { token: 't.1' } ); } }, more ) );
+	};
+	const ids = function ( result ) {
+		return JSON.parse( result.storage.getItem( SHORTLIST_KEY + ':pawlytics' ) || '{"pets":[]}' ).pets.map( function ( p ) { return p.id; } );
+	};
+
+	const one = await open( '#apply=pet-2' );
+	assert.deepEqual( ids( one ), [ 'pet-2' ], '#apply=ID selects that Pet' );
+	assert.equal( one.apply.hidden, false, 'and opens the form' );
+	assert.match( one.apply.innerHTML, /Juniper/, 'naming the Pet' );
+	one.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
+	assert.equal( one.apply.hidden, true, 'Cancel returns to the grid' );
+	assert.deepEqual( one.replaced, [ '/cats/?a=1' ], 'and clears the address, so a reload stays on the grid' );
+
+	const added = await open( '#apply=pet-1', {}, [ kept ] );
+	assert.deepEqual( ids( added ), [ 'old-1', 'pet-1' ], 'earlier picks stay' );
+	const again = await open( '#apply=pet-1', {}, [ Object.assign( {}, kept, { id: 'pet-1', list: 'cat|adoptable' } ) ] );
+	assert.deepEqual( ids( again ), [ 'pet-1' ], 'a Pet already picked is not added twice or dropped' );
+	assert.equal( again.apply.hidden, false, 'and the form still opens' );
+
+	const full = await open( '#apply=pet-1', { shortlistCap: 1 }, [ kept ] );
+	assert.deepEqual( ids( full ), [ 'old-1' ], 'a full Shortlist is left alone' );
+	assert.equal( full.apply.hidden, true, 'and no form opens without the Pet asked for' );
+	assert.match( full.shortlist.innerHTML, /Unselect one to add Mochi/, 'the visitor is told why' );
+
+	const locked = await open( '#apply=pet-1', { pendingIds: [ 'pet-1' ], pendingSelectable: false } );
+	assert.equal( locked.apply.hidden, true, 'a locked Pet opens no form' );
+	assert.match( locked.shortlist.innerHTML, /Mochi already has an approved application/, 'and says so' );
+
+	for ( const hash of [ '#apply=pet-9', '#apply=%E0%A4%A', '#apply=' ] ) {
+		const missing = await open( hash, {}, [ kept ] );
+		assert.equal( missing.apply.hidden, true, hash + ': a Pet not listed here opens no form' );
+		assert.deepEqual( ids( missing ), [ 'old-1' ], hash + ': and changes no picks' );
+		assert.match( missing.shortlist.innerHTML, /pet isn(&#0?39;|')t in this list/, hash + ': and says so' );
+	}
+	const plain = await open( '#apply', {}, [ kept ] );
+	assert.equal( plain.apply.hidden, false, 'plain #apply still opens the form with the Shortlist' );
+	assert.doesNotMatch( ( await open( '#apply', {} ) ).shortlist.innerHTML, /in this list/, 'and never mentions a missing Pet' );
+	assert.doesNotMatch( ( await open( '#other' ) ).shortlist.innerHTML, /in this list/, 'nor does an unrelated address' );
+}
+
 /* ---- Adoption pending (Applications ticket 10) -------------------------- */
 
 function cardOf( html, id ) {
@@ -1923,6 +1976,7 @@ async function main() {
 	await testNeedsFosterList();
 	await testNeedsFosterEmptyAndLink();
 	await testBuiltinOpensFromHashAndCancels();
+	await testApplyLinkFromPetPage();
 	await testAdoptionPending();
 	await testHostedFormPrefill();
 	await testPawlytics();

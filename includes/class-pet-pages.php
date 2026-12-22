@@ -436,7 +436,7 @@ class Purrfect_Match_Pet_Pages {
 
 	/**
 	 * The details panel: sex, good-with flags, an Adoption pending badge and
-	 * an Apply button (hosted-form mode).
+	 * an Apply button (the hosted form, or the built-in one on the Listing page).
 	 *
 	 * @param int $post_id Pet post.
 	 * @return string HTML.
@@ -499,6 +499,15 @@ class Purrfect_Match_Pet_Pages {
 				$opts['adoption_form_url']
 			);
 			$html .= '<p><a class="pm-cta pm-cta-adopt" href="' . esc_url( $apply ) . '" target="_blank" rel="noopener noreferrer">' . esc_html__( 'Apply to adopt', 'purrfect-match' ) . '<span class="pm-sr-only"> ' . esc_html__( '(opens in a new tab)', 'purrfect-match' ) . '</span></a></p>';
+		}
+		if ( ! $locked && '' !== $pl && Purrfect_Match_Settings::FORM_MODE_BUILTIN === $mode ) {
+			// The built-in form lives in the Widget. A #fragment, so page caches and search engines see one address.
+			$listing = Purrfect_Match_Settings::listing_page_url();
+			if ( '' !== $listing ) {
+				$html .= '<p><a class="pm-cta pm-cta-adopt" href="' . esc_url( $listing . '#apply=' . rawurlencode( $pl ) ) . '">' . esc_html__( 'Apply to adopt', 'purrfect-match' ) . '</a></p>';
+			} elseif ( current_user_can( 'manage_options' ) ) {
+				$html .= '<p class="pm-staff-note">' . esc_html__( 'Only administrators see this: visitors can\'t apply from this page until you choose a Listing page.', 'purrfect-match' ) . ' <a href="' . esc_url( admin_url( 'options-general.php?page=' . Purrfect_Match_Settings::PAGE ) ) . '">' . esc_html__( 'Open settings', 'purrfect-match' ) . '</a></p>';
+			}
 		}
 		// The rescue's results, on every listed Pet's page.
 		$html .= Purrfect_Match_Success_Stories::gallery_html( 'adopted', 4, __( 'Recently adopted', 'purrfect-match' ) );
