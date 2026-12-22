@@ -150,6 +150,25 @@
 		}
 	}
 
+	// Whether something inside root can stick to the bottom of the screen. Not
+	// when an element around it clips or scrolls: it would stick to that instead.
+	function canStick( root ) {
+		if ( ! window.CSS || ! window.CSS.supports || ! window.getComputedStyle || ! window.CSS.supports( 'overflow', 'clip' ) ) {
+			return false; // The Widget's own frame clips with overflow: clip.
+		}
+		function clips( el ) {
+			var style = window.getComputedStyle( el );
+			return /auto|scroll|hidden|overlay/.test( style.overflowX + ' ' + style.overflowY );
+		}
+		for ( var el = root.parentElement; el && el !== document.body && el !== document.documentElement; el = el.parentElement ) {
+			if ( clips( el ) ) {
+				return false;
+			}
+		}
+		// Overflow on body alone applies to the page; with html's set too, to body itself.
+		return ! ( clips( document.body ) && clips( document.documentElement ) );
+	}
+
 	// Leave #apply behind without a jump or another entry in the history.
 	function clearApplyHash() {
 		if ( window.location && ( window.location.hash === '#apply' || applyHashId() !== null ) && window.history && window.history.replaceState ) {
@@ -1436,6 +1455,10 @@
 		// Shortlist: only with the Applications module on.
 		var apps = ( cfg.applications && typeof cfg.applications === 'object' ) ? cfg.applications : null;
 		var shortlistEl = apps ? root.querySelector( '[data-pm-shortlist]' ) : null;
+		// The picks and Apply: a bar after the Pets that stays in view, or the
+		// strip above them where a bar can't (or in a page cached before it existed).
+		var barEl = shortlistEl ? root.querySelector( '[data-pm-shortlist-bar]' ) : null;
+		var picksEl = barEl && canStick( root ) ? barEl : shortlistEl;
 		// Built-in mode: the application form, shown in place of the grid.
 		var applyEl = shortlistEl && apps.adoptionFormMode === 'builtin' && apps.applyUrl ? root.querySelector( '[data-pm-apply]' ) : null;
 		var shortlistCap = apps && apps.shortlistCap > 0 ? apps.shortlistCap : 3;
@@ -1691,9 +1714,16 @@
 				box.checked = !! findPet( pets, box.getAttribute( 'data-pm-select' ) );
 			} );
 			var notice = shortlistNotice ? '<p class="pm-shortlist-notice">' + escapeHtml( shortlistNotice ) + '</p>' : '';
+			var hint = '<p class="pm-shortlist-hint">' + escapeHtml( message( 'shortlistHint', 'Select up to {max} pets to apply for together', { max: shortlistCap } ) ) + '</p>';
+			root.classList.toggle( 'pm-picking', picksEl !== shortlistEl && pets.length > 0 );
 			if ( ! pets.length ) {
-				shortlistEl.innerHTML = notice + '<p class="pm-shortlist-hint">' + escapeHtml( message( 'shortlistHint', 'Select up to {max} pets to apply for together', { max: shortlistCap } ) ) + '</p>';
+				picksEl.innerHTML = '';
+				shortlistEl.innerHTML = notice + hint;
 				return;
+			}
+			if ( picksEl !== shortlistEl ) {
+				// Left as it was: taking it away would move the Pets under the visitor's finger.
+				shortlistEl.innerHTML = hint;
 			}
 			var names = pets.map( function ( pet ) {
 				return pet.name;
@@ -1708,10 +1738,19 @@
 				action = '<a class="pm-btn pm-btn-brand" href="' + escapeHtml( safeUrl( formUrl ) ) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml( message( 'shortlistApply', 'Apply ({count})', { count: pets.length } ) ) +
 					'<span class="pm-sr-only"> ' + escapeHtml( message( 'newTab', '(opens in a new tab)' ) ) + '</span></a>';
 			}
-			shortlistEl.innerHTML = notice +
+			picksEl.innerHTML = notice +
 				'<p class="pm-shortlist-names"><strong>' + escapeHtml( message( 'shortlistSelected', 'Selected: {names}', { names: names } ) ) + '</strong></p>' +
 				'<div class="pm-shortlist-actions">' + action +
 				'<button type="button" class="pm-link-btn" data-pm-action="shortlist-clear">' + escapeHtml( message( 'shortlistClear', 'Clear' ) ) + '</button></div>';
+		}
+
+		// Focus whichever of the two has something to say.
+		function focusPicks() {
+			var el = readShortlist().length ? picksEl : shortlistEl;
+			if ( el && el.focus ) {
+				el.setAttribute( 'tabindex', '-1' );
+				el.focus();
+			}
 		}
 
 		if ( shortlistEl ) {
@@ -1741,14 +1780,11 @@
 			petsRequired: true,
 			isPending: isPending,
 			hide: function () {
-				return [ root.querySelector( '.pm-controls' ), grid, shortlistEl, moreEl ];
+				return [ root.querySelector( '.pm-controls' ), grid, shortlistEl, moreEl ].concat( picksEl !== shortlistEl ? [ picksEl ] : [] );
 			},
 			onClose: function () {
 				clearApplyHash();
-				if ( shortlistEl && shortlistEl.focus ) {
-					shortlistEl.setAttribute( 'tabindex', '-1' );
-					shortlistEl.focus();
-				}
+				focusPicks();
 			},
 			pets: {
 				read: readShortlist,
@@ -1795,8 +1831,7 @@
 			shortlistListeners.push( applyForm.refresh );
 			var showStrip = function () {
 				renderShortlist();
-				shortlistEl.setAttribute( 'tabindex', '-1' );
-				shortlistEl.focus();
+				focusPicks();
 			};
 			applyTarget = {
 				byId: cfg.source === 'pawlytics',
