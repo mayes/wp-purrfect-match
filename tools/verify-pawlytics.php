@@ -1259,6 +1259,27 @@ $serve_gone( array( $o['e'] ) );
 $run = Purrfect_Match_Pawlytics_Sync::run();
 pm_pl_same( array( '/changes', '/pets?status=adoptable&limit=100', '/pets?status=in-foster&limit=100', '/organization' ), pm_s4_urls(), 'a Pet whose outcome is settled costs no more requests' );
 pm_pl_same( array( 'publish', 0 ), array( $GLOBALS['pm_wp']['posts'][ $P['b'] ]['post_status'], $run['unpublished'] ), 'and a memorial staff published is not taken down again' );
+// A memorial is a tribute: it never puts the Pet back among those looking for a home.
+update_post_meta( $P['b'], '_pm_pl_needs_foster', '1' );
+pm_pl_same( 'adoptable', get_post_meta( $P['b'], '_pm_pl_status', true ), '(its last known status still says adoptable: the outcome is what counts)' );
+list( $html_m, $config_m ) = pm_pl_render();
+pm_pl_same( array( 'Outcome Cat E' ), array_column( $config_m['pets'], 'name' ), 'a published memorial is not a Card' );
+foreach ( array( 'newest', 'longest', 'foster', 'staff' ) as $pick ) {
+	pm_pl_true( ! in_array( 'Outcome Cat B', array_column( Purrfect_Match_Pet_Pages::featured( $pick, 12 ), 'name' ), true ), 'nor in a Featured strip (' . $pick . ')' );
+}
+pm_pl_same( array(), Purrfect_Match_Pet_Pages::needing_foster(), 'nor on the Foster listing' );
+pm_pl_true( false === strpos( $html_m, 'outcome-cat-b-' ), 'nor in the no-script list of Pets' );
+pm_pl_true( false !== strpos( $html_m, 'outcome-cat-a-' ), 'where an adopted Pet\'s page is still linked' );
+pm_pl_same( array( 'Outcome Cat B' ), array_column( Purrfect_Match_Success_Stories::entries( 'died', 12 ), 'name' ), 'it shows in the memorial section only' );
+// An adopted Pet whose last status was never refreshed is not offered either.
+update_post_meta( $P['a'], '_pm_pl_status', 'adoptable' );
+pm_pl_true( ! in_array( 'Outcome Cat A', array_column( Purrfect_Match_Pet_Pages::cards(), 'name' ), true ), 'an adopted Pet is never a Card, whatever status is stored' );
+update_post_meta( $P['a'], '_pm_pl_status', 'adopted' );
+// One staff publish again after an outcome Pawlytics didn't make clear is theirs to list.
+$GLOBALS['pm_wp']['posts'][ $P['d'] ]['post_status'] = 'publish';
+pm_pl_true( in_array( 'Outcome Cat D', array_column( Purrfect_Match_Pet_Pages::cards(), 'name' ), true ), 'a Pet staff publish again after an unclear outcome is a Card, as the notice says' );
+$GLOBALS['pm_wp']['posts'][ $P['d'] ]['post_status'] = 'draft';
+delete_post_meta( $P['b'], '_pm_pl_needs_foster' );
 $GLOBALS['pm_wp']['posts'][ $P['b'] ]['post_status'] = 'draft';
 
 // Staff decide: publishing or trashing clears the open decision; other changes don't.
@@ -1699,7 +1720,7 @@ $kept_org = get_option( Purrfect_Match_Pawlytics_Org::OPTION );
 pm_pl_true( isset( $GLOBALS['pm_wp']['shortcodes']['purrfect_match_org'] ), 'the [purrfect_match_org] shortcode is registered' );
 $org_sc = new Purrfect_Match_Pawlytics_Org();
 $all    = $org_sc->render_shortcode( array() );
-pm_pl_true( 0 === strpos( $all, '<div class="pm-wrap pm-org">' ), 'it prints the details in the plugin\'s wrapper' );
+pm_pl_true( 0 === strpos( $all, '<div class="pm-wrap pm-org" style="--pm-brand: #e93396; --pm-brand-rgb: 233, 51, 150; --pm-on-brand: #1b1714;">' ), 'it prints the details in the plugin\'s wrapper' );
 foreach ( array(
 	'<img class="pm-org-logo" src="https://img.example.test/logo.png" alt="Example &lt;b&gt;Rescue&lt;/b&gt; &amp; Friends logo"',
 	'<p class="pm-org-name">Example &lt;b&gt;Rescue&lt;/b&gt; &amp; Friends</p>',
@@ -1713,13 +1734,13 @@ foreach ( array(
 	pm_pl_true( false !== strpos( $all, $piece ), 'it prints ' . strip_tags( substr( $piece, 0, 40 ) ) . '… escaped' );
 }
 pm_pl_true( false === strpos( $all, '<b>' ) && false === strpos( $all, '<i>' ), 'no markup from Pawlytics gets through' );
-pm_pl_same( '<div class="pm-wrap pm-org"><p class="pm-org-phone"><a href="tel:5550100199">(555) 010-0199</a></p><p class="pm-org-name">Example &lt;b&gt;Rescue&lt;/b&gt; &amp; Friends</p></div>', $org_sc->render_shortcode( array( 'show' => 'phone, NAME, bogus' ) ), 'show= picks the fields, in its order, ignoring unknown ones' );
+pm_pl_same( '<div class="pm-wrap pm-org" style="--pm-brand: #e93396; --pm-brand-rgb: 233, 51, 150; --pm-on-brand: #1b1714;"><p class="pm-org-phone"><a href="tel:5550100199">(555) 010-0199</a></p><p class="pm-org-name">Example &lt;b&gt;Rescue&lt;/b&gt; &amp; Friends</p></div>', $org_sc->render_shortcode( array( 'show' => 'phone, NAME, bogus' ) ), 'show= picks the fields, in its order, ignoring unknown ones' );
 update_option( Purrfect_Match_Pawlytics_Org::OPTION, array( 'name' => 'Only Name', 'about' => '', 'mission' => '', 'phone' => '', 'email' => '', 'website' => '', 'address' => array(), 'logo' => '', 'time' => time() ) );
-pm_pl_same( '<div class="pm-wrap pm-org"><p class="pm-org-name">Only Name</p></div>', $org_sc->render_shortcode( array() ), 'missing values print nothing' );
+pm_pl_same( '<div class="pm-wrap pm-org" style="--pm-brand: #e93396; --pm-brand-rgb: 233, 51, 150; --pm-on-brand: #1b1714;"><p class="pm-org-name">Only Name</p></div>', $org_sc->render_shortcode( array() ), 'missing values print nothing' );
 pm_pl_same( '<span class="pm-org-fallback">Call us</span>', $org_sc->render_shortcode( array( 'show' => 'phone', 'fallback' => 'Call us' ) ), 'and when nothing asked for is there, the fallback shows instead' );
 pm_pl_same( '', $org_sc->render_shortcode( array( 'show' => 'phone' ) ), 'or nothing, without one' );
 update_option( Purrfect_Match_Pawlytics_Org::OPTION, array( 'name' => 'Old Copy', 'phone' => 'ask at the desk' ) );
-pm_pl_same( '<div class="pm-wrap pm-org"><p class="pm-org-name">Old Copy</p><p class="pm-org-phone">ask at the desk</p></div>', $org_sc->render_shortcode( array( 'show' => 'name,phone,email' ) ), 'an older, partial copy prints what it has, and a phone with no number is text, not a call link' );
+pm_pl_same( '<div class="pm-wrap pm-org" style="--pm-brand: #e93396; --pm-brand-rgb: 233, 51, 150; --pm-on-brand: #1b1714;"><p class="pm-org-name">Old Copy</p><p class="pm-org-phone">ask at the desk</p></div>', $org_sc->render_shortcode( array( 'show' => 'name,phone,email' ) ), 'an older, partial copy prints what it has, and a phone with no number is text, not a call link' );
 pm_pl_same( array( '@type' => 'AnimalShelter', 'name' => 'Old Copy', 'telephone' => 'ask at the desk' ), Purrfect_Match_Pawlytics_Org::publisher( array( 'org_name' => '', 'org_website' => '' ) ), 'and makes a publisher without notices' );
 delete_option( Purrfect_Match_Pawlytics_Org::OPTION );
 pm_pl_same( '<span class="pm-org-fallback">&lt;b&gt;Soon&lt;/b&gt;</span>', $org_sc->render_shortcode( array( 'fallback' => '<b>Soon</b>' ) ), 'with nothing kept yet, the fallback (escaped)' );
@@ -2114,7 +2135,7 @@ pm_pl_true( false === strpos( json_encode( $GLOBALS['pm_wp']['meta'] ), 'SENTINE
 // The shortcode.
 pm_pl_true( isset( $GLOBALS['pm_wp']['shortcodes']['purrfect_match_adopted'] ), 'the [purrfect_match_adopted] shortcode is registered' );
 $ss = new Purrfect_Match_Success_Stories();
-pm_pl_true( 0 === strpos( $ss->render_shortcode( array() ), '<div class="pm-wrap pm-adopted-wrap"><ul class="pm-adopted">' ), 'it prints the wall in the plugin\'s wrapper' );
+pm_pl_true( 0 === strpos( $ss->render_shortcode( array() ), '<div class="pm-wrap pm-adopted-wrap" style="--pm-brand: #e93396; --pm-brand-rgb: 233, 51, 150; --pm-on-brand: #1b1714;"><ul class="pm-adopted">' ), 'it prints the wall in the plugin\'s wrapper' );
 pm_pl_same( 1, substr_count( $ss->render_shortcode( array( 'limit' => '1' ) ), '<li>' ), 'limit picks how many' );
 pm_pl_same( '<p class="pm-adopted-fallback">Soon &amp; more</p>', $ss->render_shortcode( array( 'show' => 'memorial', 'fallback' => 'Soon & more' ) ), 'no memorial is shown unless staff publish one' );
 $GLOBALS['pm_wp']['posts'][ $sp['d'] ]['post_status'] = 'publish';
@@ -2165,6 +2186,60 @@ $dpage = ( new Purrfect_Match_Pet_Pages() )->add_details( '' );
 pm_pl_true( false !== strpos( $dpage, 'Forever loved.' ) && false === strpos( $dpage, 'Adopted' ) && false === strpos( $dpage, 'Apply to adopt' ) && false === strpos( $dpage, 'pm-pet-facts' ), 'a memorial page shows its tribute only: no adoption label, no facts, no Apply' );
 pm_pl_true( false !== strpos( $cpage, 'pm-pet-facts' ), '(a Success story keeps its facts)' );
 $GLOBALS['pm_wp']['query'] = array();
+
+// Every page that prints this plugin's markup gets its stylesheet.
+$pm_plugin = Purrfect_Match::instance();
+$pm_styled = function ( $render ) {
+	$GLOBALS['pm_wp']['styles'] = array();
+	$html = (string) $render();
+	return array( in_array( 'purrfect-match', $GLOBALS['pm_wp']['styles'], true ), $html );
+};
+// In the head, before anything is painted: a Pet page, and any post holding one of the shortcodes.
+$pm_head = function ( $content, $singular = '' ) use ( $pm_plugin, $pm_styled ) {
+	$GLOBALS['wp_query']       = (object) array( 'posts' => array( (object) array( 'post_content' => $content ) ) );
+	$GLOBALS['pm_wp']['query'] = array( 'singular' => $singular, 'id' => 0, 'loop' => false );
+	$styled                    = $pm_styled( function () use ( $pm_plugin ) { $pm_plugin->register_assets(); } );
+	$GLOBALS['pm_wp']['query'] = array();
+	unset( $GLOBALS['wp_query'] );
+	return $styled[0];
+};
+pm_pl_true( $pm_head( 'A story.', 'pm_pet' ), 'a Pet page loads the stylesheet in the head' );
+foreach ( array( '[purrfect_match]', '[purrfect_match limit="4"]', '[purrfect_match_form type="foster"]', '[purrfect_match_adopted]', '[purrfect_match_org show="name"]' ) as $code ) {
+	pm_pl_true( $pm_head( 'Hello ' . $code ), 'and so does a post holding ' . $code );
+}
+pm_pl_true( ! $pm_head( 'We have [purrfect_match_stat show="available"] cats.', 'page' ), 'a lone figure is plain text: it needs no stylesheet' );
+pm_pl_true( ! $pm_head( 'Nothing here.', 'post' ), 'other pages are not charged for it' );
+// Wherever a builder or widget area prints them, too late for the head.
+$GLOBALS['pm_wp']['query'] = array( 'singular' => 'pm_pet', 'id' => $sp['a'], 'loop' => true );
+list( $styled_page, $page_html ) = $pm_styled( function () { return ( new Purrfect_Match_Pet_Pages() )->add_details( '' ); } );
+pm_pl_true( $styled_page, 'the Pet page\'s details bring the stylesheet with them' );
+$GLOBALS['pm_wp']['query'] = array( 'singular' => 'post', 'id' => $sp['a'], 'loop' => true );
+pm_pl_true( ! $pm_styled( function () { return ( new Purrfect_Match_Pet_Pages() )->add_details( 'x' ); } )[0], 'another post\'s content doesn\'t' );
+$GLOBALS['pm_wp']['query'] = array();
+list( $styled_wall, $wall_html ) = $pm_styled( function () use ( $ss ) { return $ss->render_shortcode( array() ); } );
+pm_pl_true( $styled_wall && false !== strpos( $wall_html, 'pm-adopted-wrap' ), 'so does the Adopted gallery' );
+$pm_kept = $GLOBALS['pm_wp']['options'][ Purrfect_Match_Settings::OPTION ];
+pm_wp_save_settings( $base + array( 'listing_source' => 'petfinder' ) );
+pm_pl_same( array( false, '<p class="pm-adopted-fallback">Soon</p>' ), $pm_styled( function () use ( $ss ) { return $ss->render_shortcode( array( 'fallback' => 'Soon' ) ); } ), 'a gallery with only its fallback text brings nothing' );
+$GLOBALS['pm_wp']['options'][ Purrfect_Match_Settings::OPTION ] = $pm_kept;
+( new Purrfect_Match_Settings() )->sanitize( array() ); // Clears the options cache.
+$GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Org::OPTION ] = array( 'name' => 'Example Rescue' );
+list( $styled_org, $org_html ) = $pm_styled( function () { return ( new Purrfect_Match_Pawlytics_Org() )->render_shortcode( array() ); } );
+pm_pl_true( $styled_org && false !== strpos( $org_html, 'Example Rescue' ), 'so do the organization details' );
+// In the site's own Brand color, as in the Widget.
+$pm_opts = $GLOBALS['pm_wp']['options'][ Purrfect_Match_Settings::OPTION ];
+pm_wp_save_settings( array_merge( $pm_opts, array( 'brand' => '#1a6b54' ) ) );
+$GLOBALS['pm_wp']['query'] = array( 'singular' => 'pm_pet', 'id' => $sp['a'], 'loop' => true );
+$green = ( new Purrfect_Match_Pet_Pages() )->add_details( '' );
+$GLOBALS['pm_wp']['query'] = array();
+$green_style = 'style="--pm-brand: #1a6b54; --pm-brand-rgb: 26, 107, 84; --pm-on-brand: ' . Purrfect_Match_Settings::brand_tokens( '#1a6b54' )['contrast'] . ';"';
+pm_pl_true( 0 === strpos( $green, '<div class="pm-wrap pm-pet-panel" ' . $green_style . '>' ), 'a Pet page uses the site\'s Brand color' );
+pm_pl_true( 0 === strpos( $ss->render_shortcode( array() ), '<div class="pm-wrap pm-adopted-wrap" ' . $green_style . '>' ), 'and so does the Adopted gallery' );
+$GLOBALS['pm_wp']['options'][ Purrfect_Match_Settings::OPTION ]['brand'] = 'red; background: url(x)';
+( new Purrfect_Match_Settings() )->sanitize( array() ); // Clears the options cache.
+pm_pl_true( 0 === strpos( $ss->render_shortcode( array() ), '<div class="pm-wrap pm-adopted-wrap" style="--pm-brand: #e93396;' ), 'a stored color that isn\'t one falls back to the default' );
+$GLOBALS['pm_wp']['options'][ Purrfect_Match_Settings::OPTION ] = $pm_opts;
+( new Purrfect_Match_Settings() )->sanitize( array() );
 
 // Returned to the rescue: Bee leaves the gallery and its Success story goes back to a draft.
 $s11_gone( array( $s11['a'], $s11['b'] ), array() );

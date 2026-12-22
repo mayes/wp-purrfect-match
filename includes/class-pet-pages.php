@@ -65,6 +65,18 @@ class Purrfect_Match_Pet_Pages {
 	}
 
 	/**
+	 * Whether a Pet's page is a Success story (adopted) or a memorial (died):
+	 * it is no longer looking for a home. Other outcomes don't count, because
+	 * staff publish such a Pet again to say it is still theirs.
+	 *
+	 * @param int $post_id Pet post.
+	 * @return bool
+	 */
+	protected static function is_settled( $post_id ) {
+		return in_array( (string) get_post_meta( $post_id, Purrfect_Match_Pet_Outcomes::META_OUTCOME, true ), array( 'adopted', 'died' ), true );
+	}
+
+	/**
 	 * A plain-text Story from post content (staff may have edited it).
 	 *
 	 * @param string $content Post content.
@@ -208,6 +220,11 @@ class Purrfect_Match_Pet_Pages {
 		foreach ( self::post_ids() as $post_id ) {
 			$post = get_post( $post_id );
 			if ( ! $post ) {
+				continue;
+			}
+			// A Success story or a memorial is never a Card. The outcome decides, not
+			// the status: a Pet that died keeps the last status it was listed with.
+			if ( self::is_settled( $post_id ) ) {
 				continue;
 			}
 			// Only Pets that can be adopted are Cards (adopted Pets keep their page as a Success story).
@@ -388,7 +405,8 @@ class Purrfect_Match_Pet_Pages {
 	/**
 	 * Plain server-rendered links to every published Pet page (whatever the
 	 * Animal type setting), so they can be found without running JavaScript.
-	 * The script hides this list once it has painted the Cards.
+	 * Memorials are left out: this list reads as the Pets to adopt. The script
+	 * hides it once it has painted the Cards.
 	 *
 	 * @return string HTML ('' when there are none).
 	 */
@@ -396,7 +414,7 @@ class Purrfect_Match_Pet_Pages {
 		$html = '';
 		foreach ( self::post_ids() as $post_id ) {
 			$post = get_post( $post_id );
-			if ( $post ) {
+			if ( $post && 'died' !== (string) get_post_meta( $post_id, Purrfect_Match_Pet_Outcomes::META_OUTCOME, true ) ) {
 				$html .= '<li><a href="' . esc_url( (string) get_permalink( $post_id ) ) . '">' . esc_html( self::title( $post ) ) . '</a></li>';
 			}
 		}
@@ -448,11 +466,12 @@ class Purrfect_Match_Pet_Pages {
 			}
 		}
 
-		$html    = '<div class="pm-wrap pm-pet-panel">' . self::gallery_html( $post_id );
+		Purrfect_Match::instance()->enqueue_style();
+		$html    = '<div class="pm-wrap pm-pet-panel" style="' . esc_attr( Purrfect_Match_Settings::brand_style() ) . '">' . self::gallery_html( $post_id );
 		$pl      = (string) get_post_meta( $post_id, '_pm_pl_id', true );
 		$outcome = (string) get_post_meta( $post_id, Purrfect_Match_Pet_Outcomes::META_OUTCOME, true );
 		// A Success story (adopted) or a memorial staff chose to publish (died): no Apply, no badge but its own.
-		if ( 'adopted' === $outcome || 'died' === $outcome ) {
+		if ( self::is_settled( $post_id ) ) {
 			if ( 'adopted' === $outcome ) {
 				$html .= '<p class="pm-adopted-row"><span class="pm-adopted-badge">' . esc_html( Purrfect_Match_Success_Stories::adopted_label( $post_id ) ) . '</span></p>';
 			}

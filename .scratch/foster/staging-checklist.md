@@ -53,6 +53,12 @@ Needs Pawlytics as the Listing source and at least one cat marked "needs foster"
 - [ ] **Off:** the Foster paused message shows, and Cards offer only "Meet {name}".
 - [ ] With no cats needing a foster (unflag them in Pawlytics and Sync now), the page says "No pets need a foster right now", with an "Offer to foster" button.
 
+## 4b. Pet pages and memorials (Pawlytics)
+
+- [ ] Open a Pet page that has no Widget on it. The photos are a small grid, the facts line up, and buttons use your Brand color.
+- [ ] `[purrfect_match_adopted]`, `[purrfect_match_org]` and `[purrfect_match_form]` (Link and Off) are styled on a page of their own.
+- [ ] Publish a memorial for a pet that died. It shows with `[purrfect_match_adopted show="memorial"]`, and **nowhere** among the pets to adopt or foster: not in the grid, a Featured strip or the Foster listing.
+
 ## 5. Privacy text (ticket 05)
 
 - [ ] Settings → Privacy → Policy guide: the Purrfect Match text mentions offering to foster.

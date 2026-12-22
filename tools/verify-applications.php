@@ -1495,6 +1495,14 @@ pm_apps_true( null === $f_link_config && false !== strpos( $f_link, 'data-pm-for
 pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => 'link' ) );
 pm_apps_true( false !== strpos( pm_apps_form( array( 'type' => 'adoption' ) )[0], 'href="https://rescue.example.org/apply/"' ), 'Link: Adoption links its own form' );
 
+// Whatever the mode, the form brings its stylesheet; printing nothing brings none.
+foreach ( array( 'off' => true, 'link' => true, 'builtin' => true, 'module off' => false ) as $f_mode => $f_wants ) {
+	pm_wp_save_settings( $base + array( 'applications' => 'module off' === $f_mode ? '0' : '1', 'foster_form_mode' => 'module off' === $f_mode ? 'off' : $f_mode, 'foster_form_url' => 'https://forms.example.test/foster' ) );
+	$GLOBALS['pm_wp']['styles'] = array();
+	pm_apps_form( array( 'type' => 'foster' ) );
+	pm_apps_same( $f_wants, in_array( 'purrfect-match', $GLOBALS['pm_wp']['styles'], true ), 'stylesheet for a form that is: ' . $f_mode );
+}
+
 // Tokens: each type signs its own; Adoption's are unchanged.
 pm_apps_same( '1700000000.' . wp_hash( 'pm_apply|1700000000', 'nonce' ), Purrfect_Match_Applications::issue_token( 1700000000 ), 'an Adoption token is signed as before' );
 pm_apps_same( Purrfect_Match_Applications::issue_token( 1700000000 ), Purrfect_Match_Applications::issue_token( 1700000000, 'adoption' ), 'whether or not the type is named' );

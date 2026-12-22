@@ -37,6 +37,7 @@
  *   $GLOBALS['pm_wp']['is_admin']        true: is_admin() answers true
  *   $GLOBALS['pm_wp']['screen']          admin screen id for get_current_screen() ('' for none)
  *   $GLOBALS['pm_wp']['query']           the request: array( 'singular' => post type|'', 'id' => int, 'loop' => bool ) for is_singular/get_the_ID
+ *   $GLOBALS['pm_wp']['styles']          stylesheets enqueued: list of handles
  *   $GLOBALS['pm_wp']['policy']          privacy-policy text added: plugin name => text
  *   get_posts() understands post_type, post_status ('any' leaves out trash and
  *   auto-draft, as WordPress does; or a list), fields ids, posts_per_page, paged,
@@ -79,6 +80,7 @@ $GLOBALS['pm_wp'] = array(
 	'roles'        => array( 'administrator' => array() ),
 	'actions'      => array(),
 	'hooks'        => array(),
+	'styles'       => array(),
 	'http'         => null,
 	'http_calls'   => array(),
 	'redirects'    => array(),
@@ -829,7 +831,9 @@ if ( ! function_exists( 'wp_register_script' ) ) {
 	function wp_register_script() {}
 }
 if ( ! function_exists( 'wp_enqueue_style' ) ) {
-	function wp_enqueue_style() {}
+	function wp_enqueue_style( $handle ) {
+		$GLOBALS['pm_wp']['styles'][] = $handle; // Recorded, so a test can tell that a page gets its styles.
+	}
 }
 if ( ! function_exists( 'wp_enqueue_script' ) ) {
 	function wp_enqueue_script() {}
@@ -840,9 +844,14 @@ if ( ! function_exists( 'wp_localize_script' ) ) {
 if ( ! function_exists( 'wp_add_inline_style' ) ) {
 	function wp_add_inline_style() {}
 }
+if ( ! function_exists( 'has_shortcode' ) ) {
+	function has_shortcode( $content, $tag ) {
+		return 1 === preg_match( '/\[' . preg_quote( $tag, '/' ) . '(?![\w-])/', $content );
+	}
+}
 if ( ! function_exists( 'wp_style_is' ) ) {
-	function wp_style_is() {
-		return true;
+	function wp_style_is( $handle, $status = 'enqueued' ) {
+		return 'registered' === $status || in_array( $handle, isset( $GLOBALS['pm_wp']['styles'] ) ? $GLOBALS['pm_wp']['styles'] : array(), true );
 	}
 }
 if ( ! function_exists( 'wp_script_is' ) ) {

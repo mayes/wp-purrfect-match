@@ -199,7 +199,11 @@ class Purrfect_Match_Success_Stories {
 		$outcome = 'memorial' === strtolower( trim( (string) $atts['show'] ) ) ? 'died' : 'adopted';
 		$limit   = absint( $atts['limit'] );
 		$html    = self::gallery_html( $outcome, min( 48, $limit > 0 ? $limit : 12 ), (string) $atts['title'] );
-		return '' === $html ? $fallback : '<div class="pm-wrap pm-adopted-wrap">' . $html . '</div>';
+		if ( '' === $html ) {
+			return $fallback;
+		}
+		Purrfect_Match::instance()->enqueue_style();
+		return '<div class="pm-wrap pm-adopted-wrap" style="' . esc_attr( Purrfect_Match_Settings::brand_style() ) . '">' . $html . '</div>';
 	}
 
 	/**

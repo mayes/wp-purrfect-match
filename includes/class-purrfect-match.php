@@ -113,13 +113,6 @@ class Purrfect_Match {
 	public $application_export;
 
 	/**
-	 * Whether assets have been enqueued for this request.
-	 *
-	 * @var bool
-	 */
-	protected $enqueued = false;
-
-	/**
 	 * Counter to give each widget instance a unique id.
 	 *
 	 * @var int
@@ -316,17 +309,42 @@ class Purrfect_Match {
 			true
 		);
 
+		// A Pet page always prints this plugin's markup.
+		if ( is_singular( Purrfect_Match_Pawlytics_Sync::POST_TYPE ) ) {
+			wp_enqueue_style( 'purrfect-match' );
+			return;
+		}
+
 		// Most shortcodes render after wp_head(). Detect them from the queried
 		// posts so the stylesheet can still be printed in the document head,
 		// without charging every front-end request for widget CSS.
+		$tags = array( 'purrfect_match', 'purrfect_match_form', Purrfect_Match_Success_Stories::SHORTCODE, Purrfect_Match_Pawlytics_Org::SHORTCODE );
 		global $wp_query;
 		$posts = isset( $wp_query->posts ) && is_array( $wp_query->posts ) ? $wp_query->posts : array();
 		foreach ( $posts as $post ) {
-			if ( is_object( $post ) && isset( $post->post_content ) && has_shortcode( $post->post_content, 'purrfect_match' ) ) {
-				wp_enqueue_style( 'purrfect-match' );
-				break;
+			if ( ! is_object( $post ) || ! isset( $post->post_content ) ) {
+				continue;
+			}
+			foreach ( $tags as $tag ) {
+				if ( has_shortcode( $post->post_content, $tag ) ) {
+					wp_enqueue_style( 'purrfect-match' );
+					return;
+				}
 			}
 		}
+	}
+
+	/**
+	 * Enqueue the public stylesheet. Everything that prints this plugin's
+	 * markup calls this, so no page depends on a Widget being on it too.
+	 *
+	 * @return void
+	 */
+	public function enqueue_style() {
+		if ( ! wp_style_is( 'purrfect-match', 'registered' ) || ! wp_script_is( 'purrfect-match', 'registered' ) ) {
+			$this->register_assets();
+		}
+		wp_enqueue_style( 'purrfect-match' );
 	}
 
 	/**
@@ -710,14 +728,8 @@ class Purrfect_Match {
 		$atts = is_array( $atts ) ? $atts : array();
 		$atts = $this->resolve_atts( $atts );
 
-		if ( ! $this->enqueued ) {
-			if ( ! wp_style_is( 'purrfect-match', 'registered' ) || ! wp_script_is( 'purrfect-match', 'registered' ) ) {
-				$this->register_assets();
-			}
-			wp_enqueue_style( 'purrfect-match' );
-			wp_enqueue_script( 'purrfect-match' );
-			$this->enqueued = true;
-		}
+		$this->enqueue_style();
+		wp_enqueue_script( 'purrfect-match' );
 
 		$this->instance_count++;
 		$instance_id = 'pm-' . $this->instance_count;
@@ -808,30 +820,24 @@ class Purrfect_Match {
 		$adopt   = Purrfect_Match_Questions::TYPE_ADOPTION === $type;
 
 		if ( Purrfect_Match_Settings::FORM_MODE_OFF === $mode ) {
+			$this->enqueue_style();
 			$paused = $adopt ? $options['applications_paused_message'] : $options[ $type . '_paused_message' ];
 			return '<div class="pm-wrap pm-form-only" data-pm-form><p class="pm-form-paused">' . esc_html( (string) $paused ) . '</p></div>';
 		}
 
-		$hex    = preg_match( '/^#[0-9a-fA-F]{6}$/', (string) $options['brand'] ) ? (string) $options['brand'] : '#e93396';
-		$brand  = $this->brand_tokens( $hex );
-		$style  = '--pm-brand: ' . $hex . '; --pm-brand-rgb: ' . $brand['rgb'] . '; --pm-on-brand: ' . $brand['contrast'] . ';';
+		$style = Purrfect_Match_Settings::brand_style();
 		if ( Purrfect_Match_Settings::FORM_MODE_LINK === $mode ) {
 			$url = esc_url( (string) $options[ $type . '_form_url' ] );
 			if ( '' === $url ) {
 				return '';
 			}
+			$this->enqueue_style();
 			$label = $adopt ? __( 'Apply to adopt', 'purrfect-match' ) : __( 'Apply to foster', 'purrfect-match' );
 			return '<div class="pm-wrap pm-form-only" style="' . esc_attr( $style ) . '" data-pm-form><p><a class="pm-btn pm-btn-brand" href="' . $url . '" target="_blank" rel="noopener noreferrer">' . esc_html( $label ) . '<span class="pm-sr-only"> ' . esc_html__( '(opens in a new tab)', 'purrfect-match' ) . '</span></a></p></div>';
 		}
 
-		if ( ! $this->enqueued ) {
-			if ( ! wp_style_is( 'purrfect-match', 'registered' ) || ! wp_script_is( 'purrfect-match', 'registered' ) ) {
-				$this->register_assets();
-			}
-			wp_enqueue_style( 'purrfect-match' );
-			wp_enqueue_script( 'purrfect-match' );
-			$this->enqueued = true;
-		}
+		$this->enqueue_style();
+		wp_enqueue_script( 'purrfect-match' );
 		$this->instance_count++;
 		$instance_id = 'pm-' . $this->instance_count;
 

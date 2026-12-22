@@ -1148,6 +1148,19 @@ class Purrfect_Match_Settings {
 	);
 
 	/**
+	 * The Brand color as inline CSS custom properties, for markup printed
+	 * outside a Widget. A stored value that isn't a hex color uses the default.
+	 *
+	 * @return string CSS declarations (escape where printed).
+	 */
+	public static function brand_style() {
+		$options = self::get_options();
+		$hex     = preg_match( '/^#[0-9a-fA-F]{6}$/', (string) $options['brand'] ) ? (string) $options['brand'] : self::defaults()['brand'];
+		$tokens  = self::brand_tokens( $hex );
+		return '--pm-brand: ' . $hex . '; --pm-brand-rgb: ' . $tokens['rgb'] . '; --pm-on-brand: ' . $tokens['contrast'] . ';';
+	}
+
+	/**
 	 * Derive CSS-ready brand tokens: RGB channels and the most readable
 	 * foreground from ON_BRAND_CANDIDATES. Used by the widget, the settings
 	 * screen, and the Explorer so all three agree.
