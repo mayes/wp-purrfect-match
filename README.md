@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.9.0-e93396?style=flat-square&logo=wordpress&logoColor=white" alt="Version 1.9.0">
+  <img src="https://img.shields.io/badge/version-1.9.1-e93396?style=flat-square&logo=wordpress&logoColor=white" alt="Version 1.9.1">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--2.0--or--later-2563EB?style=flat-square&logo=gnu&logoColor=white" alt="License GPL-2.0-or-later"></a>
   <img src="https://img.shields.io/badge/WordPress-5.6%2B-21759B?style=flat-square&logo=wordpress&logoColor=white" alt="WordPress 5.6+">
   <img src="https://img.shields.io/badge/PHP-7.0%2B-777BB4?style=flat-square&logo=php&logoColor=white" alt="PHP 7.0+">
@@ -271,7 +271,7 @@ GitHub Actions runs the verifiers above, builds the release ZIP and checks its c
 
 ## ✦ Status
 
-Stable at version 1.9.0. `GATES.md` records the quality gates for the 1.8.0 release, and later releases are checked with the cross-platform verifiers in `tools/`.
+Stable at version 1.9.1. `GATES.md` records the quality gates for the 1.8.0 release, and later releases are checked with the cross-platform verifiers in `tools/`.
 
 ## ✦ Working on this repo
 
