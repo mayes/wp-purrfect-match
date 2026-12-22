@@ -13,7 +13,7 @@
 
 <p align="center">
   <b>A WordPress plugin that shows your shelter's adoptable Petfinder pets in a beautiful, filterable grid.</b><br>
-  No API key. No cron. Listings load on demand and are cached on your site and in the browser.
+  With Petfinder: no API key and no cron. Listings load on demand and are cached on your site and in the browser.
 </p>
 
 <p align="center">
@@ -31,6 +31,8 @@
 | 📖 **Pet stories (flip card)** | Flip a card to read the pet's description — an accessible disclosure with keyboard focus handling and Escape to close; auto-detected with safe fallback. |
 | 🎚️ **Card display toggles** | Show/hide location, story, breed, and the age/size badge per site. |
 | 💌 **Apply to adopt** | Optional button linking each pet to your application form, prefilled with its name & ID. |
+| 📝 **Applications (optional)** | Built-in adoption and foster forms, a Shortlist for applying for several pets, and private staff review with notes, statuses and CSV export. Off by default. |
+| 🗂️ **Pawlytics source (optional)** | Your own Pawlytics records instead of Petfinder: a page per pet, more filters, an Adopted gallery and live figures. |
 | 📄 **Load more** | Shows a batch of pets at a time (`per_page`), with a "Load more pets" button for the rest. |
 | 🎨 **Fully brandable** | Your accent color, your copy, 2–4 column layouts. |
 | 📱 **Responsive** | Mobile-first grid that looks great from phone to desktop. |
@@ -49,7 +51,8 @@ fallback links).
    (see [below](#-building-a-release-zip)) and upload it via **Plugins → Add New → Upload**.
 2. Activate **Purrfect Match**.
 3. Open **Settings → Purrfect Match** and set your Petfinder **organization ID**
-   (required — e.g. `XY1234`), plus any branding/copy you like.
+   (e.g. `XY1234`), plus any branding/copy you like. Using Pawlytics? Choose it as
+   the **Listing source** and add your API key instead.
 4. Drop the shortcode on any page or post:
 
 ```text
@@ -96,10 +99,21 @@ For a compact four-card teaser ordered by Petfinder publication time:
 Attribute values for `type`, `status`, and `sort` are case-insensitive; an
 unrecognized value falls back to the saved setting (or `default` for `sort`).
 
+More shortcodes and attributes, described in [readme.txt](readme.txt) under Usage:
+
+| Shortcode | What it shows | Needs |
+| --- | --- | --- |
+| `[purrfect_match featured="newest"]` | A short strip of pets (`newest`, `longest`, `foster`, `staff`). | Pawlytics |
+| `[purrfect_match needs_foster="1"]` | Only the pets that need a foster home. | Pawlytics |
+| `[purrfect_match_form type="foster"]` | An application form on its own page (`foster` or `adoption`). | Applications |
+| `[purrfect_match_adopted]` | The Adopted gallery, or memorials with `show="memorial"`. | Pawlytics |
+| `[purrfect_match_org]` | Your organization's details. | Pawlytics |
+| `[purrfect_match_stat show="adopted"]` | One live figure, such as pets adopted this year. | Pawlytics |
+
 ## 🛠️ Settings & admin tools
 
 - **Settings → Purrfect Match** holds every option, grouped into Listing,
-  Appearance & copy, Fallback links, Performance, and Advanced. A live style
+  Appearance & copy, Fallback links, Performance, Applications, and Advanced. A live style
   preview shows your brand color, heading, and button text color as you type.
   Card toggles cover **Show pet stories** (flip to read), **Show location**,
   **Show age & size badge**, and **Show plugin credit**; **SEO structured data**
@@ -108,13 +122,16 @@ unrecognized value falls back to the saved setting (or `default` for `sort`).
   shortcode attribute, a settings reference, and troubleshooting tips.
 - **Tools → Petfinder Explorer** runs live GraphQL queries from your browser so
   you can see which fields Petfinder returns for your organization.
-- Until an organization ID is saved, administrators see a setup notice in
+- Until an organization ID (or, for Pawlytics, an API key) is saved, administrators see a setup notice in
   wp-admin.
 
 Advanced settings (`api_base`, `s3_url`, `petfinder_url`) match the public
 Petfinder widget and rarely need changing.
 
 ## 🗄️ Caching
+
+This is about Petfinder listings. Pawlytics pets are stored on your site and
+printed with the page, so they use neither cache.
 
 | Layer | Where | Lifetime | Who writes it |
 | ----- | ----- | -------- | ------------- |
@@ -133,7 +150,8 @@ the shared cache off, if freshness matters more than speed.
 ## ⚙️ How it works
 
 Purrfect Match reproduces the data layer of Petfinder's own public *pet-scroller*
-widget, entirely client-side:
+widget, entirely client-side. (With Pawlytics as the source, your server reads
+your records on a schedule instead; the rest of this section is about Petfinder.)
 
 1. A Petfinder **organization display ID** (e.g. `XY1234`) is resolved to a
    UUID via the `GetOrganization` GraphQL query; configured UUIDs are used directly.
@@ -142,9 +160,9 @@ widget, entirely client-side:
 3. Results render into the grid, and the breed / size / age filters run
    instantly in the browser against the loaded set.
 
-Requests go directly from the visitor's browser to Petfinder's public widget
-endpoint — so there's **no API key to request and no server-side request from
-your site** (an optional shared cache can serve a copy from your own site to cut
+Petfinder requests go directly from the visitor's browser to Petfinder's public widget
+endpoint — so there's **no API key to request and no server-side request to
+Petfinder** (an optional shared cache can serve a copy from your own site to cut
 repeat calls).
 
 ## 🛠 Development
@@ -156,9 +174,14 @@ verification scripts:
 
 ```bash
 node tools/verify-newest-sort.mjs          # front-end runtime contracts
+node tools/verify-css.mjs                  # stylesheet scoping and sizing
 php tools/verify-shortcode-sort.php        # shortcode handling
 php tools/verify-shortcode-sort.php --docs # version numbers agree
 php tools/verify-brand-contrast.php        # brand-color contrast + preview parity
+php tools/verify-shared-cache.php          # shared-cache endpoint
+php tools/verify-settings-sanitize.php     # settings save path
+php tools/verify-applications.php          # Applications module
+php tools/verify-pawlytics.php             # Pawlytics source
 ```
 
 `preview/` holds static design-review pages (`php -S 127.0.0.1:8765` from the
@@ -182,6 +205,16 @@ purrfect-match.php                 Plugin bootstrap: constants, includes, init.
 includes/class-settings.php        Options, defaults, and the Settings screen.
 includes/class-purrfect-match.php  Assets, shortcode, and per-instance config.
 includes/class-rest.php            Optional shared-cache REST endpoint.
+includes/class-questions.php       The adoption and foster question sets.
+includes/class-applications.php    Taking and storing applications.
+includes/class-application-*.php   Staff review, emails, CSV export, privacy tools.
+includes/class-pawlytics.php       Pawlytics connection and API key.
+includes/class-pawlytics-sync.php  Copies public pet details into Pet pages.
+includes/class-pawlytics-org.php   Organization details.
+includes/class-pet-pages.php       Pet pages and the Widget's Pawlytics data.
+includes/class-pet-outcomes.php    Adopted, died, returned, needs a decision.
+includes/class-success-stories.php The Adopted gallery and Success stories.
+includes/class-site-numbers.php    Live figures.
 templates/widget.php               Front-end markup (one instance per shortcode).
 assets/css/purrfect-match.css      Namespaced widget styles (brand + columns via CSS vars).
 assets/js/purrfect-match.js        Client-side GraphQL data layer + filter UI.
@@ -189,7 +222,7 @@ assets/css/admin.css               Settings screen styles.
 assets/js/admin.js                 Settings screen live preview and copy buttons.
 assets/css/explorer.css            Tools → Petfinder Explorer styles.
 assets/js/explorer.js              Tools → Petfinder Explorer query runner.
-uninstall.php                      Removes saved options and cache on delete.
+uninstall.php                      Removes settings, cache, applications and Pet pages on delete.
 readme.txt                         WordPress.org-style readme and changelog.
 
 Development only (not in the release ZIP):
@@ -202,9 +235,15 @@ GATES.md                           Quality-gate audit record for 1.8.0.
 
 ## 🧹 Uninstall
 
-Deleting the plugin from **Plugins** removes its saved settings and shared-cache
-data on every site (multisite included). Visitor-cache entries in browsers
-expire on their own.
+> [!WARNING]
+> Deleting the plugin from **Plugins** also deletes **every stored application**
+> and **every Pet page** with its Success story, on every site (multisite
+> included). It can't be undone. Export the applications you need first:
+> **Applications → Export these as CSV**.
+
+It also removes the saved settings, the Pawlytics key and shared-cache data. Your
+records in Pawlytics are untouched. Visitor-cache entries in browsers expire on
+their own. Deactivating the plugin deletes nothing.
 
 ## 🔒 Privacy & external services
 
@@ -214,8 +253,12 @@ photos may load **in the visitor's browser** from Petfinder's public widget
 data source (`psl.petfinder.com/graphql`) and photo CDN. Those services receive
 ordinary connection metadata such as IP address, user agent, and request
 headers. The shared cache stores only public listing data (names, breeds,
-photos, stories, links) on your own site. See the [readme](readme.txt)
-"External services" section for details.
+photos, stories, links) on your own site.
+
+Two optional features change this. **Applications** stores what people send you,
+including contact details, privately on your site. **Pawlytics** has your server
+call Pawlytics' API with your key and copy public pet details. See the [readme](readme.txt)
+"Privacy" and "External services" sections for details.
 
 > [!NOTE]
 > Purrfect Match is **not affiliated with, endorsed by, or sponsored by

@@ -468,7 +468,7 @@ class Purrfect_Match_Settings {
 		};
 
 		$quick = '<ol>'
-			. '<li>' . esc_html__( 'Enter your Petfinder organization ID (for example, XY1234) below and save.', 'purrfect-match' ) . '</li>'
+			. '<li>' . esc_html__( 'Enter your Petfinder organization ID (for example, XY1234) below and save. To use Pawlytics instead, choose it as the Listing source and add your API key.', 'purrfect-match' ) . '</li>'
 			/* translators: %s: the [purrfect_match] shortcode. */
 			. '<li>' . sprintf( esc_html__( 'Add the %s shortcode to any page or post.', 'purrfect-match' ), $code( '[purrfect_match]' ) ) . '</li>'
 			. '<li>' . esc_html__( 'Adjust the look, filters, and card options to taste.', 'purrfect-match' ) . '</li>'
@@ -489,13 +489,20 @@ class Purrfect_Match_Settings {
 			. '<li>' . $code( 'per_page' ) . ' — ' . esc_html__( 'pets shown before “Load more” (0 = all at once; up to 100).', 'purrfect-match' ) . '</li>'
 			. '<li>' . $code( 'columns' ) . ' — ' . esc_html__( 'desktop columns (2–4).', 'purrfect-match' ) . '</li>'
 			. '<li>' . $code( 'featured' ) . ' — ' . esc_html__( 'Pawlytics only: newest, longest, foster or staff turns the Widget into a strip of that many pets (limit, default 4), with no filters.', 'purrfect-match' ) . '</li>'
+			. '<li>' . $code( 'needs_foster' ) . ' — ' . esc_html__( 'Pawlytics only: 1 lists only the pets that need a foster home.', 'purrfect-match' ) . '</li>'
 			. '<li>' . $code( 'hide_breed' ) . ', ' . $code( 'show_credit' ) . ', ' . $code( 'adoption_form_url' ) . ', ' . $code( 'title' ) . ', ' . $code( 'eyebrow' ) . ', ' . $code( 'subtitle' ) . ', ' . $code( 'brand' ) . ', ' . $code( 'org_name' ) . ', ' . $code( 'org_website' ) . ', ' . $code( 'adoptapet_url' ) . ', ' . $code( 'petfinder_member_url' ) . ' — ' . esc_html__( 'per-instance overrides of the matching settings.', 'purrfect-match' ) . '</li>'
+			. '</ul>'
+			. '<p>' . esc_html__( 'Other shortcodes:', 'purrfect-match' ) . '</p>'
+			. '<ul>'
+			. '<li>' . $code( '[purrfect_match_form type="foster"]' ) . ' — ' . esc_html__( 'an application form on its own (foster or adoption). Needs Applications.', 'purrfect-match' ) . '</li>'
+			. '<li>' . $code( '[purrfect_match_adopted]' ) . ', ' . $code( '[purrfect_match_org]' ) . ', ' . $code( '[purrfect_match_stat show="adopted"]' ) . ' — ' . esc_html__( 'Pawlytics only: the Adopted gallery, your organization\'s details, and one live figure.', 'purrfect-match' ) . '</li>'
 			. '</ul>';
 
 		$settings = '<ul>'
-			. '<li>' . esc_html__( 'Listing — organization, animal type, status, how many pets to load and show per page, columns, and the adoption form link.', 'purrfect-match' ) . '</li>'
+			. '<li>' . esc_html__( 'Listing — where your pets come from, organization, animal type, status, how many pets to load and show per page, columns, and the adoption form link.', 'purrfect-match' ) . '</li>'
 			. '<li>' . esc_html__( 'Appearance — heading copy, brand color, and card toggles (pet stories, location, age & size badge, plugin credit).', 'purrfect-match' ) . '</li>'
 			. '<li>' . esc_html__( 'Performance — the optional shared cache (and its lifetime) and SEO structured data.', 'purrfect-match' ) . '</li>'
+			. '<li>' . esc_html__( 'Applications — how visitors apply to adopt or foster, the question wording, who is emailed, and how long applications are kept. Deleting the plugin deletes every application, so export them first.', 'purrfect-match' ) . '</li>'
 			. '<li>' . esc_html__( 'Fallback links — Adopt-a-Pet / Petfinder URLs shown if the live listings can’t load.', 'purrfect-match' ) . '</li>'
 			. '<li>' . esc_html__( 'Advanced — endpoint and photo-CDN URLs; these rarely need changing.', 'purrfect-match' ) . '</li>'
 			. '</ul>';
@@ -506,6 +513,7 @@ class Purrfect_Match_Settings {
 		$trouble = '<ul>'
 			. '<li>' . esc_html__( 'Newly published pets not appearing? Cached results, including newest-first results, may lag by the configured cache lifetime.', 'purrfect-match' ) . '</li>'
 			. '<li>' . esc_html__( 'No pets showing? Confirm your organization ID is correct and that the organization has adoptable pets.', 'purrfect-match' ) . '</li>'
+			. '<li>' . esc_html__( 'Visitors told they have sent several applications? If your site is behind Cloudflare or another proxy, choose it under Applications.', 'purrfect-match' ) . '</li>'
 			. '<li>' . esc_html__( 'Seeing the “taking a cat nap” message? The live listings could not load — set Fallback links so visitors can still reach your pets.', 'purrfect-match' ) . '</li>'
 			. '<li>' . esc_html__( 'No stories on the cards? Your Petfinder data may not include descriptions; the widget falls back gracefully.', 'purrfect-match' ) . '</li>'
 			. '<li>' . esc_html__( 'Changes not appearing? Give the shared cache time to refresh (or lower its lifetime) and clear your browser cache.', 'purrfect-match' ) . '</li>'

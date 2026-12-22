@@ -24,7 +24,8 @@
   - A signed form token is fetched when the form opens, so a page cache can't serve a stale one. It is valid for 24 h, and its signature, age and future time are all checked.
   - Minimum fill time of 5 s from that token.
   - Honeypot field `website`: a bot that fills it gets a fake success and nothing is stored.
-  - 10 attempts an hour per address. Refused answers count; failures on our side don't. The count is keyed on a hash of `REMOTE_ADDR` and never stores the address.
+  - 10 applications an hour per address, counted before saving; failures on our side are given back. Refused answers have their own limit of 60 (they counted toward the 10 at first). The count is keyed on a hash of the address, never the address. It is `REMOTE_ADDR` unless the **Site is behind a proxy** setting names a header. IPv6 counts per /64.
+  - Each form carries an id. The same form and answers sent again within a day is answered as the first, without saving it twice.
   - The token design is recorded as an amendment to ADR 0007.
 - **Widget:** in Built-in mode, the config gains `applyUrl`, `tokenUrl` and the question set (never a token), and the template gains an empty form container.
   - Apply on the strip, or a Card's "Apply to adopt" (which selects that Pet), opens a four-step `<form>` in place of the filters, strip and grid. It's reachable at `#apply` and keeps answers in memory on Back.
@@ -41,7 +42,7 @@
   - The steps are a real `<form>`.
   - The expired-token message no longer says "reload", which would lose the answers.
   - Meta-save failures roll back.
-  - Refused attempts count toward the limit.
+  - Refused attempts count toward the limit (since given their own, above).
   - Unknown types are refused.
   - `REMOTE_ADDR` is unslashed and sanitized.
   - Autocomplete hints moved into the question set.

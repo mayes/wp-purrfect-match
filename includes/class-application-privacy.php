@@ -311,10 +311,11 @@ class Purrfect_Match_Application_Privacy {
 		}
 		$options = Purrfect_Match_Settings::get_options();
 		$days    = (int) $options['application_retention_days'];
-		$text    = '<p>' . esc_html__( 'When you apply to adopt or offer to foster through this site, we store your application on this site: your contact details (including your name and email address), your answers to the application questions, and the pets you chose, if any. Staff who review applications are emailed your name and the pets you chose, and you receive a confirmation email. Your application is not sent to Petfinder or any other service.', 'purrfect-match' ) . '</p>'
+		$text    = '<p>' . esc_html__( 'When you apply to adopt or offer to foster through this site, we store your application on this site: your contact details (including your name and email address), your answers to the application questions, and the pets you chose, if any. Staff who review applications are emailed your name, your email address (so they can reply) and the pets you chose, and you receive a confirmation email. Your application is not sent to Petfinder or any other service.', 'purrfect-match' ) . '</p>'
 			/* translators: %d: number of days. */
 			. '<p>' . esc_html( sprintf( __( 'Once an application is approved, declined or withdrawn, we delete it automatically after %d days. You can ask us for a copy of your application or to delete it at any time.', 'purrfect-match' ), $days ) ) . '</p>'
 			. '<p>' . esc_html__( 'The pets you select while browsing are remembered only in your own browser, and hold nothing about you.', 'purrfect-match' ) . '</p>';
+		$text   .= '<p>' . esc_html__( 'To prevent spam, we count applications by connection for an hour and confirmation emails by address for a day. Both are kept only as one-way codes, not as your IP address or email.', 'purrfect-match' ) . '</p>';
 		wp_add_privacy_policy_content( 'Purrfect Match', wp_kses_post( $text ) );
 	}
 }
