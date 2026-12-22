@@ -11,6 +11,7 @@ Run these from the repository root before committing (PHP 7.0+ with the mbstring
 | Command | Checks |
 | --- | --- |
 | `node tools/verify-newest-sort.mjs` | Front-end runtime contracts: request shapes, sort fallback, caching rules, dedupe, focus handling. |
+| `node tools/verify-css.mjs` | Front-end stylesheet: every selector is scoped under `.pm-wrap`, no `rem` outside `--pm-unit` and `@media`, filled buttons lock their background with their text color, braces balance. |
 | `php tools/verify-shortcode-sort.php` | Shortcode `sort` allow-list and config output. |
 | `php tools/verify-shortcode-sort.php --docs` | Version numbers agree across the plugin header, constant, readme, README, and previews. |
 | `php tools/verify-brand-contrast.php` | Brand-color foreground contrast across arbitrary colors. |
@@ -21,7 +22,7 @@ Run these from the repository root before committing (PHP 7.0+ with the mbstring
 | `php tools/verify-release-archive.php` | After `bash bin/build.sh`: the ZIP holds exactly the runtime files under `purrfect-match/`, each identical to HEAD, with agreeing versions. |
 
 The `*.ps1` gates (Windows PowerShell) wrap the older checks plus design-pattern
-assertions; they do not run `verify-shared-cache.php`, `verify-settings-sanitize.php`, `verify-applications.php` or `verify-pawlytics.php`.
+assertions; they do not run `verify-css.mjs`, `verify-shared-cache.php`, `verify-settings-sanitize.php`, `verify-applications.php` or `verify-pawlytics.php`.
 `verify-release-archive.ps1` is the Windows twin of `verify-release-archive.php`.
 The gates find `php`, `node`, and `git` via `PM_PHP` / `PM_NODE` /
 `PM_GIT`, a bundled toolchain, or `PATH`.

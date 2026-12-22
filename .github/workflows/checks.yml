@@ -41,6 +41,9 @@ jobs:
       - name: Front-end runtime contracts
         if: ${{ !cancelled() }}
         run: node tools/verify-newest-sort.mjs
+      - name: Stylesheet scoping and sizing
+        if: ${{ !cancelled() }}
+        run: node tools/verify-css.mjs
       - name: Shortcode handling
         if: ${{ !cancelled() }}
         run: php tools/verify-shortcode-sort.php

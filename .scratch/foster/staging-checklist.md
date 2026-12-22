@@ -11,6 +11,9 @@ Install `dist/purrfect-match.zip` (built from `feature/foster`, version 1.8.3) o
 - [ ] Open the Adoption form, then wait an hour or more (or reload a cached page) and send it. It should still send. This checks that the token change kept Adoption tokens the same.
 - [ ] **Settings → Purrfect Match → Applications** saves without a "settings saved" error. The Adoption question wording you set before is still there.
 - [ ] Select a pet, then open a page listing another Animal type, or one with a `featured` strip. The pet stays selected, with no "no longer available" notice.
+- [ ] Look at the Widget in your real theme on a phone and a computer. Headings, filters, buttons and text keep the plugin's own look, and no text is tiny. If it changed from the live site, send a screenshot of both.
+- [ ] Point at, click and Tab to a filter, a button and a link. None of them turns your theme's color.
+- [ ] If the site has its own CSS for the plugin (Appearance → Customize → Additional CSS), check it still applies. A rule written as `.pm-title { … }` now needs to be `.pm-wrap .pm-title { … }`.
 
 ## 1. Foster settings (ticket 02)
 
