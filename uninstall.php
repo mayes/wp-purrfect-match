@@ -78,6 +78,7 @@ function purrfect_match_delete_site_data() {
 		}
 	} while ( $ids && $deleted );
 
+	delete_option( 'purrfect_match_deleted_pets' ); // Purrfect_Match_Pawlytics_Sync::DELETED_OPTION: after the Pets, whose deletion can add to it.
 	delete_option( 'rewrite_rules' ); // WordPress rebuilds it without the Pet page addresses.
 
 	foreach ( wp_roles()->role_objects as $role ) {

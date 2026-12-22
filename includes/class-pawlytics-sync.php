@@ -36,6 +36,7 @@ class Purrfect_Match_Pawlytics_Sync {
 	const MAX_FETCH     = 25;
 	const FULL_EVERY    = 86400;
 	const LOCK_STALE    = 600;
+	const DELETED_OPTION = 'purrfect_match_deleted_pets'; // Pawlytics ids of Pets deleted for good here.
 
 	/**
 	 * Register the Sync now action and the post type.
@@ -47,6 +48,7 @@ class Purrfect_Match_Pawlytics_Sync {
 		add_action( 'init', array( $this, 'register_post_type' ) );
 		add_action( 'init', array( $this, 'maybe_flush_rewrites' ), 20 );
 		add_action( 'init', array( $this, 'schedule' ) );
+		add_action( 'before_delete_post', array( $this, 'remember_deleted' ) );
 		add_action( self::CRON_HOOK, array( __CLASS__, 'run_scheduled' ) );
 		add_action( 'admin_init', array( $this, 'add_policy_text' ) );
 		add_filter( 'cron_schedules', array( $this, 'add_interval' ) ); // phpcs:ignore WordPress.WP.CronInterval.ChangeDetected -- a fixed 15 minutes, only read by this plugin's own event.
@@ -691,6 +693,35 @@ class Purrfect_Match_Pawlytics_Sync {
 	}
 
 	/**
+	 * Pawlytics ids of the Pets staff deleted for good.
+	 *
+	 * @return string[]
+	 */
+	public static function deleted_ids() {
+		$ids = get_option( self::DELETED_OPTION, array() );
+		return is_array( $ids ) ? array_values( array_map( 'strval', $ids ) ) : array();
+	}
+
+	/**
+	 * A Pet post is being deleted for good (by staff, or from the trash after
+	 * 30 days): remember it, or the next sync would publish it again.
+	 *
+	 * @param int $post_id Post.
+	 * @return void
+	 */
+	public function remember_deleted( $post_id ) {
+		if ( self::POST_TYPE !== get_post_type( $post_id ) ) {
+			return;
+		}
+		$pl_id = (string) get_post_meta( $post_id, '_pm_pl_id', true );
+		$ids   = self::deleted_ids();
+		if ( '' !== $pl_id && ! in_array( $pl_id, $ids, true ) ) {
+			$ids[] = $pl_id;
+			update_option( self::DELETED_OPTION, $ids, false );
+		}
+	}
+
+	/**
 	 * Create or update one Pet post.
 	 *
 	 * @param array $pet      Mapped Pet.
@@ -704,6 +735,9 @@ class Purrfect_Match_Pawlytics_Sync {
 		}
 		$id = $pet['id'];
 		if ( ! isset( $existing[ $id ] ) ) {
+			if ( in_array( (string) $id, self::deleted_ids(), true ) ) {
+				return; // Staff deleted it here: it stays off the site until they bring it back.
+			}
 			$post_id = self::create( $pet );
 			if ( $post_id ) {
 				$existing[ $id ] = $post_id;
@@ -952,6 +986,9 @@ class Purrfect_Match_Pawlytics_Sync {
 		if ( '' === $nonce || ! wp_verify_nonce( $nonce, self::ACTION ) ) {
 			return new WP_Error( 'pm_bad_nonce', __( 'This link has expired. Go back and try again.', 'purrfect-match' ), array( 'status' => 403 ) );
 		}
+		if ( ! empty( $get['pm_bring_back'] ) ) {
+			delete_option( self::DELETED_OPTION ); // The full sync below creates them again.
+		}
 		return self::run();
 	}
 
@@ -982,6 +1019,12 @@ class Purrfect_Match_Pawlytics_Sync {
 		$url = wp_nonce_url( add_query_arg( array( 'action' => self::ACTION ), admin_url( 'admin-post.php' ) ), self::ACTION );
 		echo '<p><a class="button" href="' . esc_url( $url ) . '">' . esc_html__( 'Sync now', 'purrfect-match' ) . '</a> ';
 		echo '<span class="description">' . esc_html__( 'Reads your Pets from Pawlytics now.', 'purrfect-match' ) . '</span></p>';
+
+		$deleted = count( self::deleted_ids() );
+		if ( $deleted ) {
+			/* translators: %d: how many Pets. */
+			echo '<p class="description">' . esc_html( sprintf( _n( '%d Pet deleted on this site is left out of every sync.', '%d Pets deleted on this site are left out of every sync.', $deleted, 'purrfect-match' ), $deleted ) ) . ' <a href="' . esc_url( add_query_arg( array( 'pm_bring_back' => 1 ), $url ) ) . '">' . esc_html__( 'Bring back any that are still listed', 'purrfect-match' ) . '</a></p>';
+		}
 
 		$org = Purrfect_Match_Pawlytics_Org::get();
 		if ( $org && isset( $org['time'] ) ) {

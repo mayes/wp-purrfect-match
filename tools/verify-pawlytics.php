@@ -1492,6 +1492,91 @@ pm_pl_same( 25, count( array_filter( pm_s4_urls(), function ( $u ) { return 0 ==
 // A Pet back from an unknown outcome is not "returned after adoption": no held story, no history.
 pm_pl_same( array( '', array() ), array( get_post_meta( $P['d'], '_pm_pl_success_held', true ), get_post_meta( $P['d'], '_pm_pl_history' ) ), 'only an adopted Pet that returns has its Success story held and a history entry' );
 
+// Adopted, then "in care" (or any other word), then listed again: still a return.
+$lc = pm_pl_record( 'f7000000-0000-4000-8000-000000000007', 'Left Care' );
+pm_s4_fresh( pm_o_pets( array( $lc ) ) );
+$post_lc = pm_pl_post_for( $lc['id'] );
+$pending = function () { return in_array( 'f7000000-0000-4000-8000-000000000007', Purrfect_Match_Applications::pending_pet_ids(), true ); };
+$approve_lc = function ( $time ) use ( $lc ) {
+	$id = wp_insert_post( array( 'post_type' => 'pm_application', 'post_status' => 'private', 'post_title' => 'A' ) );
+	update_post_meta( $id, Purrfect_Match_Applications::META_TYPE, 'adoption' );
+	update_post_meta( $id, Purrfect_Match_Applications::META_STATUS, 'approved' );
+	update_post_meta( $id, Purrfect_Match_Applications::META_STATUS_LOG, array( array( 'status' => 'new', 'user' => 0, 'time' => $time + 500 ), array( 'status' => 'approved', 'user' => 1, 'time' => $time ) ) );
+	add_post_meta( $id, Purrfect_Match_Applications::META_PET_ID, $lc['id'] );
+	( new Purrfect_Match_Applications() )->refresh_pending();
+	return $id;
+};
+$app_lc = $approve_lc( time() - 60 );
+pm_pl_true( $pending(), 'an approved Application holds its Pet' );
+Purrfect_Match_Pet_Outcomes::apply( $post_lc, 'adopted' );
+update_post_meta( $post_lc, Purrfect_Match_Success_Stories::META_TEXT, 'Happy at home.' );
+update_post_meta( $post_lc, Purrfect_Match_Success_Stories::META_STATUS, 'publish' );
+pm_pl_same( 'Happy at home.', Purrfect_Match_Success_Stories::published_story( $post_lc ), 'an adopted Pet shows its Success story' );
+Purrfect_Match_Pet_Outcomes::apply( $post_lc, 'unknown', 'in care' );
+pm_pl_same( '', Purrfect_Match_Success_Stories::published_story( $post_lc ), 'the story is held as soon as the Pet is no longer adopted' );
+pm_pl_true( Purrfect_Match_Pet_Outcomes::listed_again( $post_lc ), 'then it is listed again' );
+pm_pl_same( array( '1', 'returned', '' ), array( get_post_meta( $post_lc, '_pm_pl_success_held', true ), get_post_meta( $post_lc, '_pm_pl_history', true )[0]['event'], get_post_meta( $post_lc, '_pm_pl_left_adopted', true ) ), 'as a return: staff see why the story is held, and the history' );
+pm_pl_true( ! $pending(), 'and the Application approved before it came back no longer holds it' );
+Purrfect_Match_Pet_Outcomes::apply( $post_lc, 'unknown', 'in care' );
+Purrfect_Match_Pet_Outcomes::listed_again( $post_lc );
+pm_pl_same( 1, count( get_post_meta( $post_lc, '_pm_pl_history', true ) ), 'a later spell in care is not another return' );
+$approve_lc( time() + 60 );
+pm_pl_true( $pending(), 'a new approval after the return does hold it' );
+$GLOBALS['pm_wp']['posts'][ $post_lc ]['post_status'] = 'draft';
+update_post_meta( max( array_keys( $GLOBALS['pm_wp']['posts'] ) ), Purrfect_Match_Applications::META_STATUS, 'declined' );
+( new Purrfect_Match_Applications() )->refresh_pending();
+pm_pl_true( ! $pending(), 'an unpublished Pet\'s return still counts' );
+Purrfect_Match_Pet_Outcomes::apply( $post_lc, 'adopted' );
+Purrfect_Match_Pet_Outcomes::apply( $post_lc, 'unknown', 'x' );
+Purrfect_Match_Pet_Outcomes::apply( $post_lc, 'adopted' );
+pm_pl_same( '', get_post_meta( $post_lc, '_pm_pl_left_adopted', true ), 'adopted again: no return is waiting to be recorded' );
+
+// A Pet staff delete for good stays off the site.
+$del = pm_pl_record( 'f6000000-0000-4000-8000-000000000006', 'Deleted Here' );
+$kept_hooks = $GLOBALS['pm_wp']['hooks'];
+$GLOBALS['pm_wp']['hooks'] = array();
+( new Purrfect_Match_Pawlytics_Sync() )->hooks();
+pm_s4_fresh( pm_o_pets( array( $lc, $del ) ) );
+$post_del = pm_pl_post_for( $del['id'] );
+$GLOBALS['pm_wp']['posts'][ $post_del ]['post_status'] = 'trash';
+Purrfect_Match_Pawlytics_Sync::run();
+pm_pl_same( array(), Purrfect_Match_Pawlytics_Sync::deleted_ids(), 'a trashed Pet is not deleted yet' );
+wp_delete_post( $post_del, true );
+$not_pet = wp_insert_post( array( 'post_type' => 'post', 'post_status' => 'publish', 'post_title' => 'x' ) );
+update_post_meta( $not_pet, '_pm_pl_id', 'not-a-pet' );
+wp_delete_post( $not_pet, true );
+pm_pl_same( array( $del['id'] ), Purrfect_Match_Pawlytics_Sync::deleted_ids(), 'emptying the trash remembers the Pet (and only Pets)' );
+$run = Purrfect_Match_Pawlytics_Sync::run();
+pm_pl_same( array( true, 0, false ), array( $run['ok'], $run['created'], (bool) pm_pl_post_for( $del['id'] ) ), 'the next full sync does not create it again' );
+ob_start();
+Purrfect_Match_Pawlytics_Sync::render_sync_controls();
+$del_html = ob_get_clean();
+pm_pl_true( 1 === preg_match( '#1 Pet deleted on this site is left out.*<a href="[^"]*pm_bring_back=1[^"]*">#', $del_html ), 'settings say so, with a way back' );
+$GLOBALS['pm_wp']['caps'] = array( 'manage_options' );
+pm_pl_true( is_wp_error( Purrfect_Match_Pawlytics_Sync::sync_request( array( 'pm_bring_back' => '1' ) ) ) && 1 === count( Purrfect_Match_Pawlytics_Sync::deleted_ids() ), 'which needs the nonce' );
+Purrfect_Match_Pawlytics_Sync::sync_request( array( 'pm_bring_back' => '1', '_wpnonce' => 'nonce:pm_pawlytics_sync' ) );
+pm_pl_same( array( array(), true ), array( Purrfect_Match_Pawlytics_Sync::deleted_ids(), (bool) pm_pl_post_for( $del['id'] ) ), 'and brings the Pet back' );
+ob_start();
+Purrfect_Match_Pawlytics_Sync::render_sync_controls();
+pm_pl_true( false === strpos( ob_get_clean(), 'pm_bring_back' ), 'then there is nothing to say' );
+$GLOBALS['pm_wp']['hooks'] = $kept_hooks;
+
+// Setup is judged by the chosen source.
+$setup = function ( array $o ) use ( $base ) {
+	unset( $GLOBALS['pm_wp']['options'][ Purrfect_Match_Settings::OPTION ] ); // A blank key keeps the saved one.
+	pm_wp_save_settings( $o + array( 'organization' => '' ) + $base );
+	$GLOBALS['pm_wp']['screen'] = 'dashboard';
+	ob_start();
+	Purrfect_Match::instance()->maybe_setup_notice();
+	return ob_get_clean();
+};
+pm_pl_same( '', $setup( array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) ), 'Pawlytics with a key needs no Petfinder ID' );
+$nag = $setup( array( 'listing_source' => 'pawlytics', 'pawlytics_key' => '', 'organization' => 'XY1234' ) );
+pm_pl_true( false !== strpos( $nag, 'Pawlytics API key' ) && false === strpos( $nag, 'Petfinder' ), 'without one it asks for the key, whatever the Petfinder ID' );
+pm_pl_true( false !== strpos( $setup( array( 'listing_source' => 'petfinder', 'pawlytics_key' => $KEY ) ), 'Petfinder organization ID' ), 'Petfinder still needs its ID' );
+pm_pl_same( '', $setup( array( 'listing_source' => 'petfinder', 'organization' => 'XY1234' ) ), 'and is ready with one' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) );
+
 // The change feed settles outcomes too.
 $fresh = pm_pl_record( 'f8000000-0000-4000-8000-000000000008', 'Feed Outcome', 'adoptable' );
 pm_s4_fresh( pm_o_pets( array( $fresh ) ) );
@@ -2368,7 +2453,7 @@ foreach ( array( Purrfect_Match_Pawlytics_Sync::CRON_HOOK, Purrfect_Match_Site_N
 	wp_schedule_event( time(), 'daily', $hook );
 }
 // The plugin's own option names, as the code knows them: uninstall.php must remove each.
-$plugin_options = array( Purrfect_Match_Settings::OPTION, Purrfect_Match_Pawlytics_Sync::RESULT_OPTION, Purrfect_Match_Pawlytics_Sync::LAST_OK_OPTION, Purrfect_Match_Pawlytics_Sync::CURSOR_OPTION, Purrfect_Match_Pawlytics_Sync::RETRY_OPTION, Purrfect_Match_Pawlytics_Sync::LOCK, Purrfect_Match_Pawlytics_Sync::FLUSHED_OPTION, Purrfect_Match_Pawlytics_Org::OPTION, Purrfect_Match_Pawlytics_Org::ERROR, Purrfect_Match_Site_Numbers::OPTION, Purrfect_Match_Pet_Outcomes::DIED_OPTION, Purrfect_Match_Applications::PENDING_OPTION );
+$plugin_options = array( Purrfect_Match_Settings::OPTION, Purrfect_Match_Pawlytics_Sync::RESULT_OPTION, Purrfect_Match_Pawlytics_Sync::LAST_OK_OPTION, Purrfect_Match_Pawlytics_Sync::CURSOR_OPTION, Purrfect_Match_Pawlytics_Sync::RETRY_OPTION, Purrfect_Match_Pawlytics_Sync::LOCK, Purrfect_Match_Pawlytics_Sync::FLUSHED_OPTION, Purrfect_Match_Pawlytics_Org::OPTION, Purrfect_Match_Pawlytics_Org::ERROR, Purrfect_Match_Site_Numbers::OPTION, Purrfect_Match_Pet_Outcomes::DIED_OPTION, Purrfect_Match_Pawlytics_Sync::DELETED_OPTION, Purrfect_Match_Applications::PENDING_OPTION );
 
 // WordPress pieces uninstall.php uses.
 if ( ! function_exists( 'wp_roles' ) ) {

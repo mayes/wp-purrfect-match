@@ -690,15 +690,27 @@ class Purrfect_Match_Pet_Pages {
 	 * @return string URL or ''.
 	 */
 	public static function url_for( $pawlytics_id ) {
+		$post_id = self::post_for( $pawlytics_id );
+		return $post_id ? (string) get_permalink( $post_id ) : '';
+	}
+
+	/**
+	 * The Pet post for a Pawlytics id.
+	 *
+	 * @param string          $pawlytics_id Pawlytics id.
+	 * @param string|string[] $status       Post statuses to look in.
+	 * @return int Post id; 0 when there is none.
+	 */
+	public static function post_for( $pawlytics_id, $status = 'publish' ) {
 		$ids = get_posts(
 			array(
 				'post_type'      => Purrfect_Match_Pawlytics_Sync::POST_TYPE,
-				'post_status'    => 'publish',
+				'post_status'    => $status,
 				'posts_per_page' => 1,
 				'fields'         => 'ids',
 				'meta_query'     => array( array( 'key' => '_pm_pl_id', 'value' => (string) $pawlytics_id, 'compare' => '=' ) ),
 			)
 		);
-		return $ids ? (string) get_permalink( $ids[0] ) : '';
+		return $ids ? (int) $ids[0] : 0;
 	}
 }

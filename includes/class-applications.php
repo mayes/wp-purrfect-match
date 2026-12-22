@@ -111,15 +111,42 @@ class Purrfect_Match_Applications {
 				),
 			)
 		);
-		$ids = array();
+		$ids      = array();
+		$returned = array(); // Pet id => when it last came back.
 		foreach ( $approved as $id ) {
+			$approved_at = self::approved_at( $id );
 			foreach ( get_post_meta( $id, self::META_PET_ID ) as $pet_id ) {
-				$ids[ (string) $pet_id ] = true;
+				$pet_id = (string) $pet_id;
+				if ( ! isset( $returned[ $pet_id ] ) ) {
+					$post_id             = Purrfect_Match_Pet_Pages::post_for( $pet_id, array( 'publish', 'draft', 'pending', 'private', 'future' ) );
+					$returned[ $pet_id ] = $post_id ? Purrfect_Match_Pet_Outcomes::returned_at( $post_id ) : 0;
+				}
+				// An approval from before the Pet came back was for the adoption that ended.
+				if ( ! $returned[ $pet_id ] || $approved_at > $returned[ $pet_id ] ) {
+					$ids[ $pet_id ] = true;
+				}
 			}
 		}
 		$ids = array_map( 'strval', array_keys( $ids ) ); // Numeric-looking keys come back as ints.
 		sort( $ids, SORT_STRING );
 		update_option( self::PENDING_OPTION, $ids );
+	}
+
+	/**
+	 * When an Application was last approved.
+	 *
+	 * @param int $post_id Application.
+	 * @return int Unix time; 0 when its log doesn't say.
+	 */
+	protected static function approved_at( $post_id ) {
+		$at  = 0;
+		$log = get_post_meta( $post_id, self::META_STATUS_LOG, true );
+		foreach ( is_array( $log ) ? $log : array() as $entry ) {
+			if ( is_array( $entry ) && isset( $entry['status'], $entry['time'] ) && self::STATUS_APPROVED === $entry['status'] ) {
+				$at = max( $at, (int) $entry['time'] );
+			}
+		}
+		return $at;
 	}
 
 	/**
@@ -187,6 +214,7 @@ class Purrfect_Match_Applications {
 				'show_in_nav_menus'   => false,
 				'show_in_admin_bar'   => false,
 				'show_in_rest'        => false,
+				'can_export'          => false, // Tools → Export skips the review capability; CSV export and Export Personal Data don't.
 				'has_archive'         => false,
 				'rewrite'             => false,
 				'query_var'           => false,

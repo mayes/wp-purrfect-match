@@ -153,6 +153,20 @@ class Purrfect_Match_Settings {
 	}
 
 	/**
+	 * Is the chosen Listing source set up: an organization for Petfinder, an
+	 * API key (saved, or in wp-config.php) for Pawlytics?
+	 *
+	 * @return bool
+	 */
+	public static function is_configured() {
+		if ( Purrfect_Match_Pawlytics_Sync::source_is_pawlytics() ) {
+			return '' !== Purrfect_Match_Pawlytics::key();
+		}
+		$options = self::get_options();
+		return '' !== trim( (string) $options['organization'] );
+	}
+
+	/**
 	 * The Listing page's address: where a Pet page's Apply button opens the
 	 * built-in Adoption form. '' unless it is a published page.
 	 *
@@ -1260,7 +1274,10 @@ class Purrfect_Match_Settings {
 		$options = self::get_options();
 		$brand   = preg_match( '/^#[0-9a-fA-F]{6}$/', (string) $options['brand'] ) ? $options['brand'] : '#e93396';
 		$on_brand = self::brand_tokens( $brand )['contrast'];
-		$configured = '' !== trim( (string) $options['organization'] );
+		$configured = self::is_configured();
+		$pawlytics  = Purrfect_Match_Pawlytics_Sync::source_is_pawlytics();
+		$ready      = $pawlytics ? __( 'Pawlytics key set', 'purrfect-match' ) : __( 'Organization connected', 'purrfect-match' );
+		$needed     = $pawlytics ? __( 'Pawlytics API key needed', 'purrfect-match' ) : __( 'Organization ID needed', 'purrfect-match' );
 		?>
 		<div class="wrap pm-admin" style="--pm-admin-brand: <?php echo esc_attr( $brand ); ?>; --pm-admin-on-brand: <?php echo esc_attr( $on_brand ); ?>;">
 			<?php // Settings notices are printed by WordPress for Settings-menu pages (options-head.php); calling settings_errors() here would duplicate them. ?>
@@ -1275,7 +1292,7 @@ class Purrfect_Match_Settings {
 					<p><?php esc_html_e( 'Connect your Petfinder listings, shape the experience, and help every pet make a memorable first impression.', 'purrfect-match' ); ?></p>
 					<div class="pm-admin-hero-actions">
 						<span class="pm-config-status <?php echo $configured ? 'is-ready' : 'is-pending'; ?>">
-							<?php echo $configured ? esc_html__( 'Organization connected', 'purrfect-match' ) : esc_html__( 'Organization ID needed', 'purrfect-match' ); ?>
+							<?php echo esc_html( $configured ? $ready : $needed ); ?>
 						</span>
 						<a class="button" href="<?php echo esc_url( admin_url( 'tools.php?page=' . self::PAGE . '-explorer' ) ); ?>"><?php esc_html_e( 'Open Petfinder Explorer', 'purrfect-match' ); ?></a>
 					</div>
@@ -1336,7 +1353,9 @@ class Purrfect_Match_Settings {
 						<ol class="pm-admin-steps">
 							<li>
 								<?php
-								if ( $configured ) {
+								if ( $pawlytics ) {
+									echo esc_html( $configured ? __( 'Pawlytics API key is set ✓', 'purrfect-match' ) : __( 'Add your Pawlytics API key.', 'purrfect-match' ) );
+								} elseif ( $configured ) {
 									esc_html_e( 'Organization ID is set ✓', 'purrfect-match' );
 								} else {
 									esc_html_e( 'Enter your Petfinder organization ID (e.g. XY1234).', 'purrfect-match' );

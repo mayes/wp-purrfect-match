@@ -219,6 +219,7 @@ if ( ! function_exists( 'wp_delete_post' ) ) {
 		if ( $GLOBALS['pm_wp']['delete_fails'] ) {
 			return false;
 		}
+		do_action( 'before_delete_post', $id );
 		unset( $GLOBALS['pm_wp']['posts'][ $id ], $GLOBALS['pm_wp']['meta'][ $id ] );
 		return true;
 	}

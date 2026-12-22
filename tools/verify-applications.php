@@ -324,6 +324,8 @@ pm_apps_same( 'builtin', Purrfect_Match_Settings::adoption_form_mode(), 'Built-i
 $applications->register_post_type();
 $type_args = $GLOBALS['pm_wp']['post_types'][ Purrfect_Match_Applications::POST_TYPE ];
 pm_apps_true( false === $type_args['public'] && false === $type_args['publicly_queryable'] && false === $type_args['show_in_rest'] && true === $type_args['exclude_from_search'], 'Applications must be private: not public, not queryable, not in the REST API' );
+pm_apps_same( false, $type_args['can_export'], 'nor in WordPress\'s own export, which skips the review capability' );
+pm_apps_true( 'pm_pet' !== Purrfect_Match_Application_Admin::PET_VAR && Purrfect_Match_Pawlytics_Sync::POST_TYPE !== Purrfect_Match_Application_Admin::PET_VAR, 'the list\'s Pet filter must not share the Pet page query variable' );
 
 // The Widget gets what the form needs, and nothing about anyone.
 list( $html, $config ) = pm_apps_render();
@@ -820,7 +822,7 @@ $columns = $admin->columns( array( 'cb' => '<input type="checkbox">', 'title' =>
 pm_apps_same( array( 'cb', 'title', 'pm_type', 'pm_pets', 'pm_status', 'date' ), array_keys( $columns ), 'the list shows type, Pets, applicant (title), status and date' );
 $pets_cell = pm_apps_capture( array( $admin, 'column' ), 'pm_pets', $app_id );
 pm_apps_true( false !== strpos( $pets_cell, 'Mochi &lt;3' ) && false === strpos( $pets_cell, 'Mochi <3' ), 'Pet names are escaped in the list' );
-pm_apps_true( false !== strpos( $pets_cell, 'pm_pet=101' ), 'each Pet links to every Application for that Pet' );
+pm_apps_true( false !== strpos( $pets_cell, 'pm_app_pet=101' ), 'each Pet links to every Application for that Pet' );
 pm_apps_same( 'New', trim( strip_tags( pm_apps_capture( array( $admin, 'column' ), 'pm_status', $app_id ) ) ), 'the status column shows the status label' );
 pm_apps_same( 'Adoption', trim( strip_tags( pm_apps_capture( array( $admin, 'column' ), 'pm_type', $app_id ) ) ), 'the type column shows the Application type' );
 
@@ -843,7 +845,7 @@ function pm_apps_query( $post_type, array $vars ) {
 	};
 }
 $query = pm_apps_query( Purrfect_Match_Applications::POST_TYPE, array() );
-$_GET  = array( 'pm_status' => 'approved', 'pm_pet' => '101' );
+$_GET  = array( 'pm_status' => 'approved', 'pm_app_pet' => '101' );
 $admin->filter_list( $query, true );
 pm_apps_same( array( array( 'key' => '_pm_status', 'value' => 'approved' ), array( 'key' => '_pm_pet_id', 'value' => '101' ) ), $query->get( 'meta_query' ), 'the list filters by status and by Pet' );
 $query = pm_apps_query( Purrfect_Match_Applications::POST_TYPE, array( 'meta_query' => array( array( 'key' => 'other' ) ) ) );
@@ -851,7 +853,7 @@ $_GET  = array( 'pm_status' => 'new' );
 $admin->filter_list( $query, true );
 pm_apps_same( array( array( 'key' => 'other' ), array( 'key' => '_pm_status', 'value' => 'new' ) ), $query->get( 'meta_query' ), 'filters add to an existing meta query' );
 $query = pm_apps_query( Purrfect_Match_Applications::POST_TYPE, array() );
-$_GET  = array( 'pm_status' => 'deleted', 'pm_pet' => '' );
+$_GET  = array( 'pm_status' => 'deleted', 'pm_app_pet' => '' );
 $admin->filter_list( $query, true );
 pm_apps_same( '', $query->get( 'meta_query' ), 'an unknown status is ignored' );
 $query = pm_apps_query( 'post', array() );
@@ -863,7 +865,7 @@ $_GET = array();
 // The single view: answers, Pets, status and notes, escaped.
 $view = pm_apps_capture( array( $admin, 'render_answers' ), $app_post );
 pm_apps_true( 1 === preg_match( '#<th scope="row">Why these pets\?</th><td>They&\#039;re a &lt;b&gt;bonded&lt;/b&gt; pair<br />\s*and sweet</td>#', $view ), 'every answer shows under its question, escaped, line breaks kept' );
-pm_apps_true( false !== strpos( $view, 'pm_pet=102' ) && false !== strpos( $view, 'Mochi &lt;3' ), 'the single view lists the Pets with links' );
+pm_apps_true( false !== strpos( $view, 'pm_app_pet=102' ) && false !== strpos( $view, 'Mochi &lt;3' ), 'the single view lists the Pets with links' );
 pm_apps_true( false !== strpos( $view, 'href="https://www.petfinder.com/petdetail/101"' ), 'each Pet links to its listing, where Cards link today' );
 $GLOBALS['pm_wp']['meta_boxes'] = array();
 $admin->add_meta_boxes();
@@ -1046,7 +1048,7 @@ $refused = $export->export_request( array( 'pm_status' => 'approved', '_wpnonce'
 pm_apps_true( $refused instanceof WP_Error && 403 === $refused->data['status'], 'a list export with an Application\'s nonce is refused' );
 $ok = $export->export_request( array( 'id' => (string) $exp_a, '_wpnonce' => $nonce( 'pm_export_' . $exp_a ) ) );
 pm_apps_same( array( 'filename' => 'application-' . $exp_a . '.csv', 'body' => $export->csv( array( $exp_a ) ) ), $ok, 'one Application exports as application-<id>.csv (never the applicant\'s name)' );
-$ok = $export->export_request( array( 'pm_status' => 'approved', 'pm_pet' => '101', '_wpnonce' => $nonce( 'pm_export_list' ) ) );
+$ok = $export->export_request( array( 'pm_status' => 'approved', 'pm_app_pet' => '101', '_wpnonce' => $nonce( 'pm_export_list' ) ) );
 pm_apps_same( array( 'filename' => 'applications-' . gmdate( 'Y-m-d' ) . '.csv', 'body' => $export->csv( array( $exp_a ) ) ), $ok, 'the filtered list exports as applications-<date>.csv' );
 $ok = $export->export_request( array( 'post_status' => 'trash', 'pm_trash' => '1', '_wpnonce' => $nonce( 'pm_export_list' ) ) );
 pm_apps_same( $export->csv( array( $exp_t ) ), $ok['body'], 'the Trash view\'s export holds the trashed Applications' );
@@ -1072,11 +1074,11 @@ pm_apps_true( 1 === preg_match( '/<a [^>]*href="([^"]+)"[^>]*>Export as CSV<\/a>
 parse_str( (string) parse_url( html_entity_decode( $m[1] ), PHP_URL_QUERY ), $q );
 pm_apps_same( array( 'action' => 'pm_export_applications', 'id' => (string) $exp_a, '_wpnonce' => 'nonce:pm_export_' . $exp_a ), $q, 'the link carries this Application and its own nonce' );
 $GLOBALS['pm_wp']['caps'] = array( $cap );
-$_GET = array( 'pm_status' => 'approved', 'pm_pet' => '101' );
+$_GET = array( 'pm_status' => 'approved', 'pm_app_pet' => '101' );
 $list = pm_apps_capture( array( $export, 'render_list_link' ), Purrfect_Match_Applications::POST_TYPE );
 pm_apps_true( 1 === preg_match( '/<a [^>]*href="([^"]+)"[^>]*>Export these as CSV<\/a>/', $list, $m ), 'the list offers Export these as CSV' );
 parse_str( (string) parse_url( html_entity_decode( $m[1] ), PHP_URL_QUERY ), $q );
-pm_apps_same( array( 'action' => 'pm_export_applications', 'pm_status' => 'approved', 'pm_pet' => '101', '_wpnonce' => 'nonce:pm_export_list' ), $q, 'the list link carries the current filters and the list nonce' );
+pm_apps_same( array( 'action' => 'pm_export_applications', 'pm_status' => 'approved', 'pm_app_pet' => '101', '_wpnonce' => 'nonce:pm_export_list' ), $q, 'the list link carries the current filters and the list nonce' );
 $_GET = array( 'post_status' => 'trash', 'pm_status' => 'bogus' );
 $list = pm_apps_capture( array( $export, 'render_list_link' ), Purrfect_Match_Applications::POST_TYPE );
 preg_match( '/href="([^"]+)"/', $list, $m );
@@ -1379,7 +1381,7 @@ pm_apps_same( 'Foster', trim( pm_apps_capture( array( $f_admin, 'column' ), 'pm_
 pm_apps_same( '<span aria-hidden="true">—</span><span class="screen-reader-text">No pet named</span>', pm_apps_capture( array( $f_admin, 'column' ), 'pm_pets', $f_general ), 'a general offer\'s Pets column says no pet is named' );
 pm_apps_true( false !== strpos( pm_apps_capture( array( $f_admin, 'column' ), 'pm_pets', $f_named ), '>Mochi</a>' ), 'a Foster application naming a pet lists it' );
 $_GET = array( 'pm_type' => 'foster' );
-pm_apps_true( false !== strpos( pm_apps_capture( array( $f_admin, 'column' ), 'pm_pets', $f_named ), 'pm_pet=101&amp;pm_type=foster' ), 'following a Pet keeps the list\'s type filter' );
+pm_apps_true( false !== strpos( pm_apps_capture( array( $f_admin, 'column' ), 'pm_pets', $f_named ), 'pm_app_pet=101&amp;pm_type=foster' ), 'following a Pet keeps the list\'s type filter' );
 $_GET = array( 'pm_type' => 'volunteer' );
 pm_apps_true( false === strpos( pm_apps_capture( array( $f_admin, 'column' ), 'pm_pets', $f_named ), 'pm_type' ), 'an unknown type is not carried' );
 $_GET = array();

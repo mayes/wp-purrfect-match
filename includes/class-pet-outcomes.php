@@ -22,6 +22,7 @@ class Purrfect_Match_Pet_Outcomes {
 	const META_OUTCOME  = '_pm_pl_outcome';      // adopted | died | other | unknown | removed.
 	const META_DECISION = '_pm_pl_decision';     // What Pawlytics said, for staff, while a decision is needed.
 	const META_HELD     = '_pm_pl_success_held'; // '1': a returned Pet's old Success story is held back as a draft.
+	const META_LEFT     = '_pm_pl_left_adopted'; // '1': was adopted, then left that status; settled when it is listed again.
 	const META_HISTORY  = '_pm_pl_history';      // List of { event, time } for staff.
 	const DIED_OPTION   = 'purrfect_match_died_pets';
 	const QUERY_VAR     = 'pm_decision';
@@ -131,7 +132,8 @@ class Purrfect_Match_Pet_Outcomes {
 	 * @return bool Whether a published page was taken down.
 	 */
 	public static function apply( $post_id, $outcome, $detail = '' ) {
-		if ( get_post_meta( $post_id, self::META_OUTCOME, true ) === $outcome ) {
+		$before = get_post_meta( $post_id, self::META_OUTCOME, true );
+		if ( $before === $outcome ) {
 			return false;
 		}
 		$post = get_post( $post_id );
@@ -139,6 +141,13 @@ class Purrfect_Match_Pet_Outcomes {
 			return false;
 		}
 		update_post_meta( $post_id, self::META_OUTCOME, $outcome );
+		if ( 'adopted' === $outcome ) {
+			delete_post_meta( $post_id, self::META_LEFT );
+		} elseif ( 'adopted' === $before ) {
+			// No longer adopted, whatever comes next: its Success story isn't true now.
+			update_post_meta( $post_id, self::META_LEFT, '1' );
+			Purrfect_Match_Success_Stories::hold( $post_id );
+		}
 		delete_post_meta( $post_id, self::META_DECISION );
 		if ( 'died' !== $outcome ) {
 			self::forget_died( $post_id ); // A corrected outcome stops flagging Applications.
@@ -168,7 +177,7 @@ class Purrfect_Match_Pet_Outcomes {
 
 	/**
 	 * A Pet that Pawlytics lists again: forget its outcome. One that was
-	 * adopted has returned to the rescue: it is listed again with its Story, its
+	 * adopted (even if it was in care, say, in between) has returned to the rescue: it is listed again with its Story, its
 	 * old Success story is held back as a draft, and staff see the history.
 	 *
 	 * @param int $post_id Pet post.
@@ -179,7 +188,8 @@ class Purrfect_Match_Pet_Outcomes {
 		if ( '' === $outcome ) {
 			return false;
 		}
-		if ( 'adopted' === $outcome ) {
+		$returned = 'adopted' === $outcome || '1' === get_post_meta( $post_id, self::META_LEFT, true );
+		if ( $returned ) {
 			update_post_meta( $post_id, self::META_HELD, '1' );
 			Purrfect_Match_Success_Stories::hold( $post_id );
 			$history   = get_post_meta( $post_id, self::META_HISTORY, true );
@@ -189,8 +199,30 @@ class Purrfect_Match_Pet_Outcomes {
 		}
 		delete_post_meta( $post_id, self::META_OUTCOME );
 		delete_post_meta( $post_id, self::META_DECISION );
+		delete_post_meta( $post_id, self::META_LEFT );
 		self::forget_died( $post_id );
+		if ( $returned && in_array( (string) get_post_meta( $post_id, '_pm_pl_id', true ), Purrfect_Match_Applications::pending_pet_ids(), true ) ) {
+			// The Application approved for that adoption no longer holds the Pet.
+			( new Purrfect_Match_Applications() )->refresh_pending();
+		}
 		return true;
+	}
+
+	/**
+	 * When a Pet last returned to the rescue after an adoption.
+	 *
+	 * @param int $post_id Pet post.
+	 * @return int Unix time; 0 when it never did.
+	 */
+	public static function returned_at( $post_id ) {
+		$at      = 0;
+		$history = get_post_meta( $post_id, self::META_HISTORY, true );
+		foreach ( is_array( $history ) ? $history : array() as $entry ) {
+			if ( is_array( $entry ) && isset( $entry['event'], $entry['time'] ) && 'returned' === $entry['event'] ) {
+				$at = max( $at, (int) $entry['time'] );
+			}
+		}
+		return $at;
 	}
 
 	/**

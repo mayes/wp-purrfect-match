@@ -256,7 +256,7 @@ class Purrfect_Match {
 	}
 
 	/**
-	 * Show a setup nudge in wp-admin until an organization is set. It is not
+	 * Show a setup nudge in wp-admin until the Listing source is set up. It is not
 	 * dismissible on purpose: the widget shows nothing until this is done.
 	 *
 	 * @return void
@@ -272,16 +272,20 @@ class Purrfect_Match {
 			return;
 		}
 
-		$options = Purrfect_Match_Settings::get_options();
-		if ( '' !== trim( (string) $options['organization'] ) ) {
+		if ( Purrfect_Match_Settings::is_configured() ) {
 			return;
 		}
 
 		$url = admin_url( 'options-general.php?page=' . Purrfect_Match_Settings::PAGE );
 		echo '<div class="notice notice-info"><p>';
 		printf(
-			/* translators: %s: settings page link. */
-			esc_html__( 'Purrfect Match is almost ready — add your Petfinder organization ID in %s to start showing adoptable pets.', 'purrfect-match' ),
+			esc_html(
+				Purrfect_Match_Pawlytics_Sync::source_is_pawlytics()
+					/* translators: %s: settings page link. */
+					? __( 'Purrfect Match is almost ready — add your Pawlytics API key in %s to start showing adoptable pets.', 'purrfect-match' )
+					/* translators: %s: settings page link. */
+					: __( 'Purrfect Match is almost ready — add your Petfinder organization ID in %s to start showing adoptable pets.', 'purrfect-match' )
+			),
 			'<a href="' . esc_url( $url ) . '">' . esc_html__( 'Settings → Purrfect Match', 'purrfect-match' ) . '</a>'
 		);
 		echo '</p></div>';

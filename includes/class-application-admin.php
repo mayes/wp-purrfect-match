@@ -25,6 +25,9 @@ class Purrfect_Match_Application_Admin {
 	/** Capability needed to see or change Applications. */
 	const CAP = 'pm_review_applications';
 
+	/** The list's Pet filter. Not "pm_pet": that is the Pet page post type's own query variable, so WordPress would look for a page by that name. */
+	const PET_VAR = 'pm_app_pet';
+
 	/** Option recording that administrators were given CAP (once). */
 	const CAP_OPTION = 'purrfect_match_caps_granted';
 
@@ -206,7 +209,7 @@ class Purrfect_Match_Application_Admin {
 			}
 			$args = array(
 				'post_type' => Purrfect_Match_Applications::POST_TYPE,
-				'pm_pet'    => $pet['id'],
+				self::PET_VAR => $pet['id'],
 			);
 			// Keep the list's type filter when following a Pet.
 			$list_type = sanitize_key( self::field( $_GET, 'pm_type' ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only list state.
@@ -285,7 +288,7 @@ class Purrfect_Match_Application_Admin {
 			return;
 		}
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only list filters.
-		$meta = self::filter_clauses( sanitize_key( self::field( $_GET, 'pm_status' ) ), self::field( $_GET, 'pm_pet' ), sanitize_key( self::field( $_GET, 'pm_type' ) ) );
+		$meta = self::filter_clauses( sanitize_key( self::field( $_GET, 'pm_status' ) ), self::field( $_GET, self::PET_VAR ), sanitize_key( self::field( $_GET, 'pm_type' ) ) );
 		// phpcs:enable
 		if ( $meta ) {
 			$existing = $query->get( 'meta_query' );
@@ -313,9 +316,9 @@ class Purrfect_Match_Application_Admin {
 		$current = sanitize_key( self::field( $_GET, 'pm_status' ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		echo '<label class="screen-reader-text" for="pm-status-filter">' . esc_html__( 'Filter by status', 'purrfect-match' ) . '</label>';
 		echo '<select name="pm_status" id="pm-status-filter"><option value="">' . esc_html__( 'All statuses', 'purrfect-match' ) . '</option>' . self::status_options( $current ) . '</select>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- options escaped in status_options().
-		$pet = self::field( $_GET, 'pm_pet' ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$pet = self::field( $_GET, self::PET_VAR ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		if ( '' !== $pet ) {
-			echo '<input type="hidden" name="pm_pet" value="' . esc_attr( $pet ) . '">';
+			echo '<input type="hidden" name="' . esc_attr( self::PET_VAR ) . '" value="' . esc_attr( $pet ) . '">';
 		}
 	}
 

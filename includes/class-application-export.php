@@ -253,7 +253,7 @@ class Purrfect_Match_Application_Export {
 		if ( ! wp_verify_nonce( $nonce, self::LIST_NONCE ) ) {
 			return $failed;
 		}
-		$ids = $this->ids_for( sanitize_key( Purrfect_Match_Application_Admin::field( $get, 'pm_status' ) ), Purrfect_Match_Application_Admin::field( $get, 'pm_pet' ), '1' === Purrfect_Match_Application_Admin::field( $get, 'pm_trash' ), sanitize_key( Purrfect_Match_Application_Admin::field( $get, 'pm_type' ) ) );
+		$ids = $this->ids_for( sanitize_key( Purrfect_Match_Application_Admin::field( $get, 'pm_status' ) ), Purrfect_Match_Application_Admin::field( $get, Purrfect_Match_Application_Admin::PET_VAR ), '1' === Purrfect_Match_Application_Admin::field( $get, 'pm_trash' ), sanitize_key( Purrfect_Match_Application_Admin::field( $get, 'pm_type' ) ) );
 		return array(
 			'filename' => 'applications-' . gmdate( 'Y-m-d' ) . '.csv',
 			'body'     => $this->csv( $ids ),
@@ -315,7 +315,7 @@ class Purrfect_Match_Application_Export {
 			$args['pm_status'] = $status;
 		}
 		if ( '' !== $pet ) {
-			$args['pm_pet'] = $pet;
+			$args[ Purrfect_Match_Application_Admin::PET_VAR ] = $pet;
 		}
 		if ( $trash ) {
 			$args['pm_trash'] = '1';
@@ -336,7 +336,7 @@ class Purrfect_Match_Application_Export {
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only list state.
 		$url = self::list_url(
 			sanitize_key( Purrfect_Match_Application_Admin::field( $_GET, 'pm_status' ) ),
-			Purrfect_Match_Application_Admin::field( $_GET, 'pm_pet' ),
+			Purrfect_Match_Application_Admin::field( $_GET, Purrfect_Match_Application_Admin::PET_VAR ),
 			'trash' === sanitize_key( Purrfect_Match_Application_Admin::field( $_GET, 'post_status' ) ),
 			sanitize_key( Purrfect_Match_Application_Admin::field( $_GET, 'pm_type' ) )
 		);
