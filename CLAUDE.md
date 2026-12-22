@@ -29,6 +29,12 @@ Shipped: `purrfect-match.php`, `uninstall.php`, `includes/` (shortcode, settings
 - `preview/` pages are static copies of the widget markup; keep them in step with `templates/widget.php` and the JS-rendered card.
 - Version bumps touch several files; follow CONTRIBUTING.md → Versioning.
 
+## Workflow
+
+Coding work uses the skills below, in this order. Small fixes can start at `/implement`, but still get `/code-review`.
+
+`/grill-with-docs` → `/to-spec` → `/to-tickets` → `/implement` → `/code-review` → `/retro`
+
 ## Agent skills
 
 The AI Hero skills (mattpocock/skills) are vendored in `.claude/skills/`; see its README before updating or editing one.
