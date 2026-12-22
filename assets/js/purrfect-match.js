@@ -176,6 +176,7 @@
 
 	// Give an open form its own step in the browser's history, so Back closes it.
 	// The step is marked with the form's address, to tell it from the page's own.
+	// Call it before opening the form: the browser keeps the place in the list to return to.
 	var steppingBack = false; // The browser steps back a moment after it's asked to.
 	var pushAfter = ''; // A form opened in that moment: its step comes after.
 	function pushHash( hash ) {
@@ -1961,16 +1962,16 @@
 
 		function applyAction( action, btn ) {
 			if ( action === 'apply-open' ) {
-				openApply();
 				pushHash( APPLY_HASH );
+				openApply();
 			} else if ( action === 'apply-pet' ) {
 				var id = btn.getAttribute( 'data-pm-id' );
 				if ( ! isSelected( id ) ) {
 					setSelected( id, true );
 				}
 				if ( isSelected( id ) ) {
-					openApply();
 					pushHash( APPLY_HASH );
+					openApply();
 				}
 			} else {
 				return applyForm.action( action, btn );
@@ -2115,8 +2116,8 @@
 			} )[ 0 ] : null;
 			fosterNamed = cat ? [ { id: cat.id, name: cat.name || '' } ] : [];
 			fosterOpener = opener || null;
-			fosterForm.open();
 			pushHash( FOSTER_HASH );
+			fosterForm.open();
 		}
 
 		function card( cat, index ) {

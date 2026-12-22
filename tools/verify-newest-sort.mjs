@@ -444,7 +444,7 @@ async function runWidget( options ) {
 		history: {
 			state: null,
 			replaceState: function ( state, title, url ) { replaced.push( url ); this.state = state; window.location.hash = ( String( url ).match( /#.*$/ ) || [ '' ] )[ 0 ]; },
-			pushState: function ( state, title, url ) { steps.push( { state: this.state, hash: window.location.hash } ); pushed.push( url ); this.state = state; window.location.hash = ( String( url ).match( /#.*$/ ) || [ '' ] )[ 0 ]; },
+			pushState: function ( state, title, url ) { assert.ok( ! dom.grid.hidden || others.length, 'the step is added while the list still shows, so Back returns to the same place in it' ); steps.push( { state: this.state, hash: window.location.hash } ); pushed.push( url ); this.state = state; window.location.hash = ( String( url ).match( /#.*$/ ) || [ '' ] )[ 0 ]; },
 			back: function () { Promise.resolve().then( goBack ); }
 		},
 		addEventListener: function ( type, listener ) { ( listeners[ type ] = listeners[ type ] || [] ).push( listener ); },

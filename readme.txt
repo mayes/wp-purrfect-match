@@ -318,6 +318,7 @@ subject to Petfinder's terms and policies:
 = 1.9.3 =
 * Fix: the Back button now closes an application form opened from a pet, instead of leaving the page. The answers are still there if the visitor opens it again.
 * Fix: the browser asks before a page with unsent answers is closed, reloaded or left, unless the visitor pressed Cancel. Safari on iPhone doesn't show this question. Answers are never saved in the browser.
+* Fix: Cancel and Back return the visitor to where they were in the list.
 * Fix: an application can't be changed while it is being sent, and Cancel stops it from being sent again.
 * Fix: on a page with both an adoption list and a needs-foster list, opening one form no longer closes the other.
 * Fix: with Pawlytics, a shared link to a pet's page now carries the pet's first photo. Turn off **SEO structured data** if an SEO plugin already handles this.
