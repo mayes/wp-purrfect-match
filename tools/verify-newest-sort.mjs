@@ -423,6 +423,7 @@ async function runWidget( options ) {
 	}
 
 	const steps = [];
+	const pushedOverList = [];
 	function goBack() {
 		const step = steps.pop();
 		assert.ok( step, 'Back would leave the page' );
@@ -444,7 +445,7 @@ async function runWidget( options ) {
 		history: {
 			state: null,
 			replaceState: function ( state, title, url ) { replaced.push( url ); this.state = state; window.location.hash = ( String( url ).match( /#.*$/ ) || [ '' ] )[ 0 ]; },
-			pushState: function ( state, title, url ) { assert.ok( ! dom.grid.hidden || others.length, 'the step is added while the list still shows, so Back returns to the same place in it' ); steps.push( { state: this.state, hash: window.location.hash } ); pushed.push( url ); this.state = state; window.location.hash = ( String( url ).match( /#.*$/ ) || [ '' ] )[ 0 ]; },
+			pushState: function ( state, title, url ) { pushedOverList.push( ! dom.grid.hidden ); steps.push( { state: this.state, hash: window.location.hash } ); pushed.push( url ); this.state = state; window.location.hash = ( String( url ).match( /#.*$/ ) || [ '' ] )[ 0 ]; },
 			back: function () { Promise.resolve().then( goBack ); }
 		},
 		addEventListener: function ( type, listener ) { ( listeners[ type ] = listeners[ type ] || [] ).push( listener ); },
@@ -506,6 +507,7 @@ async function runWidget( options ) {
 		storage: storage,
 		replaced: replaced,
 		pushed: pushed,
+		pushedOverList: pushedOverList,
 		// Whether the browser would ask before leaving the page.
 		leavingAsks: function () {
 			const event = { asked: false, preventDefault: function () { this.asked = true; } };
@@ -1854,6 +1856,7 @@ async function testLeavingTheForm() {
 	w.root.dispatch( 'click', { target: petAction( 'apply-pet', 'pick-01' ) } );
 	await settle();
 	assert.deepEqual( w.pushed, [ '/cats/?a=1#apply' ], 'a Card\'s Apply is a step in the browser\'s history' );
+	assert.deepEqual( w.pushedOverList, [ true ], 'added while the list still shows, so Back returns to the same place in it' );
 	assert.equal( w.leavingAsks(), false, 'an empty form can be left freely' );
 	press( 'apply-next' );
 	type( 'first_name', 'Sam' );
@@ -1897,7 +1900,7 @@ async function testLeavingTheForm() {
 			assert.equal( kept, true, 'the link to #apply doesn\'t add a second step' );
 		}
 		await settle();
-		assert.deepEqual( [ c.apply.hidden, c.address(), c.steps() ], [ false, '#apply', 1 ], how );
+		assert.deepEqual( [ c.apply.hidden, c.address(), c.steps(), c.pushedOverList ], [ false, '#apply', 1, [ true ] ], how );
 		c.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
 		c.root.dispatch( 'input', { target: field( 'first_name', 'Sam' ) } );
 		c.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
@@ -1937,6 +1940,7 @@ async function testLeavingTheForm() {
 	foster.root.dispatch( 'click', { target: petAction( 'foster-pet', PAWLYTICS_PETS[ 0 ].id ) } );
 	await settle();
 	assert.deepEqual( foster.pushed, [ '/cats/?a=1#apply-foster' ], 'the foster form is a step too' );
+	assert.deepEqual( foster.pushedOverList, [ true ], 'added before it opens' );
 	assert.equal( foster.leavingAsks(), false, 'with no box ticked it can be left freely' );
 	foster.back();
 	assert.equal( foster.apply.hidden, true, 'that Back closes' );
