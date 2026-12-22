@@ -34,6 +34,7 @@ php tools/verify-shortcode-sort.php --docs
 php tools/verify-brand-contrast.php
 php tools/verify-shared-cache.php
 php tools/verify-settings-sanitize.php
+php tools/verify-applications.php
 ```
 
 CI runs these on every pull request and push to `main`; see `.github/workflows/checks.yml` for the exact steps.

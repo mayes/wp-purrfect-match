@@ -56,6 +56,9 @@ jobs:
       - name: Settings save path
         if: ${{ !cancelled() }}
         run: php tools/verify-settings-sanitize.php
+      - name: Applications module
+        if: ${{ !cancelled() }}
+        run: php tools/verify-applications.php
       - name: Build release ZIP
         run: bash bin/build.sh
       - name: Release ZIP contents

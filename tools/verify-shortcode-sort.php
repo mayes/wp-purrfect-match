@@ -157,6 +157,11 @@ function __( $text, $domain = 'default' ) {
 	return $text;
 }
 
+function _x( $text, $context, $domain = 'default' ) {
+	unset( $context, $domain );
+	return $text;
+}
+
 class Purrfect_Match_REST {
 	const NS = 'purrfect-match/v1';
 }

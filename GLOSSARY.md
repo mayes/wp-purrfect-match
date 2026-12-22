@@ -102,6 +102,10 @@ _Avoid_: Surrender (in anything visitors read), intake
 Where an **Application** stands in staff review: New, In review, Approved, Declined, or Withdrawn.
 _Avoid_: Stage, state
 
+**Adoption pending**:
+A **Pet** named on an Approved **Application**, shown with a badge on its **Card**. Visitors can still select it unless the site locks pending Pets.
+_Avoid_: Reserved, on hold, adopted
+
 **Fallback links**:
 The **Organization**'s Adopt-a-Pet and Petfinder pages, shown when live listings can't load or JavaScript is off.
 _Avoid_: Backup links, alternatives
