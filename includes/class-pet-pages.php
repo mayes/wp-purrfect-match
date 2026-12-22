@@ -65,6 +65,18 @@ class Purrfect_Match_Pet_Pages {
 	}
 
 	/**
+	 * Whether a Pet's page is a Success story (adopted) or a memorial (died):
+	 * it is no longer looking for a home. Other outcomes don't count, because
+	 * staff publish such a Pet again to say it is still theirs.
+	 *
+	 * @param int $post_id Pet post.
+	 * @return bool
+	 */
+	protected static function is_settled( $post_id ) {
+		return in_array( (string) get_post_meta( $post_id, Purrfect_Match_Pet_Outcomes::META_OUTCOME, true ), array( 'adopted', 'died' ), true );
+	}
+
+	/**
 	 * A plain-text Story from post content (staff may have edited it).
 	 *
 	 * @param string $content Post content.
@@ -210,6 +222,11 @@ class Purrfect_Match_Pet_Pages {
 			if ( ! $post ) {
 				continue;
 			}
+			// A Success story or a memorial is never a Card. The outcome decides, not
+			// the status: a Pet that died keeps the last status it was listed with.
+			if ( self::is_settled( $post_id ) ) {
+				continue;
+			}
 			// Only Pets that can be adopted are Cards (adopted Pets keep their page as a Success story).
 			if ( ! in_array( (string) get_post_meta( $post_id, '_pm_pl_status', true ), array( 'adoptable', 'in-foster' ), true ) ) {
 				continue;
@@ -259,6 +276,33 @@ class Purrfect_Match_Pet_Pages {
 			);
 		}
 		return $cards;
+	}
+
+	/**
+	 * Cards for the Pets that need a foster, newest first: the needs-foster
+	 * list, from the same Pet posts as every other Card (ADR 0010).
+	 *
+	 * @param string   $type Animal type setting.
+	 * @param string   $mix  Breed-mix pattern.
+	 * @param int|null $now  Timestamp for ages.
+	 * @return array[]
+	 */
+	public static function needing_foster( $type = '', $mix = '{breed} Mix', $now = null ) {
+		$rows = array_values(
+			array_filter(
+				self::card_rows( $type, $mix, $now ),
+				static function ( $row ) {
+					return $row['foster'];
+				}
+			)
+		);
+		usort(
+			$rows,
+			static function ( $a, $b ) {
+				return array( $b['date'], $a['card']['name'] ) <=> array( $a['date'], $b['card']['name'] );
+			}
+		);
+		return array_column( $rows, 'card' );
 	}
 
 	/**
@@ -361,7 +405,8 @@ class Purrfect_Match_Pet_Pages {
 	/**
 	 * Plain server-rendered links to every published Pet page (whatever the
 	 * Animal type setting), so they can be found without running JavaScript.
-	 * The script hides this list once it has painted the Cards.
+	 * Memorials are left out: this list reads as the Pets to adopt. The script
+	 * hides it once it has painted the Cards.
 	 *
 	 * @return string HTML ('' when there are none).
 	 */
@@ -369,7 +414,7 @@ class Purrfect_Match_Pet_Pages {
 		$html = '';
 		foreach ( self::post_ids() as $post_id ) {
 			$post = get_post( $post_id );
-			if ( $post ) {
+			if ( $post && 'died' !== (string) get_post_meta( $post_id, Purrfect_Match_Pet_Outcomes::META_OUTCOME, true ) ) {
 				$html .= '<li><a href="' . esc_url( (string) get_permalink( $post_id ) ) . '">' . esc_html( self::title( $post ) ) . '</a></li>';
 			}
 		}
@@ -391,7 +436,7 @@ class Purrfect_Match_Pet_Pages {
 
 	/**
 	 * The details panel: sex, good-with flags, an Adoption pending badge and
-	 * an Apply button (hosted-form mode).
+	 * an Apply button (the hosted form, or the built-in one on the Listing page).
 	 *
 	 * @param int $post_id Pet post.
 	 * @return string HTML.
@@ -421,11 +466,12 @@ class Purrfect_Match_Pet_Pages {
 			}
 		}
 
-		$html    = '<div class="pm-wrap pm-pet-panel">' . self::gallery_html( $post_id );
+		Purrfect_Match::instance()->enqueue_style();
+		$html    = '<div class="pm-wrap pm-pet-panel" style="' . esc_attr( Purrfect_Match_Settings::brand_style() ) . '">' . self::gallery_html( $post_id );
 		$pl      = (string) get_post_meta( $post_id, '_pm_pl_id', true );
 		$outcome = (string) get_post_meta( $post_id, Purrfect_Match_Pet_Outcomes::META_OUTCOME, true );
 		// A Success story (adopted) or a memorial staff chose to publish (died): no Apply, no badge but its own.
-		if ( 'adopted' === $outcome || 'died' === $outcome ) {
+		if ( self::is_settled( $post_id ) ) {
 			if ( 'adopted' === $outcome ) {
 				$html .= '<p class="pm-adopted-row"><span class="pm-adopted-badge">' . esc_html( Purrfect_Match_Success_Stories::adopted_label( $post_id ) ) . '</span></p>';
 			}
@@ -453,6 +499,15 @@ class Purrfect_Match_Pet_Pages {
 				$opts['adoption_form_url']
 			);
 			$html .= '<p><a class="pm-cta pm-cta-adopt" href="' . esc_url( $apply ) . '" target="_blank" rel="noopener noreferrer">' . esc_html__( 'Apply to adopt', 'purrfect-match' ) . '<span class="pm-sr-only"> ' . esc_html__( '(opens in a new tab)', 'purrfect-match' ) . '</span></a></p>';
+		}
+		if ( ! $locked && '' !== $pl && Purrfect_Match_Settings::FORM_MODE_BUILTIN === $mode ) {
+			// The built-in form lives in the Widget. A #fragment, so page caches and search engines see one address.
+			$listing = Purrfect_Match_Settings::listing_page_url();
+			if ( '' !== $listing ) {
+				$html .= '<p><a class="pm-cta pm-cta-adopt" href="' . esc_url( $listing . '#apply=' . rawurlencode( $pl ) ) . '">' . esc_html__( 'Apply to adopt', 'purrfect-match' ) . '</a></p>';
+			} elseif ( current_user_can( 'manage_options' ) ) {
+				$html .= '<p class="pm-staff-note">' . esc_html__( 'Only administrators see this: visitors can\'t apply from this page until you choose a Listing page.', 'purrfect-match' ) . ' <a href="' . esc_url( admin_url( 'options-general.php?page=' . Purrfect_Match_Settings::PAGE ) ) . '">' . esc_html__( 'Open settings', 'purrfect-match' ) . '</a></p>';
+			}
 		}
 		// The rescue's results, on every listed Pet's page.
 		$html .= Purrfect_Match_Success_Stories::gallery_html( 'adopted', 4, __( 'Recently adopted', 'purrfect-match' ) );
@@ -635,15 +690,27 @@ class Purrfect_Match_Pet_Pages {
 	 * @return string URL or ''.
 	 */
 	public static function url_for( $pawlytics_id ) {
+		$post_id = self::post_for( $pawlytics_id );
+		return $post_id ? (string) get_permalink( $post_id ) : '';
+	}
+
+	/**
+	 * The Pet post for a Pawlytics id.
+	 *
+	 * @param string          $pawlytics_id Pawlytics id.
+	 * @param string|string[] $status       Post statuses to look in.
+	 * @return int Post id; 0 when there is none.
+	 */
+	public static function post_for( $pawlytics_id, $status = 'publish' ) {
 		$ids = get_posts(
 			array(
 				'post_type'      => Purrfect_Match_Pawlytics_Sync::POST_TYPE,
-				'post_status'    => 'publish',
+				'post_status'    => $status,
 				'posts_per_page' => 1,
 				'fields'         => 'ids',
 				'meta_query'     => array( array( 'key' => '_pm_pl_id', 'value' => (string) $pawlytics_id, 'compare' => '=' ) ),
 			)
 		);
-		return $ids ? (string) get_permalink( $ids[0] ) : '';
+		return $ids ? (int) $ids[0] : 0;
 	}
 }

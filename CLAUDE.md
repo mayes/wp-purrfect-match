@@ -6,6 +6,7 @@ WordPress plugin: the `[purrfect_match]` shortcode renders a **Widget** of an **
 
 ```bash
 node tools/verify-newest-sort.mjs           # front-end runtime contracts (fake DOM + fetch)
+node tools/verify-css.mjs                   # stylesheet scoped under .pm-wrap, sized from --pm-unit
 php tools/verify-shortcode-sort.php         # shortcode attribute handling
 php tools/verify-shortcode-sort.php --docs  # version strings agree everywhere
 php tools/verify-brand-contrast.php         # On-brand color + settings-preview parity
@@ -25,7 +26,7 @@ Shipped: `purrfect-match.php`, `uninstall.php`, `includes/` (shortcode, settings
 ## Conventions
 
 - Front-end JS is ES5 with no dependencies or build step (ADR 0005); the JS verifier enforces it.
-- CSS selectors live under `.pm-wrap`; host themes style bare elements, so widget states need wrapper-scoped rules.
+- CSS selectors live under `.pm-wrap`; host themes style bare elements, so widget states need wrapper-scoped rules. Size from `--pm-unit`, never `rem`.
 - Escape every value where it is rendered; **Shared cache** data is plain text (ADR 0004).
 - Petfinder blocks server-side and scripted requests: verify GraphQL changes against `tools/verify-newest-sort.mjs` fixtures, never by probing the live endpoint (ADRs 0001, 0003).
 - `preview/` pages are static copies of the widget markup; keep them in step with `templates/widget.php` and the JS-rendered card.

@@ -96,30 +96,115 @@
 	var SHORTLIST_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days.
 	var shortlistListeners = [];
 
-	function readShortlist() {
+	// Picks kept for this page view when the browser won't store them, by key.
+	// Once a write has failed these win: what is stored is out of date.
+	var unsavedPicks = {};
+
+	// The stored list as it is, expired picks included.
+	function storedShortlist() {
+		if ( Object.prototype.hasOwnProperty.call( unsavedPicks, SHORTLIST_KEY ) ) {
+			return unsavedPicks[ SHORTLIST_KEY ];
+		}
 		try {
 			var obj = JSON.parse( window.localStorage.getItem( SHORTLIST_KEY ) || 'null' );
-			if ( ! obj || ! Array.isArray( obj.pets ) ) {
-				return [];
-			}
-			var now = Date.now();
-			return obj.pets.filter( function ( pet ) {
-				return pet && typeof pet.id === 'string' && typeof pet.t === 'number' && now - pet.t <= SHORTLIST_TTL_MS;
-			} );
+			return obj && Array.isArray( obj.pets ) ? obj.pets : [];
 		} catch ( e ) {
 			return [];
 		}
 	}
 
+	function readShortlist() {
+		var now = Date.now();
+		return storedShortlist().filter( function ( pet ) {
+			return pet && typeof pet.id === 'string' && typeof pet.t === 'number' && now - pet.t <= SHORTLIST_TTL_MS;
+		} );
+	}
+
 	function writeShortlist( pets ) {
 		try {
 			window.localStorage.setItem( SHORTLIST_KEY, JSON.stringify( { v: 1, pets: pets } ) );
+			delete unsavedPicks[ SHORTLIST_KEY ];
 		} catch ( e ) {
-			/* storage unavailable: the Shortlist lasts for this page view only. */
+			unsavedPicks[ SHORTLIST_KEY ] = pets.slice();
 		}
 		shortlistListeners.forEach( function ( listener ) {
 			listener();
 		} );
+	}
+
+	// The page address (#apply) belongs to one Widget at a time. Each Widget
+	// with the built-in form is listed here; opening one closes the others.
+	// #apply=ID is a Pet page's Apply button linking to the Listing page.
+	var applyTargets = [];
+
+	// The ID in #apply=ID; null for any other address.
+	function applyHashId() {
+		var match = /^#apply=(.*)$/.exec( ( window.location && window.location.hash ) || '' );
+		if ( ! match ) {
+			return null;
+		}
+		try {
+			return decodeURIComponent( match[ 1 ] );
+		} catch ( e ) {
+			return '';
+		}
+	}
+
+	// Leave #apply behind without a jump or another entry in the history.
+	function clearApplyHash() {
+		if ( window.location && ( window.location.hash === '#apply' || applyHashId() !== null ) && window.history && window.history.replaceState ) {
+			window.history.replaceState( null, '', window.location.pathname + window.location.search );
+		}
+	}
+
+	// Close every open form but one, leaving the address and focus alone.
+	function closeOtherForms( keep ) {
+		applyTargets.forEach( function ( target ) {
+			if ( target !== keep ) {
+				target.close( true );
+			}
+		} );
+	}
+
+	// Act on the address, on load and when it changes.
+	function followApplyHash( changed ) {
+		var id = applyHashId();
+		// The full list answers before a Featured strip.
+		var targets = applyTargets.filter( function ( target ) {
+			return ! target.featured;
+		} ).concat( applyTargets.filter( function ( target ) {
+			return target.featured;
+		} ) );
+		if ( id !== null ) {
+			// Pawlytics only: Petfinder Pets have no page here to link from, and
+			// their list isn't loaded yet when the address is read.
+			targets = targets.filter( function ( target ) {
+				return target.byId;
+			} );
+			if ( ! targets.length ) {
+				return;
+			}
+			var listing = targets.filter( function ( target ) {
+				return target.lists( id );
+			} );
+			if ( listing.length ) {
+				listing[ 0 ].apply( id );
+			} else {
+				closeOtherForms( null );
+				targets[ 0 ].missing();
+			}
+		} else if ( window.location && window.location.hash === '#apply' ) {
+			// A Widget's own Apply has already opened its form by now.
+			if ( targets.length && ! targets.some( function ( target ) {
+				return target.isOpen();
+			} ) ) {
+				targets[ 0 ].open();
+			}
+		} else if ( changed ) {
+			targets.forEach( function ( target ) {
+				target.close();
+			} );
+		}
 	}
 
 	/* ----------------------------------------------------------------- */
@@ -206,12 +291,47 @@
 	/* Data layer.                                                       */
 	/* ----------------------------------------------------------------- */
 
+	// How long to wait for an answer before giving up on it. Sending an
+	// application gets longer: the site may be emailing before it replies.
+	var LIST_TIMEOUT_MS = 20000;
+	var APPLY_TIMEOUT_MS = 45000;
+
+	// fetch(), then read( response ), within ms altogether: a stalled body
+	// counts as much as a stalled connection. An answer after that is ignored.
+	function fetchWithin( ms, url, init, read ) {
+		return new Promise( function ( resolve, reject ) {
+			var controller = typeof window.AbortController === 'function' ? new window.AbortController() : null;
+			var timer = setTimeout( function () {
+				reject( new Error( 'Timed out' ) );
+				if ( controller ) {
+					controller.abort();
+				}
+			}, ms );
+			if ( controller ) {
+				init.signal = controller.signal;
+			}
+			var request;
+			try {
+				request = fetch( url, init );
+			} catch ( e ) {
+				request = Promise.reject( e );
+			}
+			request.then( read ).then( function ( value ) {
+				clearTimeout( timer );
+				resolve( value );
+			}, function ( e ) {
+				clearTimeout( timer );
+				reject( e );
+			} );
+		} );
+	}
+
 	function gql( apiBase, query, variables ) {
-		return fetch( apiBase, {
+		return fetchWithin( LIST_TIMEOUT_MS, apiBase, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify( { query: query, variables: variables } )
-		} ).then( function ( res ) {
+		}, function ( res ) {
 			if ( ! res.ok ) {
 				throw new Error( 'HTTP error ' + res.status );
 			}
@@ -349,11 +469,11 @@
 		if ( normalizeSortMode( sortMode ) === 'newest' ) {
 			variables.sort = searchSort( sortMode );
 		}
-		return fetch( cfg.apiBase, {
+		return fetchWithin( LIST_TIMEOUT_MS, cfg.apiBase, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify( { query: buildSearchQuery( rich, sortMode ), variables: variables } )
-		} ).then( function ( res ) {
+		}, function ( res ) {
 			// Apollo returns the validation error body with HTTP 400, so parse
 			// the JSON regardless of status to detect an unsupported field.
 			return res.json().then(
@@ -417,8 +537,15 @@
 			var useRich = first._rich;
 			var animals = first.animals.slice();
 			var total = Math.min( first.totalCount || animals.length, cap );
+			// What to show, tagged short when Petfinder has more than this
+			// (the ceiling, or a page that came back with less).
+			function shown() {
+				var list = animals.slice( 0, cap );
+				list.short = list.length < ( first.totalCount || 0 );
+				return list;
+			}
 			if ( ! first.animals.length || animals.length >= total ) {
-				return animals.slice( 0, cap );
+				return shown();
 			}
 			var pages = Math.ceil( total / PAGE_SIZE );
 			var rest = [];
@@ -456,7 +583,7 @@
 					seen[ id ] = true;
 					return true;
 				} );
-				return animals.slice( 0, cap );
+				return shown();
 			} );
 		} );
 	}
@@ -614,10 +741,9 @@
 	// Shared (server) cache: visitors read; only capable, logged-in users write.
 	function serverGet( cfg ) {
 		var url = cfg.restUrl + ( cfg.restUrl.indexOf( '?' ) === -1 ? '?' : '&' ) + 'key=' + encodeURIComponent( cacheKey( cfg ) );
-		return fetch( url, { headers: { Accept: 'application/json' } } )
-			.then( function ( r ) {
-				return r.ok ? r.json() : null;
-			} )
+		return fetchWithin( LIST_TIMEOUT_MS, url, { headers: { Accept: 'application/json' } }, function ( r ) {
+			return r.ok ? r.json() : null;
+		} )
 			.then( function ( j ) {
 				return ( j && Array.isArray( j.cats ) ) ? j.cats : null;
 			} )
@@ -641,6 +767,603 @@
 	/* ----------------------------------------------------------------- */
 	/* Per-widget controller.                                            */
 	/* ----------------------------------------------------------------- */
+
+	/* ----------------------------------------------------------------- */
+	/* The built-in application form, shared by the Widget and the       */
+	/* standalone [purrfect_match_form] (Applications ticket 04; Foster  */
+	/* ticket 03). ctx: root, el, message, announce, type, questions,    */
+	/* applyUrl, tokenUrl, petsStep (or a function asked on each open),  */
+	/* petsTitle, noPetsText, petsRequired, isPending, standalone,       */
+	/* hide(), onClose(), and pets: { read(), remove( id ), sent() }.    */
+	/* ----------------------------------------------------------------- */
+
+	// Names one filled-in form, so the site can tell a resend from a second application.
+	function newFormId() {
+		var id = '';
+		while ( id.length < 32 ) {
+			id += Math.floor( Math.random() * 16 ).toString( 16 );
+		}
+		return id;
+	}
+
+	function createApplyForm( ctx ) {
+		var root = ctx.root;
+		var applyEl = ctx.el;
+		var message = ctx.message;
+		var announce = ctx.announce;
+		var pets = ctx.pets;
+		var applySteps = [];
+		var applyState = null; // { step, answers, errors, alert, token, sending, done, restore }
+		var hasPets = false; // Whether this opening has a Pets step.
+
+		// The steps: a Pets step (always, or as ctx.petsStep() says each time
+		// the form opens), then the question set's steps.
+		function buildSteps() {
+			hasPets = typeof ctx.petsStep === 'function' ? !! ctx.petsStep() : !! ctx.petsStep;
+			applySteps = [];
+			if ( hasPets ) {
+				applySteps.push( { key: 'pets', title: ctx.petsTitle || message( 'applyPetsStep', 'Pets' ), questions: [] } );
+			}
+			each( Object.keys( ctx.questions || {} ), function ( key ) {
+				var step = ctx.questions[ key ];
+				if ( step && Array.isArray( step.questions ) ) {
+					applySteps.push( { key: key, title: String( step.title || '' ), questions: step.questions } );
+				}
+			} );
+		}
+
+		if ( applyEl ) {
+			buildSteps();
+		}
+
+		function applyQuestions() {
+			var all = [];
+			applySteps.forEach( function ( step ) {
+				all = all.concat( step.questions );
+			} );
+			return all;
+		}
+
+		function progressText( index ) {
+			return message( 'applyProgress', 'Step {n} of {total}', { n: index + 1, total: applySteps.length } );
+		}
+
+		function fieldId( key ) {
+			return ( root.id || 'pm' ) + '-apply-' + key;
+		}
+
+		// Errors for one step, as { key: message }; also checks the Pets.
+		function stepErrors( index ) {
+			var errors = {};
+			if ( applySteps[ index ].key === 'pets' && ctx.petsRequired && ! pets.read().length ) {
+				errors.pets = message( 'applyNoPets', 'Choose at least one pet to apply for.' );
+			}
+			applySteps[ index ].questions.forEach( function ( q ) {
+				var value = applyState.answers[ q.key ];
+				if ( q.kind === 'checkbox' ) {
+					if ( q.required && value !== true ) {
+						errors[ q.key ] = message( 'applyTick', 'Please tick this box to continue.' );
+					}
+					return;
+				}
+				if ( q.kind === 'choices' ) {
+					if ( q.required && ! ( Array.isArray( value ) && value.length ) ) {
+						errors[ q.key ] = message( 'applyChooseOne', 'Please choose at least one.' );
+					}
+					return;
+				}
+				value = String( value || '' ).replace( /^\s+|\s+$/g, '' );
+				if ( ! value ) {
+					if ( q.required ) {
+						errors[ q.key ] = message( 'applyRequired', 'Please answer this question.' );
+					}
+				} else if ( q.max && value.length > q.max ) {
+					errors[ q.key ] = message( 'applyTooLong', 'Please keep this under {max} characters.', { max: q.max } );
+				} else if ( q.kind === 'email' && ! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test( value ) ) {
+					errors[ q.key ] = message( 'applyEmail', 'Please enter an email address like name@example.com.' );
+				}
+			} );
+			return errors;
+		}
+
+		function questionHtml( q ) {
+			var id = fieldId( q.key );
+			var value = applyState.answers[ q.key ];
+			var error = applyState.errors[ q.key ];
+			var described = [];
+			if ( error ) {
+				described.push( id + '-err' );
+			}
+			if ( q.help ) {
+				described.push( id + '-help' );
+			}
+			var attrs = ' id="' + escapeHtml( id ) + '" data-pm-q="' + escapeHtml( q.key ) + '"' +
+				( q.required ? ' required' : '' ) +
+				( error ? ' aria-invalid="true"' : '' ) +
+				( described.length ? ' aria-describedby="' + escapeHtml( described.join( ' ' ) ) + '"' : '' );
+			var help = q.help ? '<p class="pm-apply-help" id="' + escapeHtml( id ) + '-help">' + escapeHtml( q.help ) + '</p>' : '';
+			var err = error ? '<p class="pm-apply-error" id="' + escapeHtml( id ) + '-err">' + escapeHtml( error ) + '</p>' : '';
+			var optional = q.required ? '' : ' <span class="pm-apply-optional">' + escapeHtml( message( 'applyOptional', '(optional)' ) ) + '</span>';
+
+			if ( q.kind === 'choices' ) {
+				// Tick any that apply: a labelled group, described by the help and error.
+				var ticked = Array.isArray( value ) ? value : [];
+				var boxes = '';
+				each( Object.keys( q.options || {} ), function ( optionValue, i ) {
+					var boxId = id + '-' + i;
+					boxes += '<label class="pm-apply-check" for="' + escapeHtml( boxId ) + '"><input type="checkbox" id="' + escapeHtml( boxId ) + '" data-pm-q="' + escapeHtml( q.key ) + '" value="' + escapeHtml( optionValue ) + '"' + ( ticked.indexOf( optionValue ) !== -1 ? ' checked' : '' ) + ( error ? ' aria-invalid="true" aria-describedby="' + escapeHtml( id ) + '-err"' : '' ) + '> <span>' + escapeHtml( q.options[ optionValue ] ) + '</span></label>';
+				} );
+				// The boxes carry aria-invalid (a group can't) and the error, so focus lands on
+				// the first box and the error is read with it.
+				return '<fieldset class="pm-apply-field pm-apply-choices" id="' + escapeHtml( id ) + '"' +
+					( described.length ? ' aria-describedby="' + escapeHtml( described.join( ' ' ) ) + '"' : '' ) + '>' +
+					'<legend class="pm-apply-label">' + escapeHtml( q.label ) + optional + '</legend>' + help + boxes + err + '</fieldset>';
+			}
+			if ( q.kind === 'checkbox' ) {
+				return '<div class="pm-apply-field pm-apply-field--check">' +
+					'<label class="pm-apply-check" for="' + escapeHtml( id ) + '"><input type="checkbox" value="1"' + attrs + ( value === true ? ' checked' : '' ) + '> <span>' + escapeHtml( q.label ) + '</span></label>' +
+					help + err + '</div>';
+			}
+			var control;
+			if ( q.kind === 'textarea' ) {
+				control = '<textarea class="pm-input"' + attrs + ' rows="4" maxlength="' + ( q.max | 0 ) + '">' + escapeHtml( value ) + '</textarea>';
+			} else if ( q.kind === 'select' ) {
+				control = '<select class="pm-select"' + attrs + '><option value="">' + escapeHtml( message( 'applyChoose', 'Choose…' ) ) + '</option>';
+				each( Object.keys( q.options || {} ), function ( optionValue ) {
+					control += '<option value="' + escapeHtml( optionValue ) + '"' + ( optionValue === value ? ' selected' : '' ) + '>' + escapeHtml( q.options[ optionValue ] ) + '</option>';
+				} );
+				control += '</select>';
+			} else {
+				var type = q.kind === 'email' || q.kind === 'tel' ? q.kind : 'text';
+				control = '<input class="pm-input" type="' + type + '"' + attrs + ' value="' + escapeHtml( value ) + '" maxlength="' + ( q.max | 0 ) + '"' + ( q.autocomplete ? ' autocomplete="' + escapeHtml( q.autocomplete ) + '"' : '' ) + '>';
+			}
+			return '<div class="pm-apply-field"><label class="pm-apply-label" for="' + escapeHtml( id ) + '">' + escapeHtml( q.label ) + optional + '</label>' + help + control + err + '</div>';
+		}
+
+		function answerText( q ) {
+			var value = applyState.answers[ q.key ];
+			if ( q.kind === 'checkbox' ) {
+				return value === true ? message( 'applyYes', 'Yes' ) : message( 'applyNo', 'No' );
+			}
+			if ( q.kind === 'choices' ) {
+				var labels = ( Array.isArray( value ) ? value : [] ).map( function ( one ) {
+					return q.options && Object.prototype.hasOwnProperty.call( q.options, one ) ? q.options[ one ] : one;
+				} );
+				return labels.length ? labels.join( ', ' ) : '—';
+			}
+			if ( q.kind === 'select' && q.options && Object.prototype.hasOwnProperty.call( q.options, value ) ) {
+				return q.options[ value ];
+			}
+			return value || '—';
+		}
+
+		function renderApply() {
+			if ( ! applyEl || ! applyState ) {
+				return;
+			}
+			var titleId = fieldId( 'title' );
+			var titleAttrs = ' class="pm-apply-title" id="' + escapeHtml( titleId ) + '" tabindex="-1" data-pm-apply-title';
+			if ( applyState.done ) {
+				applyEl.innerHTML =
+					'<div class="pm-apply-done">' +
+					'<h3' + titleAttrs + '>' + escapeHtml( message( 'applyThanks', 'Thank you!' ) ) + '</h3>' +
+					'<p>' + escapeHtml( applyState.done.length
+						? message( 'applyReceived', 'We received your application for {names}. We\'ll be in touch by email.', { names: applyState.done.join( ', ' ) } )
+						: message( 'applyReceivedNoPets', 'We received your application. We\'ll be in touch by email.' ) ) + '</p>' +
+					( ctx.standalone ? '' : '<div class="pm-apply-nav"><button type="button" class="pm-btn pm-btn-brand" data-pm-action="apply-close">' + escapeHtml( message( 'applyBackToPets', 'Back to pets' ) ) + '</button></div>' ) +
+					'</div>';
+				return;
+			}
+			var index = applyState.step;
+			var step = applySteps[ index ];
+			var last = index === applySteps.length - 1;
+			var body = '';
+			if ( step.key === 'pets' ) {
+				var named = pets.read();
+				body = named.length
+					? '<ul class="pm-apply-pets">' + named.map( function ( pet ) {
+						return '<li><span class="pm-apply-pet">' + escapeHtml( pet.name ) +
+							( ctx.isPending( pet.id ) ? ' <span class="pm-apply-pending">' + escapeHtml( message( 'applyPendingNote', '(an application is already approved)' ) ) + '</span>' : '' ) +
+							'</span> ' +
+							'<button type="button" class="pm-link-btn" data-pm-action="apply-remove" data-pm-id="' + escapeHtml( pet.id ) + '">' + escapeHtml( message( 'applyRemove', 'Remove' ) ) + '<span class="pm-sr-only"> ' + escapeHtml( pet.name ) + '</span></button></li>';
+					} ).join( '' ) + '</ul>'
+					: ( ctx.noPetsText ? '<p class="pm-apply-help">' + escapeHtml( ctx.noPetsText ) + '</p>' : '' );
+				if ( applyState.errors.pets ) {
+					body += '<p class="pm-apply-error" tabindex="-1" data-pm-apply-error>' + escapeHtml( applyState.errors.pets ) + '</p>';
+				}
+			}
+			if ( last ) {
+				var summary = hasPets ? '<dt>' + escapeHtml( ctx.petsTitle || message( 'applyPetsStep', 'Pets' ) ) + '</dt><dd>' + escapeHtml( pets.read().map( function ( pet ) {
+					return pet.name;
+				} ).join( ', ' ) ) + '</dd>' : '';
+				applySteps.slice( 0, -1 ).filter( function ( s ) {
+					return s.key !== 'pets';
+				} ).forEach( function ( s ) {
+					s.questions.forEach( function ( q ) {
+						summary += '<dt>' + escapeHtml( q.label ) + '</dt><dd>' + escapeHtml( answerText( q ) ) + '</dd>';
+					} );
+				} );
+				body += '<dl class="pm-apply-summary">' + summary + '</dl>';
+			}
+			body += step.questions.map( questionHtml ).join( '' );
+
+			// A real form: Enter in a field presses Next / Send (the submit
+			// button), and the click handler takes it from there.
+			applyEl.innerHTML =
+				'<form class="pm-apply-form" novalidate aria-labelledby="' + escapeHtml( titleId ) + '">' +
+				'<p class="pm-apply-progress">' + escapeHtml( progressText( index ) ) + '</p>' +
+				'<h3' + titleAttrs + '>' + escapeHtml( step.title ) + '</h3>' +
+				( applyState.alert ? '<p class="pm-apply-alert" role="alert" tabindex="-1">' + escapeHtml( applyState.alert ) + '</p>' : '' ) +
+				body +
+				// Honeypot: hidden from people and assistive tech; bots fill it in.
+				'<div class="pm-apply-hp" aria-hidden="true"><label>Website <input type="text" name="website" tabindex="-1" autocomplete="off" data-pm-hp></label></div>' +
+				'<div class="pm-apply-nav">' +
+				( index > 0 ? '<button type="button" class="pm-btn" data-pm-action="apply-back">' + escapeHtml( message( 'back', 'Back' ) ) + '</button>' : '' ) +
+				( ctx.standalone ? '' : '<button type="button" class="pm-link-btn" data-pm-action="apply-close">' + escapeHtml( message( 'applyCancel', 'Cancel' ) ) + '</button>' ) +
+				( last
+					? '<button type="submit" class="pm-btn pm-btn-brand" data-pm-action="apply-submit"' + ( applyState.sending ? ' disabled aria-disabled="true"' : '' ) + '>' + escapeHtml( message( applyState.sending ? 'applySending' : 'applySubmit', applyState.sending ? 'Sending…' : 'Send application' ) ) + '</button>'
+					: '<button type="submit" class="pm-btn pm-btn-brand" data-pm-action="apply-next">' + escapeHtml( message( 'applyNext', 'Next' ) ) + '</button>' ) +
+				'</div></form>';
+		}
+
+		function focusApply( selector ) {
+			var target = applyEl && applyEl.querySelector ? applyEl.querySelector( selector ) : null;
+			if ( target && target.focus ) {
+				target.focus();
+			}
+		}
+
+		function showApplyStep( index ) {
+			applyState.step = index;
+			renderApply();
+			focusApply( '[data-pm-apply-title]' );
+			announce( progressText( index ) + ': ' + applySteps[ index ].title );
+		}
+
+		function showApplyErrors() {
+			renderApply();
+			focusApply( '[aria-invalid="true"], [data-pm-apply-error]' );
+			announce( message( 'applyCheck', 'Please check the highlighted answers.' ) );
+		}
+
+		function fetchApplyToken() {
+			// POST: a cache could keep a GET, and an old token refuses everyone.
+			fetchWithin( LIST_TIMEOUT_MS, ctx.tokenUrl, { method: 'POST', cache: 'no-store', headers: { Accept: 'application/json' } }, function ( r ) {
+				return r.ok ? r.json() : null;
+			} ).then( function ( j ) {
+				if ( applyState && j && typeof j.token === 'string' ) {
+					applyState.token = j.token;
+				}
+			} ).catch( function () {} ); // No token: the server asks for another try.
+		}
+
+		function openApply() {
+			if ( ! applyEl || ( ctx.petsRequired && ! pets.read().length ) ) {
+				return;
+			}
+			if ( applyState && applyState.restore ) {
+				return; // already open
+			}
+			buildSteps(); // The Pets step can come and go between openings; answers stay.
+			if ( ! applyState || applyState.done ) {
+				var answers = {};
+				applyQuestions().forEach( function ( q ) {
+					answers[ q.key ] = q.kind === 'checkbox' ? false : ( q.kind === 'choices' ? [] : '' );
+				} );
+				applyState = { step: 0, answers: answers, errors: {}, alert: '', token: '', form: newFormId(), sending: false, done: null };
+			}
+			applyState.step = 0;
+			applyState.alert = '';
+			var hide = ctx.hide ? ctx.hide() : [];
+			applyState.restore = hide.map( function ( el ) {
+				var was = el ? el.hidden : false;
+				if ( el ) {
+					el.hidden = true;
+				}
+				return { el: el, hidden: was };
+			} );
+			applyEl.hidden = false;
+			fetchApplyToken();
+			if ( ctx.standalone ) {
+				renderApply(); // On page load: show the first step without moving focus.
+			} else {
+				showApplyStep( 0 );
+			}
+		}
+
+		// quiet: another form is taking over, so leave the address and focus alone.
+		function closeApply( quiet ) {
+			if ( ! applyState || ! applyState.restore ) {
+				return;
+			}
+			applyState.restore.forEach( function ( item ) {
+				if ( item.el ) {
+					item.el.hidden = item.hidden;
+				}
+			} );
+			applyState.restore = null;
+			if ( applyState.done ) {
+				applyState = null;
+			}
+			applyEl.hidden = true;
+			applyEl.innerHTML = '';
+			if ( ctx.onClose && quiet !== true ) {
+				ctx.onClose();
+			}
+		}
+
+		function offlineMessage() {
+			return message( 'applyOffline', 'We couldn\'t send your application. Please check your connection and try again.' );
+		}
+
+		function submitApply() {
+			if ( ! applyState || applyState.sending ) {
+				return;
+			}
+			for ( var i = 0; i < applySteps.length; i++ ) {
+				var errors = stepErrors( i );
+				if ( Object.keys( errors ).length ) {
+					applyState.errors = errors;
+					applyState.step = i;
+					showApplyErrors();
+					return;
+				}
+			}
+			var sent = pets.read().map( function ( pet ) {
+				return { id: pet.id, name: pet.name };
+			} );
+			var hp = applyEl.querySelector ? applyEl.querySelector( '[data-pm-hp]' ) : null;
+			applyState.sending = true;
+			applyState.alert = '';
+			renderApply();
+			announce( message( 'applySending', 'Sending…' ) );
+
+			function fail( text ) {
+				applyState.sending = false;
+				applyState.alert = text;
+				renderApply();
+				focusApply( '[role="alert"]' );
+			}
+
+			fetchWithin( APPLY_TIMEOUT_MS, ctx.applyUrl, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+				body: JSON.stringify( { type: ctx.type, token: applyState.token, form: applyState.form, website: hp ? String( hp.value || '' ) : '', pets: sent, answers: applyState.answers } )
+			}, function ( r ) {
+				return r.json().then( function ( body ) {
+					return { ok: r.ok, body: body || {} };
+				}, function () {
+					return { ok: r.ok, body: {} };
+				} );
+			} ).then( function ( res ) {
+				var body = res.body;
+				if ( res.ok && body.ok ) {
+					applyState.sending = false;
+					applyState.done = Array.isArray( body.pets ) && body.pets.length ? body.pets : sent.map( function ( pet ) {
+						return pet.name;
+					} );
+					pets.sent();
+					renderApply();
+					focusApply( '[data-pm-apply-title]' );
+					announce( message( 'applyThanks', 'Thank you!' ) );
+					return;
+				}
+				if ( body.errors && typeof body.errors === 'object' ) {
+					applyState.sending = false;
+					applyState.errors = {};
+					each( Object.keys( body.errors ), function ( key ) {
+						applyState.errors[ key ] = String( body.errors[ key ] );
+					} );
+					for ( var s = 0; s < applySteps.length; s++ ) {
+						var keys = applySteps[ s ].key === 'pets' ? [ 'pets' ] : applySteps[ s ].questions.map( function ( q ) {
+							return q.key;
+						} );
+						if ( keys.some( function ( key ) {
+							return Object.prototype.hasOwnProperty.call( applyState.errors, key );
+						} ) ) {
+							applyState.step = s;
+							break;
+						}
+					}
+					showApplyErrors();
+					return;
+				}
+				if ( body.code === 'pm_bad_token' ) {
+					fetchApplyToken();
+				}
+				fail( typeof body.message === 'string' && body.message ? body.message : offlineMessage() );
+			} ).catch( function () {
+				fail( offlineMessage() );
+			} );
+		}
+
+		function applyAction( action, btn ) {
+			if ( action === 'apply-close' ) {
+				closeApply();
+			} else if ( action === 'apply-remove' ) {
+				pets.remove( btn.getAttribute( 'data-pm-id' ) );
+				renderApply();
+				focusApply( '[data-pm-apply-title]' );
+			} else if ( action === 'apply-back' ) {
+				applyState.errors = {};
+				showApplyStep( Math.max( 0, applyState.step - 1 ) );
+			} else if ( action === 'apply-next' ) {
+				applyState.errors = stepErrors( applyState.step );
+				if ( Object.keys( applyState.errors ).length ) {
+					showApplyErrors();
+				} else {
+					showApplyStep( Math.min( applySteps.length - 1, applyState.step + 1 ) );
+				}
+			} else if ( action === 'apply-submit' ) {
+				submitApply();
+			} else {
+				return false;
+			}
+			return true;
+		}
+
+		if ( applyEl ) {
+			// Keep answers as they're typed, so Back and re-renders never lose them.
+			var keepAnswer = function ( e ) {
+				var input = e.target && e.target.closest ? e.target.closest( '[data-pm-q]' ) : null;
+				if ( ! input || ! applyState ) {
+					return;
+				}
+				var key = input.getAttribute( 'data-pm-q' );
+				var question = applyQuestions().filter( function ( q ) {
+					return q.key === key;
+				} )[ 0 ];
+				if ( question && question.kind === 'choices' ) {
+					// Keep the ticked choices in the options' order.
+					var current = Array.isArray( applyState.answers[ key ] ) ? applyState.answers[ key ] : [];
+					var picked = String( input.value || '' );
+					var next = Object.keys( question.options || {} ).filter( function ( optionValue ) {
+						return optionValue === picked ? !! input.checked : current.indexOf( optionValue ) !== -1;
+					} );
+					applyState.answers[ key ] = next;
+				} else if ( question ) {
+					applyState.answers[ key ] = question.kind === 'checkbox' ? !! input.checked : String( input.value || '' );
+				}
+			};
+			root.addEventListener( 'input', keepAnswer );
+			root.addEventListener( 'change', keepAnswer );
+			root.addEventListener( 'submit', function ( e ) {
+				if ( e.target && e.target.closest && e.target.closest( '[data-pm-apply]' ) && e.preventDefault ) {
+					e.preventDefault();
+				}
+			} );
+		}
+
+		return {
+			open: openApply,
+			close: closeApply,
+			action: applyAction,
+			isOpen: function () {
+				return !! ( applyState && applyState.restore );
+			},
+			focus: function () {
+				focusApply( '[data-pm-apply-title]' );
+			},
+			// The picks changed elsewhere: redraw the two steps that show them.
+			refresh: function () {
+				if ( ! applyState || ! applyState.restore || applyState.done || applyState.sending ) {
+					return;
+				}
+				if ( applySteps[ applyState.step ].key === 'pets' || applyState.step === applySteps.length - 1 ) {
+					renderApply();
+				}
+			}
+		};
+	}
+
+	/**
+	 * A standalone [purrfect_match_form]: the built-in form, no grid. Adoption
+	 * applies for the visitor's Shortlist; Foster names no Pet here and never
+	 * touches the Shortlist.
+	 */
+	function initForm( root ) {
+		if ( root.__pmInit ) {
+			return;
+		}
+		root.__pmInit = true;
+		var cfg;
+		try {
+			cfg = JSON.parse( root.getAttribute( 'data-pm-config' ) || '{}' );
+		} catch ( e ) {
+			cfg = {};
+		}
+		var el = root.querySelector( '[data-pm-apply]' );
+		if ( ! el || ! cfg.applyUrl || ! cfg.type ) {
+			return;
+		}
+		var strings = cfg.strings || {};
+		function message( key, fallback, values ) {
+			var output = String( strings[ key ] || fallback );
+			Object.keys( values || {} ).forEach( function ( token ) {
+				output = output.split( '{' + token + '}' ).join( String( values[ token ] ) );
+			} );
+			return output;
+		}
+		var statusEl = root.querySelector( '[data-pm-status]' );
+		function announce( text ) {
+			if ( statusEl ) {
+				statusEl.textContent = text;
+			}
+		}
+		var adoption = cfg.type === 'adoption';
+		if ( adoption && cfg.source ) {
+			SHORTLIST_KEY = 'pmshortlist:v1:' + String( cfg.source );
+		}
+		var pendingIds = Array.isArray( cfg.pendingIds ) ? cfg.pendingIds.map( String ) : [];
+		var named = []; // Foster: the Pet this form is for (none here).
+		var pets = adoption ? {
+			read: readShortlist,
+			remove: function ( id ) {
+				writeShortlist( readShortlist().filter( function ( pet ) {
+					return pet.id !== id;
+				} ) );
+			},
+			sent: function () {
+				writeShortlist( [] );
+			}
+		} : {
+			read: function () {
+				return named.slice();
+			},
+			remove: function ( id ) {
+				named = named.filter( function ( pet ) {
+					return pet.id !== id;
+				} );
+			},
+			sent: function () {
+				named = [];
+			}
+		};
+		var form = createApplyForm( {
+			root: root,
+			el: el,
+			message: message,
+			announce: announce,
+			type: cfg.type,
+			questions: cfg.questions,
+			applyUrl: cfg.applyUrl,
+			tokenUrl: cfg.tokenUrl,
+			petsStep: adoption,
+			petsRequired: adoption,
+			isPending: function ( id ) {
+				return pendingIds.indexOf( String( id ) ) !== -1;
+			},
+			standalone: true,
+			pets: pets
+		} );
+		root.addEventListener( 'click', function ( e ) {
+			var btn = e.target && e.target.closest ? e.target.closest( '[data-pm-action]' ) : null;
+			if ( ! btn || ! root.contains( btn ) || btn.disabled ) {
+				return;
+			}
+			var action = btn.getAttribute( 'data-pm-action' );
+			if ( action.indexOf( 'apply-' ) === 0 && form.action( action, btn ) && e.preventDefault ) {
+				e.preventDefault(); // Next / Send are submit buttons, for Enter.
+			}
+		} );
+		if ( adoption ) {
+			// Picks made in a Widget beside this form count without a reload.
+			shortlistListeners.push( function () {
+				if ( form.isOpen() ) {
+					form.refresh();
+				} else if ( readShortlist().length ) {
+					form.open();
+				}
+			} );
+		}
+		if ( adoption && ! readShortlist().length ) {
+			// Nothing to apply for yet: say where to start.
+			el.hidden = false;
+			el.innerHTML = '<p class="pm-apply-empty">' + escapeHtml( message( 'applyChoosePetsFirst', 'Choose the pets you\'d like to adopt first, then come back to this form.' ) ) + '</p>';
+			return;
+		}
+		form.open();
+	}
 
 	function initWidget( root ) {
 		if ( root.__pmInit ) {
@@ -720,6 +1443,8 @@
 		// the Widget's Organization set; only a Widget showing that same set
 		// can prove one of its Pets is gone.
 		var orgKey = Array.isArray( cfg.organization ) ? cfg.organization.slice().sort().join( ',' ) : '';
+		// Which listing a Pet was picked from: only the same one can miss it.
+		var listKey = String( cfg.type || '' ) + '|' + String( cfg.status || '' );
 		var shortlistNotice = ''; // Last cap / unavailable notice, shown in the strip.
 		// Adoption pending: ids of Pets with an approved Application (public
 		// facts only), and whether visitors may still select them.
@@ -889,6 +1614,7 @@
 					breed: cat.breed || '',
 					age: cat.age || '',
 					org: orgKey,
+					list: listKey,
 					t: Date.now()
 				} );
 				writeShortlist( pets );
@@ -905,26 +1631,24 @@
 
 		// Drop Pets of this Organization missing from a complete adoptable
 		// listing just fetched live (a cached one may predate the selection).
-		// A teaser (limit) or another status shows only part of the
-		// Organization, so it never prunes. Expired entries are dropped too.
+		// Only a listing that would have shown the Pet can say it is gone: a
+		// teaser (limit), a Featured strip, or another Animal type or status
+		// never prunes, and a Pawlytics page only drops picks older than its
+		// printing, as it may be a cached copy. Expired entries go too.
 		// The notice is neutral: the plugin can't tell an adoption from a
 		// death in care.
 		function pruneShortlist() {
-			var stored = 0;
-			try {
-				stored = ( JSON.parse( window.localStorage.getItem( SHORTLIST_KEY ) || 'null' ) || { pets: [] } ).pets.length;
-			} catch ( e ) {
-				stored = 0;
-			}
+			var stored = storedShortlist().length;
 			var pets = readShortlist();
-			var complete = cfg.status === 'adoptable' && ! ( cfg.limit > 0 );
+			var complete = cfg.status === 'adoptable' && ! ( cfg.limit > 0 ) && ! cfg.featured;
+			var asOf = apps && apps.listedAt > 0 ? apps.listedAt * 1000 : Date.now();
 			var listed = {};
 			cats.forEach( function ( c ) {
 				listed[ String( c.id ) ] = true;
 			} );
 			var unavailable = [];
 			var kept = pets.filter( function ( pet ) {
-				if ( complete && pet.org === orgKey && ! listed[ pet.id ] ) {
+				if ( complete && pet.org === orgKey && pet.list === listKey && pet.t <= asOf && ! listed[ pet.id ] ) {
 					unavailable.push( pet.name );
 					return false;
 				}
@@ -1004,356 +1728,49 @@
 
 		/* ---- built-in application (Applications ticket 04) ---- */
 
-		var applySteps = [];
-		var applyState = null; // { step, answers, errors, alert, token, sending, done, restore }
-
-		if ( applyEl ) {
-			applySteps.push( { key: 'pets', title: message( 'applyPetsStep', 'Pets' ), questions: [] } );
-			each( Object.keys( apps.questions || {} ), function ( key ) {
-				var step = apps.questions[ key ];
-				if ( step && Array.isArray( step.questions ) ) {
-					applySteps.push( { key: key, title: String( step.title || '' ), questions: step.questions } );
+		var applyForm = applyEl ? createApplyForm( {
+			root: root,
+			el: applyEl,
+			message: message,
+			announce: announce,
+			type: 'adoption',
+			questions: apps.questions,
+			applyUrl: apps.applyUrl,
+			tokenUrl: apps.tokenUrl,
+			petsStep: true,
+			petsRequired: true,
+			isPending: isPending,
+			hide: function () {
+				return [ root.querySelector( '.pm-controls' ), grid, shortlistEl, moreEl ];
+			},
+			onClose: function () {
+				clearApplyHash();
+				if ( shortlistEl && shortlistEl.focus ) {
+					shortlistEl.setAttribute( 'tabindex', '-1' );
+					shortlistEl.focus();
 				}
-			} );
-		}
-
-		function applyQuestions() {
-			var all = [];
-			applySteps.forEach( function ( step ) {
-				all = all.concat( step.questions );
-			} );
-			return all;
-		}
-
-		function progressText( index ) {
-			return message( 'applyProgress', 'Step {n} of {total}', { n: index + 1, total: applySteps.length } );
-		}
-
-		function fieldId( key ) {
-			return ( root.id || 'pm' ) + '-apply-' + key;
-		}
-
-		// Errors for one step, as { key: message }; also checks the Pets.
-		function stepErrors( index ) {
-			var errors = {};
-			if ( index === 0 && ! readShortlist().length ) {
-				errors.pets = message( 'applyNoPets', 'Choose at least one pet to apply for.' );
-			}
-			applySteps[ index ].questions.forEach( function ( q ) {
-				var value = applyState.answers[ q.key ];
-				if ( q.kind === 'checkbox' ) {
-					if ( q.required && value !== true ) {
-						errors[ q.key ] = message( 'applyTick', 'Please tick this box to continue.' );
-					}
-					return;
-				}
-				value = String( value || '' ).replace( /^\s+|\s+$/g, '' );
-				if ( ! value ) {
-					if ( q.required ) {
-						errors[ q.key ] = message( 'applyRequired', 'Please answer this question.' );
-					}
-				} else if ( q.max && value.length > q.max ) {
-					errors[ q.key ] = message( 'applyTooLong', 'Please keep this under {max} characters.', { max: q.max } );
-				} else if ( q.kind === 'email' && ! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test( value ) ) {
-					errors[ q.key ] = message( 'applyEmail', 'Please enter an email address like name@example.com.' );
-				}
-			} );
-			return errors;
-		}
-
-		function questionHtml( q ) {
-			var id = fieldId( q.key );
-			var value = applyState.answers[ q.key ];
-			var error = applyState.errors[ q.key ];
-			var described = [];
-			if ( error ) {
-				described.push( id + '-err' );
-			}
-			if ( q.help ) {
-				described.push( id + '-help' );
-			}
-			var attrs = ' id="' + escapeHtml( id ) + '" data-pm-q="' + escapeHtml( q.key ) + '"' +
-				( q.required ? ' required' : '' ) +
-				( error ? ' aria-invalid="true"' : '' ) +
-				( described.length ? ' aria-describedby="' + escapeHtml( described.join( ' ' ) ) + '"' : '' );
-			var help = q.help ? '<p class="pm-apply-help" id="' + escapeHtml( id ) + '-help">' + escapeHtml( q.help ) + '</p>' : '';
-			var err = error ? '<p class="pm-apply-error" id="' + escapeHtml( id ) + '-err">' + escapeHtml( error ) + '</p>' : '';
-			var optional = q.required ? '' : ' <span class="pm-apply-optional">' + escapeHtml( message( 'applyOptional', '(optional)' ) ) + '</span>';
-
-			if ( q.kind === 'checkbox' ) {
-				return '<div class="pm-apply-field pm-apply-field--check">' +
-					'<label class="pm-apply-check" for="' + escapeHtml( id ) + '"><input type="checkbox" value="1"' + attrs + ( value === true ? ' checked' : '' ) + '> <span>' + escapeHtml( q.label ) + '</span></label>' +
-					help + err + '</div>';
-			}
-			var control;
-			if ( q.kind === 'textarea' ) {
-				control = '<textarea class="pm-input"' + attrs + ' rows="4" maxlength="' + ( q.max | 0 ) + '">' + escapeHtml( value ) + '</textarea>';
-			} else if ( q.kind === 'select' ) {
-				control = '<select class="pm-select"' + attrs + '><option value="">' + escapeHtml( message( 'applyChoose', 'Choose…' ) ) + '</option>';
-				each( Object.keys( q.options || {} ), function ( optionValue ) {
-					control += '<option value="' + escapeHtml( optionValue ) + '"' + ( optionValue === value ? ' selected' : '' ) + '>' + escapeHtml( q.options[ optionValue ] ) + '</option>';
-				} );
-				control += '</select>';
-			} else {
-				var type = q.kind === 'email' || q.kind === 'tel' ? q.kind : 'text';
-				control = '<input class="pm-input" type="' + type + '"' + attrs + ' value="' + escapeHtml( value ) + '" maxlength="' + ( q.max | 0 ) + '"' + ( q.autocomplete ? ' autocomplete="' + escapeHtml( q.autocomplete ) + '"' : '' ) + '>';
-			}
-			return '<div class="pm-apply-field"><label class="pm-apply-label" for="' + escapeHtml( id ) + '">' + escapeHtml( q.label ) + optional + '</label>' + help + control + err + '</div>';
-		}
-
-		function answerText( q ) {
-			var value = applyState.answers[ q.key ];
-			if ( q.kind === 'checkbox' ) {
-				return value === true ? message( 'applyYes', 'Yes' ) : message( 'applyNo', 'No' );
-			}
-			if ( q.kind === 'select' && q.options && Object.prototype.hasOwnProperty.call( q.options, value ) ) {
-				return q.options[ value ];
-			}
-			return value || '—';
-		}
-
-		function renderApply() {
-			if ( ! applyEl || ! applyState ) {
-				return;
-			}
-			var titleId = fieldId( 'title' );
-			var titleAttrs = ' class="pm-apply-title" id="' + escapeHtml( titleId ) + '" tabindex="-1" data-pm-apply-title';
-			if ( applyState.done ) {
-				applyEl.innerHTML =
-					'<div class="pm-apply-done">' +
-					'<h3' + titleAttrs + '>' + escapeHtml( message( 'applyThanks', 'Thank you!' ) ) + '</h3>' +
-					'<p>' + escapeHtml( message( 'applyReceived', 'We received your application for {names}. We\'ll be in touch by email.', { names: applyState.done.join( ', ' ) } ) ) + '</p>' +
-					'<div class="pm-apply-nav"><button type="button" class="pm-btn pm-btn-brand" data-pm-action="apply-close">' + escapeHtml( message( 'applyBackToPets', 'Back to pets' ) ) + '</button></div>' +
-					'</div>';
-				return;
-			}
-			var index = applyState.step;
-			var step = applySteps[ index ];
-			var last = index === applySteps.length - 1;
-			var body = '';
-			if ( step.key === 'pets' ) {
-				var pets = readShortlist();
-				body = pets.length
-					? '<ul class="pm-apply-pets">' + pets.map( function ( pet ) {
-						return '<li><span class="pm-apply-pet">' + escapeHtml( pet.name ) +
-							( isPending( pet.id ) ? ' <span class="pm-apply-pending">' + escapeHtml( message( 'applyPendingNote', '(an application is already approved)' ) ) + '</span>' : '' ) +
-							'</span> ' +
-							'<button type="button" class="pm-link-btn" data-pm-action="apply-remove" data-pm-id="' + escapeHtml( pet.id ) + '">' + escapeHtml( message( 'applyRemove', 'Remove' ) ) + '<span class="pm-sr-only"> ' + escapeHtml( pet.name ) + '</span></button></li>';
-					} ).join( '' ) + '</ul>'
-					: '';
-				if ( applyState.errors.pets ) {
-					body += '<p class="pm-apply-error" tabindex="-1" data-pm-apply-error>' + escapeHtml( applyState.errors.pets ) + '</p>';
-				}
-			}
-			if ( last ) {
-				var summary = '<dt>' + escapeHtml( message( 'applyPetsStep', 'Pets' ) ) + '</dt><dd>' + escapeHtml( readShortlist().map( function ( pet ) {
-					return pet.name;
-				} ).join( ', ' ) ) + '</dd>';
-				applySteps.slice( 1, -1 ).forEach( function ( s ) {
-					s.questions.forEach( function ( q ) {
-						summary += '<dt>' + escapeHtml( q.label ) + '</dt><dd>' + escapeHtml( answerText( q ) ) + '</dd>';
-					} );
-				} );
-				body += '<dl class="pm-apply-summary">' + summary + '</dl>';
-			}
-			body += step.questions.map( questionHtml ).join( '' );
-
-			// A real form: Enter in a field presses Next / Send (the submit
-			// button), and the click handler takes it from there.
-			applyEl.innerHTML =
-				'<form class="pm-apply-form" novalidate aria-labelledby="' + escapeHtml( titleId ) + '">' +
-				'<p class="pm-apply-progress">' + escapeHtml( progressText( index ) ) + '</p>' +
-				'<h3' + titleAttrs + '>' + escapeHtml( step.title ) + '</h3>' +
-				( applyState.alert ? '<p class="pm-apply-alert" role="alert" tabindex="-1">' + escapeHtml( applyState.alert ) + '</p>' : '' ) +
-				body +
-				// Honeypot: hidden from people and assistive tech; bots fill it in.
-				'<div class="pm-apply-hp" aria-hidden="true"><label>Website <input type="text" name="website" tabindex="-1" autocomplete="off" data-pm-hp></label></div>' +
-				'<div class="pm-apply-nav">' +
-				( index > 0 ? '<button type="button" class="pm-btn" data-pm-action="apply-back">' + escapeHtml( message( 'back', 'Back' ) ) + '</button>' : '' ) +
-				'<button type="button" class="pm-link-btn" data-pm-action="apply-close">' + escapeHtml( message( 'applyCancel', 'Cancel' ) ) + '</button>' +
-				( last
-					? '<button type="submit" class="pm-btn pm-btn-brand" data-pm-action="apply-submit"' + ( applyState.sending ? ' disabled aria-disabled="true"' : '' ) + '>' + escapeHtml( message( applyState.sending ? 'applySending' : 'applySubmit', applyState.sending ? 'Sending…' : 'Send application' ) ) + '</button>'
-					: '<button type="submit" class="pm-btn pm-btn-brand" data-pm-action="apply-next">' + escapeHtml( message( 'applyNext', 'Next' ) ) + '</button>' ) +
-				'</div></form>';
-		}
-
-		function focusApply( selector ) {
-			var target = applyEl && applyEl.querySelector ? applyEl.querySelector( selector ) : null;
-			if ( target && target.focus ) {
-				target.focus();
-			}
-		}
-
-		function showApplyStep( index ) {
-			applyState.step = index;
-			renderApply();
-			focusApply( '[data-pm-apply-title]' );
-			announce( progressText( index ) + ': ' + applySteps[ index ].title );
-		}
-
-		function showApplyErrors() {
-			renderApply();
-			focusApply( '[aria-invalid="true"], [data-pm-apply-error]' );
-			announce( message( 'applyCheck', 'Please check the highlighted answers.' ) );
-		}
-
-		function fetchApplyToken() {
-			try {
-				fetch( apps.tokenUrl, { headers: { Accept: 'application/json' } } ).then( function ( r ) {
-					return r.ok ? r.json() : null;
-				} ).then( function ( j ) {
-					if ( applyState && j && typeof j.token === 'string' ) {
-						applyState.token = j.token;
-					}
-				} ).catch( function () {} );
-			} catch ( e ) {
-				/* the server will ask for a reload */
-			}
-		}
-
-		function openApply() {
-			if ( ! applyEl || ! readShortlist().length ) {
-				return;
-			}
-			if ( applyState && applyState.restore ) {
-				return; // already open
-			}
-			if ( ! applyState || applyState.done ) {
-				var answers = {};
-				applyQuestions().forEach( function ( q ) {
-					answers[ q.key ] = q.kind === 'checkbox' ? false : '';
-				} );
-				applyState = { step: 0, answers: answers, errors: {}, alert: '', token: '', sending: false, done: null };
-			}
-			applyState.step = 0;
-			applyState.alert = '';
-			var hide = [ root.querySelector( '.pm-controls' ), grid, shortlistEl, moreEl ];
-			applyState.restore = hide.map( function ( el ) {
-				var was = el ? el.hidden : false;
-				if ( el ) {
-					el.hidden = true;
-				}
-				return { el: el, hidden: was };
-			} );
-			applyEl.hidden = false;
-			fetchApplyToken();
-			showApplyStep( 0 );
-		}
-
-		function closeApply() {
-			if ( ! applyState || ! applyState.restore ) {
-				return;
-			}
-			applyState.restore.forEach( function ( item ) {
-				if ( item.el ) {
-					item.el.hidden = item.hidden;
-				}
-			} );
-			applyState.restore = null;
-			if ( applyState.done ) {
-				applyState = null;
-			}
-			applyEl.hidden = true;
-			applyEl.innerHTML = '';
-			if ( window.location && window.location.hash === '#apply' && window.history && window.history.replaceState ) {
-				window.history.replaceState( null, '', window.location.pathname + window.location.search );
-			}
-			if ( shortlistEl && shortlistEl.focus ) {
-				shortlistEl.setAttribute( 'tabindex', '-1' );
-				shortlistEl.focus();
-			}
-		}
-
-		function offlineMessage() {
-			return message( 'applyOffline', 'We couldn\'t send your application. Please check your connection and try again.' );
-		}
-
-		function submitApply() {
-			if ( ! applyState || applyState.sending ) {
-				return;
-			}
-			for ( var i = 0; i < applySteps.length; i++ ) {
-				var errors = stepErrors( i );
-				if ( Object.keys( errors ).length ) {
-					applyState.errors = errors;
-					applyState.step = i;
-					showApplyErrors();
-					return;
-				}
-			}
-			var pets = readShortlist().map( function ( pet ) {
-				return { id: pet.id, name: pet.name };
-			} );
-			var hp = applyEl.querySelector ? applyEl.querySelector( '[data-pm-hp]' ) : null;
-			applyState.sending = true;
-			applyState.alert = '';
-			renderApply();
-			announce( message( 'applySending', 'Sending…' ) );
-
-			function fail( text ) {
-				applyState.sending = false;
-				applyState.alert = text;
-				renderApply();
-				focusApply( '[role="alert"]' );
-			}
-
-			var request;
-			try {
-				request = fetch( apps.applyUrl, {
-					method: 'POST',
-					headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-					body: JSON.stringify( { type: 'adoption', token: applyState.token, website: hp ? String( hp.value || '' ) : '', pets: pets, answers: applyState.answers } )
-				} );
-			} catch ( e ) {
-				request = Promise.reject( e );
-			}
-			request.then( function ( r ) {
-				return r.json().then( function ( body ) {
-					return { ok: r.ok, body: body || {} };
-				}, function () {
-					return { ok: r.ok, body: {} };
-				} );
-			} ).then( function ( res ) {
-				var body = res.body;
-				if ( res.ok && body.ok ) {
-					applyState.sending = false;
-					applyState.done = Array.isArray( body.pets ) && body.pets.length ? body.pets : pets.map( function ( pet ) {
-						return pet.name;
-					} );
+			},
+			pets: {
+				read: readShortlist,
+				remove: function ( id ) {
+					setSelected( id, false );
+				},
+				sent: function () {
+					clearApplyHash(); // A reload must not start the same application again.
 					shortlistNotice = '';
 					writeShortlist( [] );
-					renderApply();
-					focusApply( '[data-pm-apply-title]' );
-					announce( message( 'applyThanks', 'Thank you!' ) );
-					return;
 				}
-				if ( body.errors && typeof body.errors === 'object' ) {
-					applyState.sending = false;
-					applyState.errors = {};
-					each( Object.keys( body.errors ), function ( key ) {
-						applyState.errors[ key ] = String( body.errors[ key ] );
-					} );
-					for ( var s = 0; s < applySteps.length; s++ ) {
-						var keys = s === 0 ? [ 'pets' ] : applySteps[ s ].questions.map( function ( q ) {
-							return q.key;
-						} );
-						if ( keys.some( function ( key ) {
-							return Object.prototype.hasOwnProperty.call( applyState.errors, key );
-						} ) ) {
-							applyState.step = s;
-							break;
-						}
-					}
-					showApplyErrors();
-					return;
-				}
-				if ( body.code === 'pm_bad_token' ) {
-					fetchApplyToken();
-				}
-				fail( typeof body.message === 'string' && body.message ? body.message : offlineMessage() );
-			} ).catch( function () {
-				fail( offlineMessage() );
-			} );
+			}
+		} ) : null;
+
+		// This Widget's place in applyTargets, while it has the built-in form.
+		var applyTarget = null;
+
+		function openApply() {
+			if ( applyForm ) {
+				closeOtherForms( applyTarget );
+				applyForm.open();
+			}
 		}
 
 		function applyAction( action, btn ) {
@@ -1367,61 +1784,144 @@
 				if ( isSelected( id ) ) {
 					openApply();
 				}
-			} else if ( action === 'apply-close' ) {
-				closeApply();
-			} else if ( action === 'apply-remove' ) {
-				setSelected( btn.getAttribute( 'data-pm-id' ), false );
-				renderApply();
-				focusApply( '[data-pm-apply-title]' );
-			} else if ( action === 'apply-back' ) {
-				applyState.errors = {};
-				showApplyStep( Math.max( 0, applyState.step - 1 ) );
-			} else if ( action === 'apply-next' ) {
-				applyState.errors = stepErrors( applyState.step );
-				if ( Object.keys( applyState.errors ).length ) {
-					showApplyErrors();
-				} else {
-					showApplyStep( Math.min( applySteps.length - 1, applyState.step + 1 ) );
-				}
-			} else if ( action === 'apply-submit' ) {
-				submitApply();
 			} else {
-				return false;
+				return applyForm.action( action, btn );
 			}
 			return true;
 		}
 
-		if ( applyEl ) {
-			// Keep answers as they're typed, so Back and re-renders never lose them.
-			var keepAnswer = function ( e ) {
-				var input = e.target && e.target.closest ? e.target.closest( '[data-pm-q]' ) : null;
-				if ( ! input || ! applyState ) {
-					return;
-				}
-				var key = input.getAttribute( 'data-pm-q' );
-				var question = applyQuestions().filter( function ( q ) {
-					return q.key === key;
-				} )[ 0 ];
-				if ( question ) {
-					applyState.answers[ key ] = question.kind === 'checkbox' ? !! input.checked : String( input.value || '' );
-				}
+		if ( applyForm ) {
+			// Picks made in another list while this form is open: show what will be sent.
+			shortlistListeners.push( applyForm.refresh );
+			var showStrip = function () {
+				renderShortlist();
+				shortlistEl.setAttribute( 'tabindex', '-1' );
+				shortlistEl.focus();
 			};
-			root.addEventListener( 'input', keepAnswer );
-			root.addEventListener( 'change', keepAnswer );
-			root.addEventListener( 'submit', function ( e ) {
-				if ( e.target && e.target.closest && e.target.closest( '[data-pm-apply]' ) && e.preventDefault ) {
-					e.preventDefault();
-				}
-			} );
-			if ( window.addEventListener ) {
-				window.addEventListener( 'hashchange', function () {
-					if ( window.location.hash === '#apply' ) {
+			applyTarget = {
+				byId: cfg.source === 'pawlytics',
+				open: openApply,
+				close: applyForm.close,
+				isOpen: applyForm.isOpen,
+				featured: !! cfg.featured,
+				lists: function ( id ) {
+					return cats.some( function ( cat ) {
+						return String( cat.id ) === id;
+					} );
+				},
+				apply: function ( id ) {
+					var cat = cats.filter( function ( c ) {
+						return String( c.id ) === id;
+					} )[ 0 ];
+					if ( isLocked( id ) ) {
+						notify( message( 'petPendingLocked', '{name} already has an approved application', { name: cat.name } ) );
+					} else if ( ! isSelected( id ) ) {
+						setSelected( id, true );
+					}
+					if ( isSelected( id ) && applyForm.isOpen() ) {
+						applyForm.refresh(); // Already open, without this Pet.
+						applyForm.focus();
+					} else if ( isSelected( id ) ) {
 						openApply();
 					} else {
-						closeApply();
+						closeOtherForms( null );
+						showStrip(); // The notice there says why.
 					}
-				} );
+				},
+				missing: function () {
+					notify( message( 'petNotInList', 'That pet isn\'t in this list. Choose a pet below to apply.' ) );
+					showStrip();
+				}
+			};
+			applyTargets.push( applyTarget );
+		}
+
+		/* ---- needs-foster list: Apply to foster (Foster ticket 04) ---- */
+
+		var needsFoster = !! cfg.needsFoster;
+		var fosterCfg = needsFoster && cfg.foster && typeof cfg.foster === 'object' ? cfg.foster : null;
+		var fosterNamed = []; // The one Pet a foster application names, or none.
+		var fosterOpener = null;
+		var fosterForm = fosterCfg && fosterCfg.mode === 'builtin' && fosterCfg.applyUrl && ! applyEl && root.querySelector( '[data-pm-apply]' ) ? createApplyForm( {
+			root: root,
+			el: root.querySelector( '[data-pm-apply]' ),
+			message: message,
+			announce: announce,
+			type: 'foster',
+			questions: fosterCfg.questions,
+			applyUrl: fosterCfg.applyUrl,
+			tokenUrl: fosterCfg.tokenUrl,
+			petsStep: function () {
+				return fosterNamed.length > 0;
+			},
+			petsTitle: message( 'applyFosterPetStep', 'Pet' ),
+			noPetsText: message( 'applyFosterNoPet', 'No particular pet: you\'re offering to foster whoever needs it.' ),
+			petsRequired: false,
+			isPending: function () {
+				return false;
+			},
+			hide: function () {
+				return [ root.querySelector( '.pm-controls' ), grid, moreEl ];
+			},
+			onClose: function () {
+				// Back where the visitor started: their Card's button, else the list.
+				var back = fosterOpener && root.contains( fosterOpener ) ? fosterOpener : null;
+				fosterOpener = null;
+				if ( back && back.focus ) {
+					back.focus();
+				} else {
+					focusGrid();
+				}
+			},
+			pets: {
+				read: function () {
+					return fosterNamed.slice();
+				},
+				remove: function ( id ) {
+					fosterNamed = fosterNamed.filter( function ( pet ) {
+						return pet.id !== id;
+					} );
+				},
+				sent: function () {
+					fosterNamed = [];
+				}
 			}
+		} ) : null;
+
+		// Link mode: the hosted foster form, naming the Pet like Apply to adopt does.
+		function fosterLink( cat ) {
+			var pairs = [];
+			if ( cat ) {
+				pairs.push( [ 'pet', cat.name || '' ] );
+				if ( cat.id ) {
+					pairs.push( [ 'pet_id', cat.id ] );
+					if ( typeof fosterCfg.prefillParam === 'string' && fosterCfg.prefillParam ) {
+						pairs.push( [ fosterCfg.prefillParam, prefillText( cat ) ] );
+					}
+				}
+			}
+			return pairs.length ? withParams( fosterCfg.formUrl, pairs ) : fosterCfg.formUrl;
+		}
+
+		// The general offer (no Pet named), as a button or a link; '' when there's no form.
+		function fosterOfferHtml() {
+			var label = escapeHtml( message( 'offerFoster', 'Offer to foster' ) );
+			if ( fosterForm ) {
+				return '<button type="button" class="pm-btn pm-btn-brand" data-pm-action="foster-open">' + label + '</button>';
+			}
+			if ( fosterCfg && fosterCfg.mode === 'link' && fosterCfg.formUrl ) {
+				return '<a class="pm-btn pm-btn-brand" href="' + escapeHtml( safeUrl( fosterLink( null ) ) ) + '" target="_blank" rel="noopener noreferrer">' + label + '<span class="pm-sr-only"> ' + escapeHtml( message( 'newTab', '(opens in a new tab)' ) ) + '</span></a>';
+			}
+			return '';
+		}
+
+		function openFoster( id, opener ) {
+			var cat = id ? cats.filter( function ( c ) {
+				return c.id === id;
+			} )[ 0 ] : null;
+			fosterNamed = cat ? [ { id: cat.id, name: cat.name || '' } ] : [];
+			fosterOpener = opener || null;
+			fosterForm.open();
 		}
 
 		function card( cat, index ) {
@@ -1460,7 +1960,17 @@
 
 			var ctas;
 			var viewLink = '<a class="pm-cta-view" href="' + url + '"' + ext + '><span>' + escapeHtml( message( 'viewProfile', 'View profile' ) ) + '</span>' + viewTab + '</a>';
-			if ( cat.id && isLocked( cat.id ) && ( applyEl || cfg.adoptionFormUrl ) ) {
+			if ( needsFoster ) {
+				// The needs-foster list: Apply to foster, never Apply to adopt.
+				var fosterLabel = '<span>' + escapeHtml( message( 'applyFoster', 'Apply to foster' ) ) + '</span>';
+				if ( fosterForm && cat.id ) {
+					ctas = '<button type="button" class="pm-cta pm-cta-adopt" data-pm-action="foster-pet" data-pm-id="' + escapeHtml( cat.id ) + '">' + icon( 'mail' ) + fosterLabel + '<span class="pm-sr-only"> ' + name + '</span></button>' + viewLink;
+				} else if ( fosterCfg && fosterCfg.mode === 'link' && fosterCfg.formUrl ) {
+					ctas = '<a class="pm-cta pm-cta-adopt" href="' + escapeHtml( safeUrl( fosterLink( cat ) ) ) + '" target="_blank" rel="noopener noreferrer">' + icon( 'mail' ) + fosterLabel + '<span class="pm-sr-only"> ' + name + '</span>' + newTab + '</a>' + viewLink;
+				} else {
+					ctas = '<a class="pm-cta" href="' + url + '"' + ext + '><span>' + escapeHtml( message( 'meetPet', 'Meet {name}', { name: rawName } ) ) + '</span>' + icon( 'arrow' ) + viewTab + '</a>';
+				}
+			} else if ( cat.id && isLocked( cat.id ) && ( applyEl || cfg.adoptionFormUrl ) ) {
 				// An approved application holds this Pet: no Apply, in any mode.
 				ctas = viewLink;
 			} else if ( applyEl && cat.id ) {
@@ -1730,9 +2240,12 @@
 		}
 
 		function showEmpty() {
-			var emptyTitle = message( 'emptyTitle', 'No adoptable pets right now' );
+			var emptyTitle = needsFoster ? message( 'fosterEmptyTitle', 'No pets need a foster right now' ) : message( 'emptyTitle', 'No adoptable pets right now' );
 			grid.setAttribute( 'role', 'region' );
-			grid.innerHTML = statePanel( 'paw', emptyTitle, message( 'emptyText', 'Please check back soon — new friends arrive all the time.' ) );
+			var offer = needsFoster ? fosterOfferHtml() : '';
+			grid.innerHTML = offer
+				? statePanel( 'paw', emptyTitle, message( 'fosterEmptyText', 'You can still offer to foster: we\'ll be in touch when a pet needs you.' ), '<div class="pm-state-actions">' + offer + '</div>' )
+				: statePanel( 'paw', emptyTitle, message( 'emptyText', 'Please check back soon — new friends arrive all the time.' ) );
 			if ( countEl ) {
 				countEl.classList.remove( 'is-loading' );
 				countEl.textContent = '';
@@ -1821,7 +2334,7 @@
 			root.__pmSchema = true;
 		}
 
-		// fresh: the list was just fetched live, so it may prune the Shortlist.
+		// fresh: the whole list was just fetched live, so it may prune the Shortlist.
 		function useCats( list, fresh ) {
 			cats = list;
 			if ( ! cats.length ) {
@@ -1872,7 +2385,7 @@
 						serverPut( cfg, list );
 					}
 				}
-				useCats( list, true );
+				useCats( list, ! animals.partial && ! animals.short );
 			} ).catch( function ( err ) {
 				if ( window.console && window.console.error ) {
 					window.console.error( 'Purrfect Match:', err );
@@ -1953,6 +2466,16 @@
 			}
 			if ( applyEl && action === 'apply-open' ) {
 				applyAction( action, btn ); // a link to #apply: let the hash change too
+				return;
+			}
+			if ( fosterForm && ( action === 'foster-pet' || action === 'foster-open' ) ) {
+				openFoster( action === 'foster-pet' ? btn.getAttribute( 'data-pm-id' ) : '', btn );
+				return;
+			}
+			if ( fosterForm && action.indexOf( 'apply-' ) === 0 && fosterForm.action( action, btn ) ) {
+				if ( e.preventDefault ) {
+					e.preventDefault(); // Next / Send are submit buttons, for Enter.
+				}
 				return;
 			}
 			if ( action === 'shuffle' ) {
@@ -2048,12 +2571,21 @@
 		} );
 
 		load();
-		if ( applyEl && window.location && window.location.hash === '#apply' ) {
-			openApply();
-		}
 	}
 
 	ready( function () {
-		each( document.querySelectorAll( '.pm-wrap' ), initWidget );
+		each( document.querySelectorAll( '.pm-wrap' ), function ( root ) {
+			if ( root.hasAttribute && root.hasAttribute( 'data-pm-form' ) ) {
+				initForm( root );
+			} else {
+				initWidget( root );
+			}
+		} );
+		followApplyHash( false );
+		if ( applyTargets.length && window.addEventListener ) {
+			window.addEventListener( 'hashchange', function () {
+				followApplyHash( true );
+			} );
+		}
 	} );
 }());

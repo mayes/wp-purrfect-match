@@ -23,4 +23,5 @@
   - Preview gained `?shortlist=1`.
 - Decision: in Off mode the strip doesn't repeat the paused message. The note directly above the grid (ticket 01) already says it, and saying it twice was noise. The strip keeps the selection and Clear, with no Apply.
 - Snapshots record the Widget's Organization set (Petfinder Cards don't carry their own), so only a Widget showing the same set prunes. That's conservative: it can keep a gone Pet a little longer, but never drops one wrongly. Pet-level Organizations come with the Pawlytics source.
+- Amended 2026-12-22 (audit finding 3): the Organization set alone still dropped picks wrongly. A snapshot now also records its listing (Animal type and status), and only that same listing, loaded whole, prunes. Never a Featured strip, a set with a failed lookup, or a list that came back short. A Pawlytics page may be a cached copy, so it carries the time it was printed and drops only picks older than that. Picks stored before this change are kept until they expire.
 - Built-in mode's Apply (to `#apply`) arrives with ticket 04, which also makes that mode selectable.

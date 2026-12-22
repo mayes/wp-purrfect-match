@@ -61,6 +61,12 @@ class Purrfect_Match_Applications {
 	const HOURLY_LIMIT = 10;
 
 	/**
+	 * Refused attempts (a missing answer, say) an address may make in an hour.
+	 * Counted apart, so honest mistakes never use up the applications.
+	 */
+	const HOURLY_MISTAKES = 60;
+
+	/**
 	 * Register hooks.
 	 *
 	 * @return void
@@ -103,18 +109,50 @@ class Purrfect_Match_Applications {
 						'key'   => self::META_STATUS,
 						'value' => self::STATUS_APPROVED,
 					),
+					// Only an approved adoption makes a Pet "Adoption pending"; an approved foster doesn't.
+					array(
+						'key'   => self::META_TYPE,
+						'value' => Purrfect_Match_Questions::TYPE_ADOPTION,
+					),
 				),
 			)
 		);
-		$ids = array();
+		$ids      = array();
+		$returned = array(); // Pet id => when it last came back.
 		foreach ( $approved as $id ) {
+			$approved_at = self::approved_at( $id );
 			foreach ( get_post_meta( $id, self::META_PET_ID ) as $pet_id ) {
-				$ids[ (string) $pet_id ] = true;
+				$pet_id = (string) $pet_id;
+				if ( ! isset( $returned[ $pet_id ] ) ) {
+					$post_id             = Purrfect_Match_Pet_Pages::post_for( $pet_id, array( 'publish', 'draft', 'pending', 'private', 'future' ) );
+					$returned[ $pet_id ] = $post_id ? Purrfect_Match_Pet_Outcomes::returned_at( $post_id ) : 0;
+				}
+				// An approval from before the Pet came back was for the adoption that ended.
+				if ( ! $returned[ $pet_id ] || $approved_at > $returned[ $pet_id ] ) {
+					$ids[ $pet_id ] = true;
+				}
 			}
 		}
 		$ids = array_map( 'strval', array_keys( $ids ) ); // Numeric-looking keys come back as ints.
 		sort( $ids, SORT_STRING );
 		update_option( self::PENDING_OPTION, $ids );
+	}
+
+	/**
+	 * When an Application was last approved.
+	 *
+	 * @param int $post_id Application.
+	 * @return int Unix time; 0 when its log doesn't say.
+	 */
+	protected static function approved_at( $post_id ) {
+		$at  = 0;
+		$log = get_post_meta( $post_id, self::META_STATUS_LOG, true );
+		foreach ( is_array( $log ) ? $log : array() as $entry ) {
+			if ( is_array( $entry ) && isset( $entry['status'], $entry['time'] ) && self::STATUS_APPROVED === $entry['status'] ) {
+				$at = max( $at, (int) $entry['time'] );
+			}
+		}
+		return $at;
 	}
 
 	/**
@@ -182,6 +220,7 @@ class Purrfect_Match_Applications {
 				'show_in_nav_menus'   => false,
 				'show_in_admin_bar'   => false,
 				'show_in_rest'        => false,
+				'can_export'          => false, // Tools → Export skips the review capability; CSV export and Export Personal Data don't.
 				'has_archive'         => false,
 				'rewrite'             => false,
 				'query_var'           => false,
@@ -221,7 +260,7 @@ class Purrfect_Match_Applications {
 			'/applications/token',
 			array(
 				array(
-					'methods'             => 'GET',
+					'methods'             => 'GET, POST', // The form uses POST, which caches don't keep.
 					'callback'            => array( $this, 'get_token' ),
 					'permission_callback' => '__return_true',
 				),
@@ -241,28 +280,43 @@ class Purrfect_Match_Applications {
 	}
 
 	/**
-	 * A form token for a form opened at $time: "time.signature".
+	 * A form token for a form opened at $time: "time.signature". Each type
+	 * signs its own, so one type's token never sends another's form
+	 * (Adoption's signature is unchanged from before Foster).
 	 *
-	 * @param int $time Unix time the form was opened.
+	 * @param int    $time Unix time the form was opened.
+	 * @param string $type Application type.
 	 * @return string
 	 */
-	public static function issue_token( $time ) {
+	public static function issue_token( $time, $type = Purrfect_Match_Questions::TYPE_ADOPTION ) {
 		$time = (int) $time;
-		return $time . '.' . wp_hash( 'pm_apply|' . $time, 'nonce' );
+		$sign = Purrfect_Match_Questions::TYPE_ADOPTION === $type ? 'pm_apply|' . $time : 'pm_apply|' . $type . '|' . $time;
+		return $time . '.' . wp_hash( $sign, 'nonce' );
+	}
+
+	/**
+	 * The Application type a request names, when it's one this plugin knows.
+	 *
+	 * @param mixed $type Raw type.
+	 * @return string Type, or '' when unknown.
+	 */
+	protected static function known_type( $type ) {
+		return is_string( $type ) && in_array( $type, Purrfect_Match_Settings::application_types(), true ) ? $type : '';
 	}
 
 	/**
 	 * When a genuine, unexpired token was issued, or null.
 	 *
-	 * @param mixed $token Submitted token.
+	 * @param mixed  $token Submitted token.
+	 * @param string $type  Application type it was issued for.
 	 * @return int|null
 	 */
-	protected static function token_time( $token ) {
+	protected static function token_time( $token, $type = Purrfect_Match_Questions::TYPE_ADOPTION ) {
 		if ( ! is_string( $token ) || ! preg_match( '/^(\d{1,12})\.([a-f0-9]+)$/', $token, $m ) ) {
 			return null;
 		}
 		$time = (int) $m[1];
-		if ( ! hash_equals( self::issue_token( $time ), $token ) ) {
+		if ( ! hash_equals( self::issue_token( $time, $type ), $token ) ) {
 			return null;
 		}
 		$age = time() - $time;
@@ -273,12 +327,16 @@ class Purrfect_Match_Applications {
 	}
 
 	/**
-	 * GET: a fresh form token.
+	 * A fresh form token (never cached: an old one would refuse every visitor), for ?type= (Adoption when absent or unknown).
 	 *
+	 * @param WP_REST_Request|null $request Request.
 	 * @return WP_REST_Response
 	 */
-	public function get_token() {
-		return new WP_REST_Response( array( 'token' => self::issue_token( time() ) ), 200 );
+	public function get_token( $request = null ) {
+		$type = $request ? self::known_type( $request->get_param( 'type' ) ) : '';
+		$response = new WP_REST_Response( array( 'token' => self::issue_token( time(), '' !== $type ? $type : Purrfect_Match_Questions::TYPE_ADOPTION ) ), 200 );
+		$response->header( 'Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0, private' );
+		return $response;
 	}
 
 	/**
@@ -288,11 +346,22 @@ class Purrfect_Match_Applications {
 	 * @return WP_REST_Response|WP_Error
 	 */
 	public function submit( $request ) {
-		if ( Purrfect_Match_Settings::FORM_MODE_BUILTIN !== Purrfect_Match_Settings::adoption_form_mode() ) {
+		// Nothing is taken unless some type's form is Built-in; each type's
+		// own mode is checked after the spam checks, as the type always was.
+		$builtin = array();
+		foreach ( Purrfect_Match_Settings::application_types() as $one ) {
+			if ( Purrfect_Match_Settings::FORM_MODE_BUILTIN === Purrfect_Match_Settings::form_mode( $one ) ) {
+				$builtin[] = $one;
+			}
+		}
+		if ( ! $builtin ) {
 			return new WP_Error( 'pm_paused', __( 'Applications aren\'t open on this site right now.', 'purrfect-match' ), array( 'status' => 403 ) );
 		}
 
-		$opened = self::token_time( $request->get_param( 'token' ) );
+		// The token is checked against the type the request names (the type
+		// itself is validated below, after the spam checks, as before).
+		$named  = self::known_type( $request->get_param( 'type' ) );
+		$opened = self::token_time( $request->get_param( 'token' ), '' !== $named ? $named : Purrfect_Match_Questions::TYPE_ADOPTION );
 		if ( null === $opened ) {
 			return new WP_Error( 'pm_bad_token', __( 'This form timed out. Please send it again; your answers are still here.', 'purrfect-match' ), array( 'status' => 403 ) );
 		}
@@ -307,24 +376,41 @@ class Purrfect_Match_Applications {
 			return new WP_Error( 'pm_too_fast', __( 'That was quick! Please check your answers and send again.', 'purrfect-match' ), array( 'status' => 400 ) );
 		}
 
-		$limit_key = $this->limit_key();
-		$attempts  = get_transient( $limit_key );
-		$attempts  = is_array( $attempts ) ? $attempts : array( 'count' => 0, 'started' => time() );
-		if ( $attempts['count'] >= self::HOURLY_LIMIT ) {
+		// Sent again after a lost reply: the same form with the same answers
+		// is one Application, already saved. (Changed answers are a new one.)
+		$repeat_key = $this->repeat_key( $request, $named );
+		$earlier    = '' !== $repeat_key ? get_transient( $repeat_key ) : false;
+		if ( is_array( $earlier ) ) {
+			if ( ! empty( $earlier['id'] ) && self::POST_TYPE === get_post_type( $earlier['id'] ) ) {
+				$kept = get_post_meta( $earlier['id'], self::META_PETS, true );
+				return new WP_REST_Response( array( 'ok' => true, 'pets' => is_array( $kept ) ? array_column( $kept, 'name' ) : array() ), 200 );
+			}
+			if ( empty( $earlier['id'] ) && time() - (int) $earlier['time'] < MINUTE_IN_SECONDS ) {
+				return new WP_Error( 'pm_saving', __( 'We\'re still saving your application. Please try again in a minute.', 'purrfect-match' ), array( 'status' => 409 ) );
+			}
+		}
+
+		$limit_key   = $this->limit_key();
+		$mistake_key = $this->limit_key( 'mistakes' );
+		$attempts    = $this->attempts( $limit_key );
+		$mistakes    = $this->attempts( $mistake_key );
+		if ( $attempts['count'] >= self::HOURLY_LIMIT || $mistakes['count'] >= self::HOURLY_MISTAKES ) {
 			return new WP_Error( 'pm_rate_limited', __( 'We\'ve received several applications from your connection. Please try again in an hour.', 'purrfect-match' ), array( 'status' => 429 ) );
 		}
 
-		// Only Adoption is taken today; Foster, Rehoming and Volunteer join later.
-		$type = $request->get_param( 'type' );
-		if ( Purrfect_Match_Questions::TYPE_ADOPTION !== $type ) {
+		$type = $named;
+		if ( '' === $type ) {
 			return new WP_Error( 'pm_bad_type', __( 'This site doesn\'t take that kind of application.', 'purrfect-match' ), array( 'status' => 400 ) );
+		}
+		if ( ! in_array( $type, $builtin, true ) ) {
+			return new WP_Error( 'pm_paused', __( 'Applications aren\'t open on this site right now.', 'purrfect-match' ), array( 'status' => 403 ) );
 		}
 
 		$errors = array();
-		$pets   = $this->clean_pets( $request->get_param( 'pets' ), $errors );
+		$pets   = $this->clean_pets( $type, $request->get_param( 'pets' ), $errors );
 		$answers = $this->clean_answers( $type, $request->get_param( 'answers' ), $errors );
 		if ( $errors ) {
-			$this->count_attempt( $limit_key, $attempts );
+			$this->count_attempt( $mistake_key, $mistakes );
 			return new WP_REST_Response(
 				array(
 					'code'    => 'pm_invalid',
@@ -333,6 +419,14 @@ class Purrfect_Match_Applications {
 				),
 				400
 			);
+		}
+
+		// Counted before saving, so many sent at once can't all slip past the
+		// limit (transients can't close that gap completely). A save that fails
+		// on our side is given back.
+		$this->count_attempt( $limit_key, $attempts );
+		if ( '' !== $repeat_key ) {
+			set_transient( $repeat_key, array( 'id' => 0, 'time' => time() ), MINUTE_IN_SECONDS );
 		}
 
 		// WordPress unslashes post fields and each meta value as it writes them
@@ -358,11 +452,13 @@ class Purrfect_Match_Applications {
 		);
 		$not_saved = new WP_Error( 'pm_not_saved', __( 'Sorry, we couldn\'t save your application. Nothing was sent; please try again in a few minutes.', 'purrfect-match' ), array( 'status' => 500 ) );
 		if ( ! $id || is_wp_error( $id ) ) {
+			$this->uncount( $limit_key, $attempts, $repeat_key );
 			return $not_saved;
 		}
 		// meta_input doesn't report failures: check, and leave nothing half-stored.
 		if ( get_post_meta( $id, self::META_ANSWERS, true ) !== $answers || get_post_meta( $id, self::META_PETS, true ) !== $pets ) {
 			wp_delete_post( $id, true );
+			$this->uncount( $limit_key, $attempts, $repeat_key );
 			return $not_saved;
 		}
 		// One row per Pet id, so staff can list every Application for a Pet.
@@ -370,7 +466,10 @@ class Purrfect_Match_Applications {
 			add_post_meta( $id, self::META_PET_ID, wp_slash( $pet['id'] ) );
 		}
 
-		$this->count_attempt( $limit_key, $attempts );
+		// Before the emails: a slow mail server is a likely reason to send again.
+		if ( '' !== $repeat_key ) {
+			set_transient( $repeat_key, array( 'id' => (int) $id, 'time' => time() ), DAY_IN_SECONDS );
+		}
 
 		// Stored: now email staff and the applicant. A failed email is
 		// recorded on the Application, never lost with it.
@@ -425,6 +524,53 @@ class Purrfect_Match_Applications {
 	}
 
 	/**
+	 * An address's count for the hour under way.
+	 *
+	 * @param string $limit_key Transient name.
+	 * @return array { count, started }
+	 */
+	protected function attempts( $limit_key ) {
+		$attempts = get_transient( $limit_key );
+		return is_array( $attempts ) ? $attempts : array( 'count' => 0, 'started' => time() );
+	}
+
+	/**
+	 * Undo one count, and forget the form was being saved: nothing was stored.
+	 *
+	 * @param string $limit_key  Transient name.
+	 * @param array  $before     The count before this attempt.
+	 * @param string $repeat_key Repeat marker ('' for none).
+	 * @return void
+	 */
+	protected function uncount( $limit_key, array $before, $repeat_key ) {
+		if ( $before['count'] > 0 ) {
+			set_transient( $limit_key, $before, max( 1, HOUR_IN_SECONDS - ( time() - $before['started'] ) ) );
+		} else {
+			delete_transient( $limit_key );
+		}
+		if ( '' !== $repeat_key ) {
+			delete_transient( $repeat_key );
+		}
+	}
+
+	/**
+	 * Transient name for one form sent with one set of answers: a keyed hash,
+	 * so nothing the applicant wrote is stored in it.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @param string          $type    Application type.
+	 * @return string '' when the form sent no usable id.
+	 */
+	protected function repeat_key( $request, $type ) {
+		$form = $request->get_param( 'form' );
+		if ( ! is_string( $form ) || 1 !== preg_match( '/^[A-Za-z0-9-]{16,64}$/', $form ) ) {
+			return '';
+		}
+		$sent = wp_json_encode( array( $type, $form, $request->get_param( 'pets' ), $request->get_param( 'answers' ) ) );
+		return is_string( $sent ) ? 'pm_apply_form_' . substr( wp_hash( $sent, 'nonce' ), 0, 32 ) : '';
+	}
+
+	/**
 	 * Count one attempt against this address for the rest of its hour.
 	 *
 	 * @param string $limit_key Transient name.
@@ -451,24 +597,54 @@ class Purrfect_Match_Applications {
 	 * Transient name for this visitor's hourly count: a keyed hash of the
 	 * address, never the address itself.
 	 *
+	 * @param string $what 'mistakes' for refused attempts; '' for applications.
 	 * @return string
 	 */
-	protected function limit_key() {
-		// REMOTE_ADDR only: forwarded headers are visitor-controlled.
-		$address = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
-		return 'pm_apply_' . substr( wp_hash( 'pm_apply_ip|' . $address, 'nonce' ), 0, 20 );
+	protected function limit_key( $what = '' ) {
+		$address = self::visitor_address();
+		$packed  = false !== filter_var( $address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6 ) ? inet_pton( $address ) : false;
+		if ( is_string( $packed ) && 0 === strpos( $packed, str_repeat( "\0", 10 ) . "\xff\xff" ) ) {
+			$address = (string) inet_ntop( substr( $packed, 12 ) ); // An IPv4 address, written the IPv6 way.
+		} elseif ( is_string( $packed ) ) {
+			$address = bin2hex( substr( $packed, 0, 8 ) ); // One IPv6 connection has a whole /64 to pick addresses from.
+		}
+		return 'pm_apply_' . substr( wp_hash( 'pm_apply_ip|' . ( '' !== $what ? $what . '|' : '' ) . $address, 'nonce' ), 0, 20 );
 	}
 
 	/**
-	 * The submitted Pets: 1..cap snapshots of { id, name } as plain text.
+	 * The visitor's address. A header is read only when the site says it is
+	 * behind a proxy that sets it: anyone else could forge one.
 	 *
-	 * @param mixed $pets   Raw Pets.
-	 * @param array $errors Field errors, added to.
+	 * @return string
+	 */
+	protected static function visitor_address() {
+		$options = Purrfect_Match_Settings::get_options();
+		$names   = Purrfect_Match_Settings::ADDRESS_HEADERS;
+		$chosen  = isset( $options['visitor_address'] ) ? (string) $options['visitor_address'] : '';
+		if ( isset( $names[ $chosen ] ) ) {
+			$sent  = isset( $_SERVER[ $names[ $chosen ] ] ) && is_string( $_SERVER[ $names[ $chosen ] ] ) ? sanitize_text_field( wp_unslash( $_SERVER[ $names[ $chosen ] ] ) ) : '';
+			$parts = explode( ',', $sent );
+			$last  = trim( end( $parts ) ); // The proxy adds its own entry last; the visitor can write the rest.
+			if ( false !== filter_var( $last, FILTER_VALIDATE_IP ) ) {
+				return $last;
+			}
+		}
+		return isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
+	}
+
+	/**
+	 * The submitted Pets as plain-text snapshots of { id, name }: 1..cap for
+	 * an Adoption, 0 or 1 for a Foster (a general offer names none).
+	 *
+	 * @param string $type   Application type.
+	 * @param mixed  $pets   Raw Pets.
+	 * @param array  $errors Field errors, added to.
 	 * @return array
 	 */
-	protected function clean_pets( $pets, array &$errors ) {
-		$options = Purrfect_Match_Settings::get_options();
-		$cap     = max( 1, (int) $options['shortlist_cap'] );
+	protected function clean_pets( $type, $pets, array &$errors ) {
+		$options  = Purrfect_Match_Settings::get_options();
+		$adoption = Purrfect_Match_Questions::TYPE_ADOPTION === $type;
+		$cap      = $adoption ? max( 1, (int) $options['shortlist_cap'] ) : 1;
 		$out     = array();
 		if ( is_array( $pets ) ) {
 			foreach ( $pets as $pet ) {
@@ -481,7 +657,8 @@ class Purrfect_Match_Applications {
 				$out[] = array( 'id' => $id, 'name' => $name );
 			}
 		}
-		if ( ! empty( $options['pending_locked'] ) ) {
+		// The pending lock guards adoptions; anyone may still offer to foster.
+		if ( $adoption && ! empty( $options['pending_locked'] ) ) {
 			$pending = self::pending_pet_ids();
 			foreach ( $out as $pet ) {
 				if ( in_array( $pet['id'], $pending, true ) ) {
@@ -491,8 +668,14 @@ class Purrfect_Match_Applications {
 				}
 			}
 		}
-		if ( ! $out ) {
+		// Something was sent but none of it reads as a Pet: never save it as "no pet".
+		$sent = null !== $pets && '' !== $pets && array() !== $pets;
+		if ( ! $out && $adoption ) {
 			$errors['pets'] = __( 'Choose at least one pet to apply for.', 'purrfect-match' );
+		} elseif ( ! $out && $sent ) {
+			$errors['pets'] = __( 'We couldn\'t read the pet you chose. Please choose it again.', 'purrfect-match' );
+		} elseif ( ! $adoption && count( $out ) > $cap ) {
+			$errors['pets'] = __( 'A foster application can name one pet at most.', 'purrfect-match' );
 		} elseif ( count( $out ) > $cap ) {
 			/* translators: %d: most pets one application may include. */
 			$errors['pets'] = sprintf( __( 'One application can include up to %d pets.', 'purrfect-match' ), $cap );
@@ -514,6 +697,28 @@ class Purrfect_Match_Applications {
 		$out     = array();
 		foreach ( Purrfect_Match_Questions::flat( $type ) as $key => $question ) {
 			$raw = array_key_exists( $key, $answers ) ? $answers[ $key ] : '';
+			if ( 'choices' === $question['kind'] ) {
+				// Tick any that apply: a list of option keys, in the options' order.
+				$given  = is_array( $raw ) ? $raw : ( '' === $raw || null === $raw ? array() : array( $raw ) );
+				$picked = array();
+				foreach ( $given as $one ) {
+					if ( ! is_scalar( $one ) || ! array_key_exists( (string) $one, $question['options'] ) ) {
+						$errors[ $key ] = __( 'Please choose from the options listed.', 'purrfect-match' );
+						continue 2;
+					}
+					$picked[ (string) $one ] = true;
+				}
+				$out[ $key ] = array();
+				foreach ( array_keys( $question['options'] ) as $option ) {
+					if ( isset( $picked[ (string) $option ] ) ) {
+						$out[ $key ][] = (string) $option;
+					}
+				}
+				if ( ! $out[ $key ] && $question['required'] ) {
+					$errors[ $key ] = __( 'Please choose at least one.', 'purrfect-match' );
+				}
+				continue;
+			}
 			if ( null !== $raw && ! is_scalar( $raw ) ) {
 				$out[ $key ]    = '';
 				$errors[ $key ] = __( 'Please answer this question.', 'purrfect-match' );

@@ -199,7 +199,11 @@ class Purrfect_Match_Success_Stories {
 		$outcome = 'memorial' === strtolower( trim( (string) $atts['show'] ) ) ? 'died' : 'adopted';
 		$limit   = absint( $atts['limit'] );
 		$html    = self::gallery_html( $outcome, min( 48, $limit > 0 ? $limit : 12 ), (string) $atts['title'] );
-		return '' === $html ? $fallback : '<div class="pm-wrap pm-adopted-wrap">' . $html . '</div>';
+		if ( '' === $html ) {
+			return $fallback;
+		}
+		Purrfect_Match::instance()->enqueue_style();
+		return '<div class="pm-wrap pm-adopted-wrap" style="' . esc_attr( Purrfect_Match_Settings::brand_style() ) . '">' . $html . '</div>';
 	}
 
 	/**
@@ -221,7 +225,7 @@ class Purrfect_Match_Success_Stories {
 		wp_nonce_field( self::NONCE, self::NONCE );
 		$text = (string) get_post_meta( $post->ID, self::META_TEXT, true );
 		if ( '1' === get_post_meta( $post->ID, Purrfect_Match_Pet_Outcomes::META_HELD, true ) && '' !== $text && 'publish' !== get_post_meta( $post->ID, self::META_STATUS, true ) ) {
-			echo '<p class="description">' . esc_html__( 'This Pet came back to the rescue, so its earlier Success story is held as a draft. Publish it again only if it still fits.', 'purrfect-match' ) . '</p>';
+			echo '<p class="description">' . esc_html__( 'Pawlytics stopped listing this Pet as adopted at some point, so its earlier Success story is held as a draft. Publish it again only if it still fits.', 'purrfect-match' ) . '</p>';
 		}
 		echo '<p><label for="pm_success_story">' . esc_html__( 'A short story for this Pet\'s page once adopted (or a tribute, if staff publish a memorial). Never name who adopted.', 'purrfect-match' ) . '</label></p>';
 		echo '<textarea id="pm_success_story" name="pm_success_story" rows="4" class="widefat" maxlength="' . (int) self::MAX_LENGTH . '">' . esc_textarea( $text ) . '</textarea>';

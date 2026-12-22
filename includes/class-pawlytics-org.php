@@ -210,7 +210,11 @@ class Purrfect_Match_Pawlytics_Org {
 					break;
 			}
 		}
-		return '' === $html ? $fallback : '<div class="pm-wrap pm-org">' . $html . '</div>';
+		if ( '' === $html ) {
+			return $fallback;
+		}
+		Purrfect_Match::instance()->enqueue_style();
+		return '<div class="pm-wrap pm-org" style="' . esc_attr( Purrfect_Match_Settings::brand_style() ) . '">' . $html . '</div>';
 	}
 
 	/**

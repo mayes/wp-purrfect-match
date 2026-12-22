@@ -113,13 +113,6 @@ class Purrfect_Match {
 	public $application_export;
 
 	/**
-	 * Whether assets have been enqueued for this request.
-	 *
-	 * @var bool
-	 */
-	protected $enqueued = false;
-
-	/**
 	 * Counter to give each widget instance a unique id.
 	 *
 	 * @var int
@@ -190,6 +183,7 @@ class Purrfect_Match {
 		add_action( 'wp_footer', array( $this, 'print_late_styles' ), 1 );
 		add_action( 'admin_enqueue_scripts', array( $this, 'admin_assets' ) );
 		add_shortcode( 'purrfect_match', array( $this, 'render_shortcode' ) );
+		add_shortcode( 'purrfect_match_form', array( $this, 'render_form_shortcode' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( PURRFECT_MATCH_FILE ), array( $this, 'action_links' ) );
 		add_action( 'admin_notices', array( $this, 'maybe_setup_notice' ) );
 	}
@@ -262,7 +256,7 @@ class Purrfect_Match {
 	}
 
 	/**
-	 * Show a setup nudge in wp-admin until an organization is set. It is not
+	 * Show a setup nudge in wp-admin until the Listing source is set up. It is not
 	 * dismissible on purpose: the widget shows nothing until this is done.
 	 *
 	 * @return void
@@ -278,16 +272,20 @@ class Purrfect_Match {
 			return;
 		}
 
-		$options = Purrfect_Match_Settings::get_options();
-		if ( '' !== trim( (string) $options['organization'] ) ) {
+		if ( Purrfect_Match_Settings::is_configured() ) {
 			return;
 		}
 
 		$url = admin_url( 'options-general.php?page=' . Purrfect_Match_Settings::PAGE );
 		echo '<div class="notice notice-info"><p>';
 		printf(
-			/* translators: %s: settings page link. */
-			esc_html__( 'Purrfect Match is almost ready — add your Petfinder organization ID in %s to start showing adoptable pets.', 'purrfect-match' ),
+			esc_html(
+				Purrfect_Match_Pawlytics_Sync::source_is_pawlytics()
+					/* translators: %s: settings page link. */
+					? __( 'Purrfect Match is almost ready — add your Pawlytics API key in %s to start showing adoptable pets.', 'purrfect-match' )
+					/* translators: %s: settings page link. */
+					: __( 'Purrfect Match is almost ready — add your Petfinder organization ID in %s to start showing adoptable pets.', 'purrfect-match' )
+			),
 			'<a href="' . esc_url( $url ) . '">' . esc_html__( 'Settings → Purrfect Match', 'purrfect-match' ) . '</a>'
 		);
 		echo '</p></div>';
@@ -315,17 +313,42 @@ class Purrfect_Match {
 			true
 		);
 
+		// A Pet page always prints this plugin's markup.
+		if ( is_singular( Purrfect_Match_Pawlytics_Sync::POST_TYPE ) ) {
+			wp_enqueue_style( 'purrfect-match' );
+			return;
+		}
+
 		// Most shortcodes render after wp_head(). Detect them from the queried
 		// posts so the stylesheet can still be printed in the document head,
 		// without charging every front-end request for widget CSS.
+		$tags = array( 'purrfect_match', 'purrfect_match_form', Purrfect_Match_Success_Stories::SHORTCODE, Purrfect_Match_Pawlytics_Org::SHORTCODE );
 		global $wp_query;
 		$posts = isset( $wp_query->posts ) && is_array( $wp_query->posts ) ? $wp_query->posts : array();
 		foreach ( $posts as $post ) {
-			if ( is_object( $post ) && isset( $post->post_content ) && has_shortcode( $post->post_content, 'purrfect_match' ) ) {
-				wp_enqueue_style( 'purrfect-match' );
-				break;
+			if ( ! is_object( $post ) || ! isset( $post->post_content ) ) {
+				continue;
+			}
+			foreach ( $tags as $tag ) {
+				if ( has_shortcode( $post->post_content, $tag ) ) {
+					wp_enqueue_style( 'purrfect-match' );
+					return;
+				}
 			}
 		}
+	}
+
+	/**
+	 * Enqueue the public stylesheet. Everything that prints this plugin's
+	 * markup calls this, so no page depends on a Widget being on it too.
+	 *
+	 * @return void
+	 */
+	public function enqueue_style() {
+		if ( ! wp_style_is( 'purrfect-match', 'registered' ) || ! wp_script_is( 'purrfect-match', 'registered' ) ) {
+			$this->register_assets();
+		}
+		wp_enqueue_style( 'purrfect-match' );
 	}
 
 	/**
@@ -403,6 +426,7 @@ class Purrfect_Match {
 				's3_url'               => $options['s3_url'],
 				'petfinder_url'        => $options['petfinder_url'],
 				'featured'             => '',
+				'needs_foster'         => '',
 			),
 			$atts,
 			'purrfect_match'
@@ -429,6 +453,8 @@ class Purrfect_Match {
 		// Featured strip (Pawlytics only): newest, longest, foster or staff.
 		$featured         = is_scalar( $atts['featured'] ) ? strtolower( trim( (string) $atts['featured'] ) ) : '';
 		$atts['featured'] = in_array( $featured, array( 'newest', 'longest', 'foster', 'staff' ), true ) ? $featured : '';
+		// Needs-foster list (Pawlytics only; ignored on Petfinder).
+		$atts['needs_foster'] = $this->truthy( $atts['needs_foster'] );
 
 		$atts['organization'] = Purrfect_Match_Settings::parse_organizations( $atts['organization'] );
 
@@ -609,6 +635,10 @@ class Purrfect_Match {
 				$config['featured'] = $atts['featured'];
 				$config['perPage']  = $count;
 			}
+			if ( $atts['needs_foster'] && '' === $atts['featured'] ) {
+				$config['pets']        = Purrfect_Match_Pet_Pages::needing_foster( $config['type'], $mix );
+				$config['needsFoster'] = true;
+			}
 			$config['petfinderMemberUrl'] = '';
 			$config['strings']['sex']      = __( 'Sex', 'purrfect-match' );
 			$config['strings']['goodWith'] = __( 'Good with', 'purrfect-match' );
@@ -618,6 +648,18 @@ class Purrfect_Match {
 				'sex'  => array( __( 'Female', 'purrfect-match' ), __( 'Male', 'purrfect-match' ) ),
 				'good' => array( __( 'Dogs', 'purrfect-match' ), __( 'Cats', 'purrfect-match' ), __( 'Children', 'purrfect-match' ) ),
 			);
+		}
+
+		// A needs-foster list offers Apply to foster, never the adoption
+		// Shortlist or Apply to adopt.
+		if ( ! empty( $config['needsFoster'] ) ) {
+			$config['adoptionFormUrl'] = '';
+			$config['strings']         = array_merge( $config['strings'], $this->foster_strings() );
+			$foster                    = $this->foster_config();
+			if ( $foster ) {
+				$config['foster'] = $foster;
+			}
+			return $config;
 		}
 
 		// Only sites with the Applications module on carry its settings.
@@ -630,6 +672,10 @@ class Purrfect_Match {
 				'pendingIds'        => Purrfect_Match_Applications::pending_pet_ids(),
 				'pendingSelectable' => empty( $options['pending_locked'] ),
 			);
+			if ( isset( $config['source'] ) ) {
+				// When these Pets were printed: a page cache may serve them much later.
+				$config['applications']['listedAt'] = time();
+			}
 			if ( Purrfect_Match_Settings::FORM_MODE_LINK === $adoption_mode && '' !== (string) $options['adoption_prefill_param'] ) {
 				$config['applications']['prefillParam'] = (string) $options['adoption_prefill_param'];
 			}
@@ -639,6 +685,13 @@ class Purrfect_Match {
 				$config['applications']['applyUrl']  = esc_url_raw( rest_url( Purrfect_Match_REST::NS . '/applications' ) );
 				$config['applications']['tokenUrl']  = esc_url_raw( rest_url( Purrfect_Match_REST::NS . '/applications/token' ) );
 				$config['applications']['questions'] = Purrfect_Match_Questions::for_type( Purrfect_Match_Questions::TYPE_ADOPTION );
+				if ( isset( $config['source'] ) ) {
+					$config['strings']['petNotInList'] = __( 'That pet isn\'t in this list. Choose a pet below to apply.', 'purrfect-match' );
+				}
+				// Only a question set that asks "tick any that apply" needs its message.
+				if ( in_array( 'choices', array_column( Purrfect_Match_Questions::flat( Purrfect_Match_Questions::TYPE_ADOPTION ), 'kind' ), true ) ) {
+					$config['strings']['applyChooseOne'] = __( 'Please choose at least one.', 'purrfect-match' );
+				}
 			}
 		}
 
@@ -686,14 +739,8 @@ class Purrfect_Match {
 		$atts = is_array( $atts ) ? $atts : array();
 		$atts = $this->resolve_atts( $atts );
 
-		if ( ! $this->enqueued ) {
-			if ( ! wp_style_is( 'purrfect-match', 'registered' ) || ! wp_script_is( 'purrfect-match', 'registered' ) ) {
-				$this->register_assets();
-			}
-			wp_enqueue_style( 'purrfect-match' );
-			wp_enqueue_script( 'purrfect-match' );
-			$this->enqueued = true;
-		}
+		$this->enqueue_style();
+		wp_enqueue_script( 'purrfect-match' );
 
 		$this->instance_count++;
 		$instance_id = 'pm-' . $this->instance_count;
@@ -708,5 +755,135 @@ class Purrfect_Match {
 		include PURRFECT_MATCH_PATH . 'templates/widget.php';
 
 		return ob_get_clean();
+	}
+
+	/**
+	 * Copy for a needs-foster list (only sent with one).
+	 *
+	 * @return array
+	 */
+	protected function foster_strings() {
+		return array(
+			'applyFoster'         => __( 'Apply to foster', 'purrfect-match' ),
+			'fosterEmptyTitle'    => __( 'No pets need a foster right now', 'purrfect-match' ),
+			'fosterEmptyText'     => __( 'You can still offer to foster: we\'ll be in touch when a pet needs you.', 'purrfect-match' ),
+			'offerFoster'         => __( 'Offer to foster', 'purrfect-match' ),
+			'applyReceivedNoPets' => __( 'We received your application. We\'ll be in touch by email.', 'purrfect-match' ),
+			'applyFosterPetStep'  => _x( 'Pet', 'first step of the foster form: the pet named, if any', 'purrfect-match' ),
+			'applyFosterNoPet'    => __( 'No particular pet: you\'re offering to foster whoever needs it.', 'purrfect-match' ),
+		);
+	}
+
+	/**
+	 * The Foster form a needs-foster list opens, or null when there is none
+	 * to offer (module off, or Link with no form URL).
+	 *
+	 * @return array|null { mode, pausedMessage } plus { applyUrl, tokenUrl,
+	 *                    questions } (Built-in) or { formUrl, prefillParam } (Link).
+	 */
+	protected function foster_config() {
+		$type = Purrfect_Match_Questions::TYPE_FOSTER;
+		$mode = Purrfect_Match_Settings::form_mode( $type );
+		if ( null === $mode ) {
+			return null;
+		}
+		$options = Purrfect_Match_Settings::get_options();
+		$out     = array(
+			'mode'          => $mode,
+			'pausedMessage' => (string) $options['foster_paused_message'],
+		);
+		if ( Purrfect_Match_Settings::FORM_MODE_LINK === $mode ) {
+			$url = esc_url_raw( (string) $options['foster_form_url'] );
+			if ( '' === $url ) {
+				return null;
+			}
+			$out['formUrl'] = $url;
+			if ( '' !== (string) $options['foster_prefill_param'] ) {
+				$out['prefillParam'] = (string) $options['foster_prefill_param'];
+			}
+		} elseif ( Purrfect_Match_Settings::FORM_MODE_BUILTIN === $mode ) {
+			// No form token here: page caches would serve a stale one.
+			$out['applyUrl']  = esc_url_raw( rest_url( Purrfect_Match_REST::NS . '/applications' ) );
+			$out['tokenUrl']  = esc_url_raw( add_query_arg( array( 'type' => $type ), rest_url( Purrfect_Match_REST::NS . '/applications/token' ) ) );
+			$out['questions'] = Purrfect_Match_Questions::for_type( $type );
+		}
+		return $out;
+	}
+
+	/**
+	 * [purrfect_match_form type="foster|adoption"]: one Application type's
+	 * form on its own, without a grid. Built-in: the step-by-step form (the
+	 * same code the Widget uses). Link: a button to the hosted form. Off: the
+	 * paused message. An unknown type, the module off, or Link with no form
+	 * URL prints nothing.
+	 *
+	 * @param array|string $atts Shortcode attributes.
+	 * @return string
+	 */
+	public function render_form_shortcode( $atts ) {
+		$atts = shortcode_atts( array( 'type' => Purrfect_Match_Questions::TYPE_FOSTER ), is_array( $atts ) ? $atts : array(), 'purrfect_match_form' );
+		$type = is_string( $atts['type'] ) ? strtolower( trim( $atts['type'] ) ) : '';
+		$mode = Purrfect_Match_Settings::form_mode( $type );
+		if ( null === $mode ) {
+			return '';
+		}
+		$options = Purrfect_Match_Settings::get_options();
+		$adopt   = Purrfect_Match_Questions::TYPE_ADOPTION === $type;
+
+		if ( Purrfect_Match_Settings::FORM_MODE_OFF === $mode ) {
+			$this->enqueue_style();
+			$paused = $adopt ? $options['applications_paused_message'] : $options[ $type . '_paused_message' ];
+			return '<div class="pm-wrap pm-form-only" data-pm-form><p class="pm-form-paused">' . esc_html( (string) $paused ) . '</p></div>';
+		}
+
+		$style = Purrfect_Match_Settings::brand_style();
+		if ( Purrfect_Match_Settings::FORM_MODE_LINK === $mode ) {
+			$url = esc_url( (string) $options[ $type . '_form_url' ] );
+			if ( '' === $url ) {
+				return '';
+			}
+			$this->enqueue_style();
+			$label = $adopt ? __( 'Apply to adopt', 'purrfect-match' ) : __( 'Apply to foster', 'purrfect-match' );
+			return '<div class="pm-wrap pm-form-only" style="' . esc_attr( $style ) . '" data-pm-form><p><a class="pm-btn pm-btn-brand" href="' . $url . '" target="_blank" rel="noopener noreferrer">' . esc_html( $label ) . '<span class="pm-sr-only"> ' . esc_html__( '(opens in a new tab)', 'purrfect-match' ) . '</span></a></p></div>';
+		}
+
+		$this->enqueue_style();
+		wp_enqueue_script( 'purrfect-match' );
+		$this->instance_count++;
+		$instance_id = 'pm-' . $this->instance_count;
+
+		// Only what the form needs; no form token (page caches would serve a
+		// stale one: the form fetches its own).
+		$strings = array();
+		foreach ( $this->frontend_strings() as $key => $text ) {
+			if ( 0 === strpos( $key, 'apply' ) || in_array( $key, array( 'back', 'newTab' ), true ) ) {
+				$strings[ $key ] = $text;
+			}
+		}
+		$strings['applyReceivedNoPets'] = __( 'We received your application. We\'ll be in touch by email.', 'purrfect-match' );
+		$strings['applyChoosePetsFirst'] = __( 'Choose the pets you\'d like to adopt first, then come back to this form.', 'purrfect-match' );
+		if ( in_array( 'choices', array_column( Purrfect_Match_Questions::flat( $type ), 'kind' ), true ) ) {
+			$strings['applyChooseOne'] = __( 'Please choose at least one.', 'purrfect-match' );
+		}
+		$config = array(
+			'type'      => $type,
+			'applyUrl'  => esc_url_raw( rest_url( Purrfect_Match_REST::NS . '/applications' ) ),
+			'tokenUrl'  => esc_url_raw( add_query_arg( array( 'type' => $type ), rest_url( Purrfect_Match_REST::NS . '/applications/token' ) ) ),
+			'questions' => Purrfect_Match_Questions::for_type( $type ),
+			'strings'   => $strings,
+		);
+		if ( $adopt ) {
+			// An Adoption form applies for the visitor's Shortlist, as in the Widget.
+			$config['pendingIds'] = Purrfect_Match_Applications::pending_pet_ids();
+			if ( Purrfect_Match_Pawlytics_Sync::source_is_pawlytics() ) {
+				$config['source'] = 'pawlytics';
+			}
+		}
+
+		return '<div class="pm-wrap pm-form-only" id="' . esc_attr( $instance_id ) . '" style="' . esc_attr( $style ) . '" data-pm-form data-pm-config="' . esc_attr( wp_json_encode( $config ) ) . '">'
+			. '<div class="pm-apply" data-pm-apply hidden></div>'
+			. '<div class="pm-sr-only" data-pm-status role="status" aria-live="polite" aria-atomic="true"></div>'
+			. '<noscript><p>' . esc_html__( 'This form needs JavaScript. Please turn it on, or contact us to apply.', 'purrfect-match' ) . '</p></noscript>'
+			. '</div>';
 	}
 }

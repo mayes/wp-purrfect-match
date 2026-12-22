@@ -37,6 +37,7 @@
  *   $GLOBALS['pm_wp']['is_admin']        true: is_admin() answers true
  *   $GLOBALS['pm_wp']['screen']          admin screen id for get_current_screen() ('' for none)
  *   $GLOBALS['pm_wp']['query']           the request: array( 'singular' => post type|'', 'id' => int, 'loop' => bool ) for is_singular/get_the_ID
+ *   $GLOBALS['pm_wp']['styles']          stylesheets enqueued: list of handles
  *   $GLOBALS['pm_wp']['policy']          privacy-policy text added: plugin name => text
  *   get_posts() understands post_type, post_status ('any' leaves out trash and
  *   auto-draft, as WordPress does; or a list), fields ids, posts_per_page, paged,
@@ -79,6 +80,7 @@ $GLOBALS['pm_wp'] = array(
 	'roles'        => array( 'administrator' => array() ),
 	'actions'      => array(),
 	'hooks'        => array(),
+	'styles'       => array(),
 	'http'         => null,
 	'http_calls'   => array(),
 	'redirects'    => array(),
@@ -97,6 +99,10 @@ if ( ! class_exists( 'WP_REST_Response' ) ) {
 		public function __construct( $data = null, $status = 200 ) {
 			$this->data   = $data;
 			$this->status = $status;
+		}
+		public $headers = array();
+		public function header( $name, $value ) {
+			$this->headers[ $name ] = $value;
 		}
 	}
 }
@@ -156,6 +162,9 @@ if ( ! function_exists( 'pm_wp_kses_fields' ) ) {
 }
 if ( ! function_exists( 'wp_insert_post' ) ) {
 	function wp_insert_post( $postarr, $wp_error = false ) {
+		if ( isset( $GLOBALS['pm_wp']['on_insert'] ) ) {
+			call_user_func( $GLOBALS['pm_wp']['on_insert'] ); // What another request sees meanwhile.
+		}
 		if ( $GLOBALS['pm_wp']['insert_fails'] ) {
 			return $wp_error ? new WP_Error( 'db_insert_error', 'Could not insert post into the database.' ) : 0;
 		}
@@ -217,6 +226,7 @@ if ( ! function_exists( 'wp_delete_post' ) ) {
 		if ( $GLOBALS['pm_wp']['delete_fails'] ) {
 			return false;
 		}
+		do_action( 'before_delete_post', $id );
 		unset( $GLOBALS['pm_wp']['posts'][ $id ], $GLOBALS['pm_wp']['meta'][ $id ] );
 		return true;
 	}
@@ -572,6 +582,21 @@ if ( ! function_exists( 'get_permalink' ) ) {
 		return 'https://example.test/pets/' . ( isset( $post['post_name'] ) ? $post['post_name'] : $id ) . '/';
 	}
 }
+if ( ! function_exists( 'wp_dropdown_pages' ) ) {
+	// Published pages only, as in WordPress; '' when there are none.
+	function wp_dropdown_pages( $args ) {
+		$html = '';
+		foreach ( isset( $GLOBALS['pm_wp']['posts'] ) ? $GLOBALS['pm_wp']['posts'] : array() as $id => $post ) {
+			if ( 'page' === $post['post_type'] && ( ! isset( $post['post_status'] ) || 'publish' === $post['post_status'] ) ) {
+				$html .= '<option value="' . (int) $id . '"' . ( (int) $args['selected'] === (int) $id ? ' selected="selected"' : '' ) . '>' . esc_html( $post['post_title'] ) . '</option>';
+			}
+		}
+		if ( '' === $html ) {
+			return '';
+		}
+		return "<select name='" . esc_attr( $args['name'] ) . "' id='" . esc_attr( $args['id'] ) . "'><option value=\"" . esc_attr( $args['option_none_value'] ) . '">' . $args['show_option_none'] . '</option>' . $html . '</select>';
+	}
+}
 if ( ! function_exists( 'get_the_title' ) ) {
 	function get_the_title( $id ) {
 		return isset( $GLOBALS['pm_wp']['posts'][ $id ]['post_title'] ) ? $GLOBALS['pm_wp']['posts'][ $id ]['post_title'] : '';
@@ -653,7 +678,11 @@ if ( ! function_exists( '__return_true' ) ) {
 	}
 }
 if ( ! function_exists( 'apply_filters' ) ) {
-	function apply_filters( $hook, $value ) {
+	function apply_filters( $hook, $value, ...$args ) {
+		// As WordPress: each filter added for the hook gets the value (and as many extra arguments as it accepts).
+		foreach ( isset( $GLOBALS['pm_wp']['hooks'][ $hook ] ) ? $GLOBALS['pm_wp']['hooks'][ $hook ] : array() as $filter ) {
+			$value = call_user_func_array( $filter[0], array_slice( array_merge( array( $value ), $args ), 0, max( 1, $filter[1] ) ) );
+		}
 		return $value;
 	}
 }
@@ -825,7 +854,9 @@ if ( ! function_exists( 'wp_register_script' ) ) {
 	function wp_register_script() {}
 }
 if ( ! function_exists( 'wp_enqueue_style' ) ) {
-	function wp_enqueue_style() {}
+	function wp_enqueue_style( $handle ) {
+		$GLOBALS['pm_wp']['styles'][] = $handle; // Recorded, so a test can tell that a page gets its styles.
+	}
 }
 if ( ! function_exists( 'wp_enqueue_script' ) ) {
 	function wp_enqueue_script() {}
@@ -836,9 +867,14 @@ if ( ! function_exists( 'wp_localize_script' ) ) {
 if ( ! function_exists( 'wp_add_inline_style' ) ) {
 	function wp_add_inline_style() {}
 }
+if ( ! function_exists( 'has_shortcode' ) ) {
+	function has_shortcode( $content, $tag ) {
+		return 1 === preg_match( '/\[' . preg_quote( $tag, '/' ) . '(?![\w-])/', $content );
+	}
+}
 if ( ! function_exists( 'wp_style_is' ) ) {
-	function wp_style_is() {
-		return true;
+	function wp_style_is( $handle, $status = 'enqueued' ) {
+		return 'registered' === $status || in_array( $handle, isset( $GLOBALS['pm_wp']['styles'] ) ? $GLOBALS['pm_wp']['styles'] : array(), true );
 	}
 }
 if ( ! function_exists( 'wp_script_is' ) ) {

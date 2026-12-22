@@ -861,6 +861,48 @@ pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_
 pm_pl_true( false === strpos( $hooks->add_details( '' ), 'Apply to adopt' ), 'with the form Off there is no Apply' );
 pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY, 'adoption_form_url' => 'https://forms.example.test/adopt' ) );
 pm_pl_true( false !== strpos( $hooks->add_details( '' ), 'Apply to adopt' ), 'with Applications off, a configured hosted form still gets its Apply link, as on Cards' );
+
+// Built-in form: Apply opens the form on the Listing page, naming the Pet.
+$lp_opts = $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY, 'applications' => 1, 'adoption_form_mode' => 'builtin' );
+$lp_caps = isset( $GLOBALS['pm_wp']['caps'] ) ? $GLOBALS['pm_wp']['caps'] : array();
+$GLOBALS['pm_wp']['posts'][990001] = array( 'post_type' => 'page', 'post_title' => 'Our cats', 'post_name' => 'our-cats', 'post_status' => 'publish' );
+$GLOBALS['pm_wp']['caps'] = array();
+pm_wp_save_settings( $lp_opts );
+pm_pl_true( false === strpos( $hooks->add_details( '' ), 'Apply to adopt' ) && false === strpos( $hooks->add_details( '' ), 'Listing page' ), 'Built-in with no Listing page: no Apply, and visitors aren\'t told why' );
+$GLOBALS['pm_wp']['caps'] = array( 'manage_options' );
+pm_pl_true( 1 === preg_match( '#pm-staff-note.*Listing page.*<a href="[^"]*options-general\.php\?page=#s', $hooks->add_details( '' ) ), 'but an administrator is, with a link to the settings' );
+$GLOBALS['pm_wp']['caps'] = array();
+pm_wp_save_settings( $lp_opts + array( 'listing_page' => 990001 ) );
+$lp_html = $hooks->add_details( '' );
+pm_pl_true( 1 === preg_match( '#<a class="pm-cta pm-cta-adopt" href="https://example\.test/pets/our-cats/\#apply=' . $PET_A . '">Apply to adopt</a>#', $lp_html ), 'Built-in with a Listing page: Apply goes there, naming the Pet, in the same tab' );
+$GLOBALS['pm_wp']['caps'] = array( 'manage_options' );
+pm_pl_true( false === strpos( $hooks->add_details( '' ), 'pm-staff-note' ), 'and the administrator\'s note is gone' );
+$GLOBALS['pm_wp']['caps'] = array();
+ob_start();
+( new Purrfect_Match_Settings() )->render_field( array( 'key' => 'listing_page', 'type' => 'page', 'desc' => 'Help' ) );
+$lp_field = ob_get_clean();
+pm_pl_true( 1 === preg_match( '#^<select aria-describedby="pm_listing_page_description" name=.purrfect_match_options\[listing_page\]. id=.pm_listing_page.><option value="0">— None —</option>.*<option value="990001" selected="selected">Our cats</option>#', $lp_field ), 'the setting lists published pages, with the saved one chosen and its help linked' );
+$GLOBALS['pm_wp']['posts'][990001]['post_status'] = 'draft';
+pm_pl_true( false === strpos( $hooks->add_details( '' ), 'Apply to adopt' ), 'an unpublished Listing page is never linked' );
+$GLOBALS['pm_wp']['posts'][990001]['post_status'] = 'publish';
+$GLOBALS['pm_wp']['posts'][990001]['post_type']   = 'post';
+pm_pl_true( false === strpos( $hooks->add_details( '' ), 'Apply to adopt' ), 'nor anything but a page' );
+$GLOBALS['pm_wp']['posts'][990001]['post_type'] = 'page';
+update_option( Purrfect_Match_Applications::PENDING_OPTION, array( $PET_A ) );
+pm_pl_true( false !== strpos( $hooks->add_details( '' ), 'Apply to adopt' ), 'a pending Pet can still be applied for as a backup' );
+pm_wp_save_settings( $lp_opts + array( 'listing_page' => 990001, 'pending_locked' => 1 ) );
+$GLOBALS['pm_wp']['caps'] = array( 'manage_options' );
+pm_pl_true( false === strpos( $hooks->add_details( '' ), 'Apply to adopt' ), 'unless the site locks pending Pets' );
+pm_wp_save_settings( $lp_opts + array( 'pending_locked' => 1 ) );
+pm_pl_true( false === strpos( $hooks->add_details( '' ), 'pm-staff-note' ), 'where a missing Listing page isn\'t the reason, so there is no note' );
+$GLOBALS['pm_wp']['caps'] = array();
+update_option( Purrfect_Match_Applications::PENDING_OPTION, array() );
+foreach ( array( 'off', 'link' ) as $lp_mode ) {
+	pm_wp_save_settings( array( 'adoption_form_mode' => $lp_mode, 'listing_page' => 990001 ) + $lp_opts );
+	pm_pl_true( false === strpos( $hooks->add_details( '' ), 'Apply to adopt' ), $lp_mode . ' mode never links to the Listing page' );
+}
+unset( $GLOBALS['pm_wp']['posts'][990001] );
+$GLOBALS['pm_wp']['caps'] = $lp_caps;
 pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) );
 $GLOBALS['pm_wp']['query'] = array();
 
@@ -1259,6 +1301,27 @@ $serve_gone( array( $o['e'] ) );
 $run = Purrfect_Match_Pawlytics_Sync::run();
 pm_pl_same( array( '/changes', '/pets?status=adoptable&limit=100', '/pets?status=in-foster&limit=100', '/organization' ), pm_s4_urls(), 'a Pet whose outcome is settled costs no more requests' );
 pm_pl_same( array( 'publish', 0 ), array( $GLOBALS['pm_wp']['posts'][ $P['b'] ]['post_status'], $run['unpublished'] ), 'and a memorial staff published is not taken down again' );
+// A memorial is a tribute: it never puts the Pet back among those looking for a home.
+update_post_meta( $P['b'], '_pm_pl_needs_foster', '1' );
+pm_pl_same( 'adoptable', get_post_meta( $P['b'], '_pm_pl_status', true ), '(its last known status still says adoptable: the outcome is what counts)' );
+list( $html_m, $config_m ) = pm_pl_render();
+pm_pl_same( array( 'Outcome Cat E' ), array_column( $config_m['pets'], 'name' ), 'a published memorial is not a Card' );
+foreach ( array( 'newest', 'longest', 'foster', 'staff' ) as $pick ) {
+	pm_pl_true( ! in_array( 'Outcome Cat B', array_column( Purrfect_Match_Pet_Pages::featured( $pick, 12 ), 'name' ), true ), 'nor in a Featured strip (' . $pick . ')' );
+}
+pm_pl_same( array(), Purrfect_Match_Pet_Pages::needing_foster(), 'nor on the Foster listing' );
+pm_pl_true( false === strpos( $html_m, 'outcome-cat-b-' ), 'nor in the no-script list of Pets' );
+pm_pl_true( false !== strpos( $html_m, 'outcome-cat-a-' ), 'where an adopted Pet\'s page is still linked' );
+pm_pl_same( array( 'Outcome Cat B' ), array_column( Purrfect_Match_Success_Stories::entries( 'died', 12 ), 'name' ), 'it shows in the memorial section only' );
+// An adopted Pet whose last status was never refreshed is not offered either.
+update_post_meta( $P['a'], '_pm_pl_status', 'adoptable' );
+pm_pl_true( ! in_array( 'Outcome Cat A', array_column( Purrfect_Match_Pet_Pages::cards(), 'name' ), true ), 'an adopted Pet is never a Card, whatever status is stored' );
+update_post_meta( $P['a'], '_pm_pl_status', 'adopted' );
+// One staff publish again after an outcome Pawlytics didn't make clear is theirs to list.
+$GLOBALS['pm_wp']['posts'][ $P['d'] ]['post_status'] = 'publish';
+pm_pl_true( in_array( 'Outcome Cat D', array_column( Purrfect_Match_Pet_Pages::cards(), 'name' ), true ), 'a Pet staff publish again after an unclear outcome is a Card, as the notice says' );
+$GLOBALS['pm_wp']['posts'][ $P['d'] ]['post_status'] = 'draft';
+delete_post_meta( $P['b'], '_pm_pl_needs_foster' );
 $GLOBALS['pm_wp']['posts'][ $P['b'] ]['post_status'] = 'draft';
 
 // Staff decide: publishing or trashing clears the open decision; other changes don't.
@@ -1428,6 +1491,110 @@ pm_pl_same( 25, count( array_filter( pm_s4_urls(), function ( $u ) { return 0 ==
 
 // A Pet back from an unknown outcome is not "returned after adoption": no held story, no history.
 pm_pl_same( array( '', array() ), array( get_post_meta( $P['d'], '_pm_pl_success_held', true ), get_post_meta( $P['d'], '_pm_pl_history' ) ), 'only an adopted Pet that returns has its Success story held and a history entry' );
+
+// Adopted, then "in care" (or any other word), then listed again: still a return.
+$lc = pm_pl_record( 'f7000000-0000-4000-8000-000000000007', 'Left Care' );
+pm_s4_fresh( pm_o_pets( array( $lc ) ) );
+$post_lc = pm_pl_post_for( $lc['id'] );
+$pending = function () { return in_array( 'f7000000-0000-4000-8000-000000000007', Purrfect_Match_Applications::pending_pet_ids(), true ); };
+$approve_lc = function ( $time ) use ( $lc ) {
+	$id = wp_insert_post( array( 'post_type' => 'pm_application', 'post_status' => 'private', 'post_title' => 'A' ) );
+	update_post_meta( $id, Purrfect_Match_Applications::META_TYPE, 'adoption' );
+	update_post_meta( $id, Purrfect_Match_Applications::META_STATUS, 'approved' );
+	update_post_meta( $id, Purrfect_Match_Applications::META_STATUS_LOG, array( array( 'status' => 'new', 'user' => 0, 'time' => $time + 500 ), array( 'status' => 'approved', 'user' => 1, 'time' => $time ) ) );
+	add_post_meta( $id, Purrfect_Match_Applications::META_PET_ID, $lc['id'] );
+	( new Purrfect_Match_Applications() )->refresh_pending();
+	return $id;
+};
+$app_lc = $approve_lc( time() - 60 );
+pm_pl_true( $pending(), 'an approved Application holds its Pet' );
+Purrfect_Match_Pet_Outcomes::apply( $post_lc, 'adopted' );
+update_post_meta( $post_lc, Purrfect_Match_Success_Stories::META_TEXT, 'Happy at home.' );
+update_post_meta( $post_lc, Purrfect_Match_Success_Stories::META_STATUS, 'publish' );
+pm_pl_same( 'Happy at home.', Purrfect_Match_Success_Stories::published_story( $post_lc ), 'an adopted Pet shows its Success story' );
+Purrfect_Match_Pet_Outcomes::apply( $post_lc, 'unknown', 'in care' );
+pm_pl_same( '', Purrfect_Match_Success_Stories::published_story( $post_lc ), 'the story is held as soon as the Pet is no longer adopted' );
+pm_pl_true( Purrfect_Match_Pet_Outcomes::listed_again( $post_lc ), 'then it is listed again' );
+pm_pl_same( array( '1', 'returned', '' ), array( get_post_meta( $post_lc, '_pm_pl_success_held', true ), get_post_meta( $post_lc, '_pm_pl_history', true )[0]['event'], get_post_meta( $post_lc, '_pm_pl_left_adopted', true ) ), 'as a return: staff see why the story is held, and the history' );
+pm_pl_true( ! $pending(), 'and the Application approved before it came back no longer holds it' );
+Purrfect_Match_Pet_Outcomes::apply( $post_lc, 'unknown', 'in care' );
+Purrfect_Match_Pet_Outcomes::listed_again( $post_lc );
+pm_pl_same( 1, count( get_post_meta( $post_lc, '_pm_pl_history', true ) ), 'a later spell in care is not another return' );
+$approve_lc( time() + 60 );
+pm_pl_true( $pending(), 'a new approval after the return does hold it' );
+$GLOBALS['pm_wp']['posts'][ $post_lc ]['post_status'] = 'draft';
+update_post_meta( max( array_keys( $GLOBALS['pm_wp']['posts'] ) ), Purrfect_Match_Applications::META_STATUS, 'declined' );
+( new Purrfect_Match_Applications() )->refresh_pending();
+pm_pl_true( ! $pending(), 'an unpublished Pet\'s return still counts' );
+Purrfect_Match_Pet_Outcomes::apply( $post_lc, 'adopted' );
+Purrfect_Match_Pet_Outcomes::apply( $post_lc, 'unknown', 'x' );
+Purrfect_Match_Pet_Outcomes::apply( $post_lc, 'adopted' );
+pm_pl_same( '', get_post_meta( $post_lc, '_pm_pl_left_adopted', true ), 'adopted again: no return is waiting to be recorded' );
+delete_post_meta( $post_lc, '_pm_pl_success_held' );
+update_post_meta( $post_lc, Purrfect_Match_Success_Stories::META_STATUS, 'publish' );
+Purrfect_Match_Pet_Outcomes::apply( $post_lc, 'unknown', 'x' );
+Purrfect_Match_Pet_Outcomes::apply( $post_lc, 'adopted' );
+ob_start();
+( new Purrfect_Match_Success_Stories() )->render_box( (object) array( 'ID' => $post_lc ) );
+pm_pl_true( false !== strpos( ob_get_clean(), 'held as a draft' ), 'and staff are told why its story is a draft again' );
+
+// A Pet staff delete for good stays off the site.
+$del = pm_pl_record( 'f6000000-0000-4000-8000-000000000006', 'Deleted Here' );
+$kept_hooks = $GLOBALS['pm_wp']['hooks'];
+$GLOBALS['pm_wp']['hooks'] = array();
+( new Purrfect_Match_Pawlytics_Sync() )->hooks();
+pm_s4_fresh( pm_o_pets( array( $lc, $del ) ) );
+$post_del = pm_pl_post_for( $del['id'] );
+$GLOBALS['pm_wp']['posts'][ $post_del ]['post_status'] = 'trash';
+Purrfect_Match_Pawlytics_Sync::run();
+pm_pl_same( array(), Purrfect_Match_Pawlytics_Sync::deleted_ids(), 'a trashed Pet is not deleted yet' );
+wp_delete_post( $post_del, true );
+$not_pet = wp_insert_post( array( 'post_type' => 'post', 'post_status' => 'publish', 'post_title' => 'x' ) );
+update_post_meta( $not_pet, '_pm_pl_id', 'not-a-pet' );
+wp_delete_post( $not_pet, true );
+pm_pl_same( array( $del['id'] ), Purrfect_Match_Pawlytics_Sync::deleted_ids(), 'emptying the trash remembers the Pet (and only Pets)' );
+$run = Purrfect_Match_Pawlytics_Sync::run();
+pm_pl_same( array( true, 0, false ), array( $run['ok'], $run['created'], (bool) pm_pl_post_for( $del['id'] ) ), 'the next full sync does not create it again' );
+ob_start();
+Purrfect_Match_Pawlytics_Sync::render_sync_controls();
+$del_html = ob_get_clean();
+pm_pl_true( 1 === preg_match( '#1 Pet deleted on this site is left out.*<a href="[^"]*pm_bring_back=1[^"]*">#', $del_html ), 'settings say so, with a way back' );
+$GLOBALS['pm_wp']['caps'] = array( 'manage_options' );
+pm_pl_true( is_wp_error( Purrfect_Match_Pawlytics_Sync::sync_request( array( 'pm_bring_back' => '1' ) ) ) && 1 === count( Purrfect_Match_Pawlytics_Sync::deleted_ids() ), 'which needs the nonce' );
+Purrfect_Match_Pawlytics_Sync::sync_request( array( 'pm_bring_back' => '1', '_wpnonce' => 'nonce:pm_pawlytics_sync' ) );
+pm_pl_same( array( array(), true ), array( Purrfect_Match_Pawlytics_Sync::deleted_ids(), (bool) pm_pl_post_for( $del['id'] ) ), 'and brings the Pet back' );
+ob_start();
+Purrfect_Match_Pawlytics_Sync::render_sync_controls();
+pm_pl_true( false === strpos( ob_get_clean(), 'pm_bring_back' ), 'then there is nothing to say' );
+$GLOBALS['pm_wp']['hooks'] = $kept_hooks;
+
+// The applicant's confirmation names Pets from this site's own pages, never as typed.
+$mail_for = function ( array $pets ) {
+	$GLOBALS['pm_wp']['mail']       = array();
+	$GLOBALS['pm_wp']['transients'] = array();
+	Purrfect_Match_Application_Emails::send_new( 1, 'adoption', $pets, array( 'first_name' => 'Sam', 'last_name' => 'R', 'email' => 'sam@example.test' ) );
+	return end( $GLOBALS['pm_wp']['mail'] )['message'];
+};
+$GLOBALS['pm_wp']['posts'][ $post_lc ]['post_status'] = 'publish';
+$named = $mail_for( array( array( 'id' => $del['id'], 'name' => 'Call 555-0100' ), array( 'id' => $lc['id'], 'name' => 'x' ) ) );
+pm_pl_true( false !== strpos( $named, 'adopt Deleted Here, Left Care. ' ) && false === strpos( $named, '555' ), 'listed Pets are named as the site names them' );
+pm_pl_true( false !== strpos( $mail_for( array( array( 'id' => $del['id'], 'name' => 'x' ), array( 'id' => 'nope', 'name' => 'Call 555-0100' ) ) ), 'adopt the pets you chose. ' ), 'if any isn\'t listed, none is named' );
+
+// Setup is judged by the chosen source.
+$setup = function ( array $o ) use ( $base ) {
+	unset( $GLOBALS['pm_wp']['options'][ Purrfect_Match_Settings::OPTION ] ); // A blank key keeps the saved one.
+	pm_wp_save_settings( $o + array( 'organization' => '' ) + $base );
+	$GLOBALS['pm_wp']['screen'] = 'dashboard';
+	ob_start();
+	Purrfect_Match::instance()->maybe_setup_notice();
+	return ob_get_clean();
+};
+pm_pl_same( '', $setup( array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) ), 'Pawlytics with a key needs no Petfinder ID' );
+$nag = $setup( array( 'listing_source' => 'pawlytics', 'pawlytics_key' => '', 'organization' => 'XY1234' ) );
+pm_pl_true( false !== strpos( $nag, 'Pawlytics API key' ) && false === strpos( $nag, 'Petfinder' ), 'without one it asks for the key, whatever the Petfinder ID' );
+pm_pl_true( false !== strpos( $setup( array( 'listing_source' => 'petfinder', 'pawlytics_key' => $KEY ) ), 'Petfinder organization ID' ), 'Petfinder still needs its ID' );
+pm_pl_same( '', $setup( array( 'listing_source' => 'petfinder', 'organization' => 'XY1234' ) ), 'and is ready with one' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) );
 
 // The change feed settles outcomes too.
 $fresh = pm_pl_record( 'f8000000-0000-4000-8000-000000000008', 'Feed Outcome', 'adoptable' );
@@ -1699,7 +1866,7 @@ $kept_org = get_option( Purrfect_Match_Pawlytics_Org::OPTION );
 pm_pl_true( isset( $GLOBALS['pm_wp']['shortcodes']['purrfect_match_org'] ), 'the [purrfect_match_org] shortcode is registered' );
 $org_sc = new Purrfect_Match_Pawlytics_Org();
 $all    = $org_sc->render_shortcode( array() );
-pm_pl_true( 0 === strpos( $all, '<div class="pm-wrap pm-org">' ), 'it prints the details in the plugin\'s wrapper' );
+pm_pl_true( 0 === strpos( $all, '<div class="pm-wrap pm-org" style="--pm-brand: #e93396; --pm-brand-rgb: 233, 51, 150; --pm-on-brand: #1b1714;">' ), 'it prints the details in the plugin\'s wrapper' );
 foreach ( array(
 	'<img class="pm-org-logo" src="https://img.example.test/logo.png" alt="Example &lt;b&gt;Rescue&lt;/b&gt; &amp; Friends logo"',
 	'<p class="pm-org-name">Example &lt;b&gt;Rescue&lt;/b&gt; &amp; Friends</p>',
@@ -1713,13 +1880,13 @@ foreach ( array(
 	pm_pl_true( false !== strpos( $all, $piece ), 'it prints ' . strip_tags( substr( $piece, 0, 40 ) ) . '… escaped' );
 }
 pm_pl_true( false === strpos( $all, '<b>' ) && false === strpos( $all, '<i>' ), 'no markup from Pawlytics gets through' );
-pm_pl_same( '<div class="pm-wrap pm-org"><p class="pm-org-phone"><a href="tel:5550100199">(555) 010-0199</a></p><p class="pm-org-name">Example &lt;b&gt;Rescue&lt;/b&gt; &amp; Friends</p></div>', $org_sc->render_shortcode( array( 'show' => 'phone, NAME, bogus' ) ), 'show= picks the fields, in its order, ignoring unknown ones' );
+pm_pl_same( '<div class="pm-wrap pm-org" style="--pm-brand: #e93396; --pm-brand-rgb: 233, 51, 150; --pm-on-brand: #1b1714;"><p class="pm-org-phone"><a href="tel:5550100199">(555) 010-0199</a></p><p class="pm-org-name">Example &lt;b&gt;Rescue&lt;/b&gt; &amp; Friends</p></div>', $org_sc->render_shortcode( array( 'show' => 'phone, NAME, bogus' ) ), 'show= picks the fields, in its order, ignoring unknown ones' );
 update_option( Purrfect_Match_Pawlytics_Org::OPTION, array( 'name' => 'Only Name', 'about' => '', 'mission' => '', 'phone' => '', 'email' => '', 'website' => '', 'address' => array(), 'logo' => '', 'time' => time() ) );
-pm_pl_same( '<div class="pm-wrap pm-org"><p class="pm-org-name">Only Name</p></div>', $org_sc->render_shortcode( array() ), 'missing values print nothing' );
+pm_pl_same( '<div class="pm-wrap pm-org" style="--pm-brand: #e93396; --pm-brand-rgb: 233, 51, 150; --pm-on-brand: #1b1714;"><p class="pm-org-name">Only Name</p></div>', $org_sc->render_shortcode( array() ), 'missing values print nothing' );
 pm_pl_same( '<span class="pm-org-fallback">Call us</span>', $org_sc->render_shortcode( array( 'show' => 'phone', 'fallback' => 'Call us' ) ), 'and when nothing asked for is there, the fallback shows instead' );
 pm_pl_same( '', $org_sc->render_shortcode( array( 'show' => 'phone' ) ), 'or nothing, without one' );
 update_option( Purrfect_Match_Pawlytics_Org::OPTION, array( 'name' => 'Old Copy', 'phone' => 'ask at the desk' ) );
-pm_pl_same( '<div class="pm-wrap pm-org"><p class="pm-org-name">Old Copy</p><p class="pm-org-phone">ask at the desk</p></div>', $org_sc->render_shortcode( array( 'show' => 'name,phone,email' ) ), 'an older, partial copy prints what it has, and a phone with no number is text, not a call link' );
+pm_pl_same( '<div class="pm-wrap pm-org" style="--pm-brand: #e93396; --pm-brand-rgb: 233, 51, 150; --pm-on-brand: #1b1714;"><p class="pm-org-name">Old Copy</p><p class="pm-org-phone">ask at the desk</p></div>', $org_sc->render_shortcode( array( 'show' => 'name,phone,email' ) ), 'an older, partial copy prints what it has, and a phone with no number is text, not a call link' );
 pm_pl_same( array( '@type' => 'AnimalShelter', 'name' => 'Old Copy', 'telephone' => 'ask at the desk' ), Purrfect_Match_Pawlytics_Org::publisher( array( 'org_name' => '', 'org_website' => '' ) ), 'and makes a publisher without notices' );
 delete_option( Purrfect_Match_Pawlytics_Org::OPTION );
 pm_pl_same( '<span class="pm-org-fallback">&lt;b&gt;Soon&lt;/b&gt;</span>', $org_sc->render_shortcode( array( 'fallback' => '<b>Soon</b>' ) ), 'with nothing kept yet, the fallback (escaped)' );
@@ -1982,6 +2149,63 @@ pm_pl_same( '', Purrfect_Match::instance()->render_shortcode( array( 'featured' 
 pm_wp_save_settings( $base + array( 'listing_source' => 'petfinder' ) );
 list( $pf_html_feat ) = array( Purrfect_Match::instance()->render_shortcode( array( 'featured' => 'newest' ) ) );
 pm_pl_same( pm_pl_output( Purrfect_Match::instance()->render_shortcode( array() ) ), pm_pl_output( $pf_html_feat ), 'on Petfinder the attribute is ignored: the Widget is unchanged' );
+// The needs-foster list (Foster ticket 04): only the Pets needing a foster.
+pm_pl_same( array( 'Feat Two', 'Feat Three' ), $names( Purrfect_Match_Pet_Pages::needing_foster( 'cat' ) ), 'the needs-foster list holds only Pets flagged as needing a foster, newest first' );
+$nf_since = get_post_meta( $fpost['p3'], '_pm_pl_since', true );
+update_post_meta( $fpost['p3'], '_pm_pl_since', '2026-12-01' );
+pm_pl_same( array( 'Feat Three', 'Feat Two' ), $names( Purrfect_Match_Pet_Pages::needing_foster( 'cat' ) ), 'a Pet taken in more recently comes first' );
+update_post_meta( $fpost['p3'], '_pm_pl_since', $nf_since );
+pm_pl_same( array_keys( Purrfect_Match_Pet_Pages::cards( 'cat' )[0] ), array_keys( Purrfect_Match_Pet_Pages::needing_foster( 'cat' )[0] ), 'with the same Card fields as the Widget\'s' );
+$nf_totals = array( 'available' => 0, 'needing_foster' => 0, 'fees' => array(), 'adoptions' => array(), 'intakes' => array() );
+foreach ( $fp as $rec ) {
+	Purrfect_Match_Site_Numbers::tally( $rec, $nf_totals );
+}
+pm_pl_same( $nf_totals['needing_foster'], count( Purrfect_Match_Pet_Pages::needing_foster( '' ) ), 'its count matches the "needing a foster" Site number' );
+update_post_meta( $fpost['p2'], '_pm_pl_status', 'adopted' );
+pm_pl_same( array( 'Feat Three' ), $names( Purrfect_Match_Pet_Pages::needing_foster( 'cat' ) ), 'an adopted Pet leaves the list' );
+update_post_meta( $fpost['p2'], '_pm_pl_status', 'adoptable' );
+
+/** Render [purrfect_match needs_foster=1] with settings; return [html, config]. */
+$nf_render = function ( array $settings, array $atts = array( 'needs_foster' => '1' ) ) use ( $base, $KEY ) {
+	pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY, 'type' => 'cat' ) + $settings );
+	$html = Purrfect_Match::instance()->render_shortcode( $atts );
+	preg_match( '/data-pm-config="([^"]*)"/', $html, $m );
+	return array( $html, json_decode( html_entity_decode( $m[1], ENT_QUOTES, 'UTF-8' ), true ) );
+};
+$nf_apps = array( 'applications' => '1', 'adoption_form_mode' => 'builtin', 'adoption_form_url' => 'https://rescue.example.org/adopt/' );
+list( $nf_html, $nf_cfg ) = $nf_render( $nf_apps + array( 'foster_form_mode' => 'builtin' ) );
+pm_pl_same( array( 'Feat Two', 'Feat Three' ), $names( $nf_cfg['pets'] ), 'the needs-foster Widget lists only Pets needing a foster' );
+pm_pl_true( true === $nf_cfg['needsFoster'], 'and says so to the script' );
+pm_pl_true( ! isset( $nf_cfg['applications'] ) && '' === $nf_cfg['adoptionFormUrl'], 'it never offers the adoption Shortlist or Apply to adopt' );
+pm_pl_true( false === strpos( $nf_html, 'data-pm-shortlist' ), 'so it has no Shortlist strip' );
+pm_pl_true( false === strpos( $nf_html, 'data-pm-index' ) && false === strpos( $nf_html, 'Every pet is listed above' ), 'nor the no-script list of every Pet' );
+pm_pl_true( 1 === preg_match( '#<h3 class="pm-sr-only" id="pm-\d+-results-title">Pets needing a foster</h3>#', $nf_html ), 'its results are named for what they are' );
+pm_pl_true( false !== strpos( $nf_html, 'aria-label="Filter pets needing a foster"' ) && false !== strpos( $nf_html, 'Turn on JavaScript to see the pets needing a foster' ) && false === strpos( preg_replace( '/data-pm-config="[^"]*"/', '', $nf_html ), 'adoptable pets' ), 'and none of the plugin\'s own wording speaks of adoptable pets (the banner text is the site\'s, set per shortcode)' );
+pm_pl_same( 'builtin', $nf_cfg['foster']['mode'], 'Built-in: it carries the Foster form' );
+pm_pl_same( Purrfect_Match_Questions::for_type( 'foster' ), $nf_cfg['foster']['questions'], 'with the Foster questions the server validates' );
+pm_pl_true( false !== strpos( $nf_cfg['foster']['tokenUrl'], 'type=foster' ) && ! isset( $nf_cfg['foster']['token'] ), 'asking for a Foster token when it opens, never carrying one' );
+pm_pl_same( 1, substr_count( $nf_html, '<div class="pm-apply" data-pm-apply hidden></div>' ), 'and has a place for the form' );
+pm_pl_true( isset( $nf_cfg['strings']['applyFoster'], $nf_cfg['strings']['fosterEmptyTitle'], $nf_cfg['strings']['offerFoster'], $nf_cfg['strings']['applyFosterPetStep'] ), 'with the Foster copy' );
+list( $nf_html_l, $nf_cfg_l ) = $nf_render( $nf_apps + array( 'foster_form_mode' => 'link', 'foster_form_url' => 'https://forms.example.test/foster', 'foster_prefill_param' => 'prefill_Cat' ) );
+pm_pl_same( array( 'mode' => 'link', 'pausedMessage' => 'Foster applications are paused right now. Please check back soon.', 'formUrl' => 'https://forms.example.test/foster', 'prefillParam' => 'prefill_Cat' ), $nf_cfg_l['foster'], 'Link: the hosted foster form and its prefill field' );
+pm_pl_true( false === strpos( $nf_html_l, 'data-pm-apply' ), 'with no built-in form' );
+list( , $nf_cfg_n ) = $nf_render( $nf_apps + array( 'foster_form_mode' => 'link' ) );
+pm_pl_true( ! isset( $nf_cfg_n['foster'] ), 'Link with no foster form URL: nothing to apply with' );
+list( $nf_html_o, $nf_cfg_o ) = $nf_render( $nf_apps + array( 'foster_form_mode' => 'off', 'foster_paused_message' => 'Foster homes are full & so are we.' ) );
+pm_pl_same( 'off', $nf_cfg_o['foster']['mode'], 'Off: no form' );
+pm_pl_true( false !== strpos( $nf_html_o, '<p class="pm-paused" role="note">Foster homes are full &amp; so are we.</p>' ), 'and the Foster paused message, escaped' );
+list( , $nf_cfg_m ) = $nf_render( array( 'foster_form_mode' => 'builtin' ) );
+pm_pl_true( true === $nf_cfg_m['needsFoster'] && ! isset( $nf_cfg_m['foster'] ), 'with the Applications module off, the list still shows, without Apply' );
+list( , $nf_plain ) = $nf_render( $nf_apps + array( 'foster_form_mode' => 'builtin' ), array() );
+pm_pl_true( ! isset( $nf_plain['needsFoster'] ) && ! isset( $nf_plain['foster'] ) && isset( $nf_plain['applications'] ), 'the ordinary Widget is unchanged' );
+pm_pl_same( count( Purrfect_Match_Pet_Pages::cards( 'cat' ) ), count( $nf_plain['pets'] ), 'and lists every Pet' );
+pm_pl_true( abs( time() - $nf_plain['applications']['listedAt'] ) < 60, 'it says when it was printed, so a cached copy never drops a newer pick from the Shortlist' );
+list( , $nf_off_attr ) = $nf_render( $nf_apps, array( 'needs_foster' => 'no' ) );
+pm_pl_true( ! isset( $nf_off_attr['needsFoster'] ), 'needs_foster="no" is the ordinary Widget' );
+list( , $nf_feat ) = $nf_render( $nf_apps, array( 'needs_foster' => '1', 'featured' => 'newest' ) );
+pm_pl_true( ! isset( $nf_feat['needsFoster'] ) && 'newest' === $nf_feat['featured'], 'a Featured strip keeps its own pick' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'petfinder' ) + $nf_apps );
+pm_pl_same( pm_pl_output( Purrfect_Match::instance()->render_shortcode( array() ) ), pm_pl_output( Purrfect_Match::instance()->render_shortcode( array( 'needs_foster' => '1' ) ) ), 'on Petfinder needs_foster is ignored: the Widget is unchanged' );
 pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) );
 
 // Staff pick: a box on the Pet screen, saved only with a nonce and the right; the sync leaves it alone.
@@ -2058,7 +2282,7 @@ pm_pl_true( false === strpos( json_encode( $GLOBALS['pm_wp']['meta'] ), 'SENTINE
 // The shortcode.
 pm_pl_true( isset( $GLOBALS['pm_wp']['shortcodes']['purrfect_match_adopted'] ), 'the [purrfect_match_adopted] shortcode is registered' );
 $ss = new Purrfect_Match_Success_Stories();
-pm_pl_true( 0 === strpos( $ss->render_shortcode( array() ), '<div class="pm-wrap pm-adopted-wrap"><ul class="pm-adopted">' ), 'it prints the wall in the plugin\'s wrapper' );
+pm_pl_true( 0 === strpos( $ss->render_shortcode( array() ), '<div class="pm-wrap pm-adopted-wrap" style="--pm-brand: #e93396; --pm-brand-rgb: 233, 51, 150; --pm-on-brand: #1b1714;"><ul class="pm-adopted">' ), 'it prints the wall in the plugin\'s wrapper' );
 pm_pl_same( 1, substr_count( $ss->render_shortcode( array( 'limit' => '1' ) ), '<li>' ), 'limit picks how many' );
 pm_pl_same( '<p class="pm-adopted-fallback">Soon &amp; more</p>', $ss->render_shortcode( array( 'show' => 'memorial', 'fallback' => 'Soon & more' ) ), 'no memorial is shown unless staff publish one' );
 $GLOBALS['pm_wp']['posts'][ $sp['d'] ]['post_status'] = 'publish';
@@ -2109,6 +2333,60 @@ $dpage = ( new Purrfect_Match_Pet_Pages() )->add_details( '' );
 pm_pl_true( false !== strpos( $dpage, 'Forever loved.' ) && false === strpos( $dpage, 'Adopted' ) && false === strpos( $dpage, 'Apply to adopt' ) && false === strpos( $dpage, 'pm-pet-facts' ), 'a memorial page shows its tribute only: no adoption label, no facts, no Apply' );
 pm_pl_true( false !== strpos( $cpage, 'pm-pet-facts' ), '(a Success story keeps its facts)' );
 $GLOBALS['pm_wp']['query'] = array();
+
+// Every page that prints this plugin's markup gets its stylesheet.
+$pm_plugin = Purrfect_Match::instance();
+$pm_styled = function ( $render ) {
+	$GLOBALS['pm_wp']['styles'] = array();
+	$html = (string) $render();
+	return array( in_array( 'purrfect-match', $GLOBALS['pm_wp']['styles'], true ), $html );
+};
+// In the head, before anything is painted: a Pet page, and any post holding one of the shortcodes.
+$pm_head = function ( $content, $singular = '' ) use ( $pm_plugin, $pm_styled ) {
+	$GLOBALS['wp_query']       = (object) array( 'posts' => array( (object) array( 'post_content' => $content ) ) );
+	$GLOBALS['pm_wp']['query'] = array( 'singular' => $singular, 'id' => 0, 'loop' => false );
+	$styled                    = $pm_styled( function () use ( $pm_plugin ) { $pm_plugin->register_assets(); } );
+	$GLOBALS['pm_wp']['query'] = array();
+	unset( $GLOBALS['wp_query'] );
+	return $styled[0];
+};
+pm_pl_true( $pm_head( 'A story.', 'pm_pet' ), 'a Pet page loads the stylesheet in the head' );
+foreach ( array( '[purrfect_match]', '[purrfect_match limit="4"]', '[purrfect_match_form type="foster"]', '[purrfect_match_adopted]', '[purrfect_match_org show="name"]' ) as $code ) {
+	pm_pl_true( $pm_head( 'Hello ' . $code ), 'and so does a post holding ' . $code );
+}
+pm_pl_true( ! $pm_head( 'We have [purrfect_match_stat show="available"] cats.', 'page' ), 'a lone figure is plain text: it needs no stylesheet' );
+pm_pl_true( ! $pm_head( 'Nothing here.', 'post' ), 'other pages are not charged for it' );
+// Wherever a builder or widget area prints them, too late for the head.
+$GLOBALS['pm_wp']['query'] = array( 'singular' => 'pm_pet', 'id' => $sp['a'], 'loop' => true );
+list( $styled_page, $page_html ) = $pm_styled( function () { return ( new Purrfect_Match_Pet_Pages() )->add_details( '' ); } );
+pm_pl_true( $styled_page, 'the Pet page\'s details bring the stylesheet with them' );
+$GLOBALS['pm_wp']['query'] = array( 'singular' => 'post', 'id' => $sp['a'], 'loop' => true );
+pm_pl_true( ! $pm_styled( function () { return ( new Purrfect_Match_Pet_Pages() )->add_details( 'x' ); } )[0], 'another post\'s content doesn\'t' );
+$GLOBALS['pm_wp']['query'] = array();
+list( $styled_wall, $wall_html ) = $pm_styled( function () use ( $ss ) { return $ss->render_shortcode( array() ); } );
+pm_pl_true( $styled_wall && false !== strpos( $wall_html, 'pm-adopted-wrap' ), 'so does the Adopted gallery' );
+$pm_kept = $GLOBALS['pm_wp']['options'][ Purrfect_Match_Settings::OPTION ];
+pm_wp_save_settings( $base + array( 'listing_source' => 'petfinder' ) );
+pm_pl_same( array( false, '<p class="pm-adopted-fallback">Soon</p>' ), $pm_styled( function () use ( $ss ) { return $ss->render_shortcode( array( 'fallback' => 'Soon' ) ); } ), 'a gallery with only its fallback text brings nothing' );
+$GLOBALS['pm_wp']['options'][ Purrfect_Match_Settings::OPTION ] = $pm_kept;
+( new Purrfect_Match_Settings() )->sanitize( array() ); // Clears the options cache.
+$GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Org::OPTION ] = array( 'name' => 'Example Rescue' );
+list( $styled_org, $org_html ) = $pm_styled( function () { return ( new Purrfect_Match_Pawlytics_Org() )->render_shortcode( array() ); } );
+pm_pl_true( $styled_org && false !== strpos( $org_html, 'Example Rescue' ), 'so do the organization details' );
+// In the site's own Brand color, as in the Widget.
+$pm_opts = $GLOBALS['pm_wp']['options'][ Purrfect_Match_Settings::OPTION ];
+pm_wp_save_settings( array_merge( $pm_opts, array( 'brand' => '#1a6b54' ) ) );
+$GLOBALS['pm_wp']['query'] = array( 'singular' => 'pm_pet', 'id' => $sp['a'], 'loop' => true );
+$green = ( new Purrfect_Match_Pet_Pages() )->add_details( '' );
+$GLOBALS['pm_wp']['query'] = array();
+$green_style = 'style="--pm-brand: #1a6b54; --pm-brand-rgb: 26, 107, 84; --pm-on-brand: ' . Purrfect_Match_Settings::brand_tokens( '#1a6b54' )['contrast'] . ';"';
+pm_pl_true( 0 === strpos( $green, '<div class="pm-wrap pm-pet-panel" ' . $green_style . '>' ), 'a Pet page uses the site\'s Brand color' );
+pm_pl_true( 0 === strpos( $ss->render_shortcode( array() ), '<div class="pm-wrap pm-adopted-wrap" ' . $green_style . '>' ), 'and so does the Adopted gallery' );
+$GLOBALS['pm_wp']['options'][ Purrfect_Match_Settings::OPTION ]['brand'] = 'red; background: url(x)';
+( new Purrfect_Match_Settings() )->sanitize( array() ); // Clears the options cache.
+pm_pl_true( 0 === strpos( $ss->render_shortcode( array() ), '<div class="pm-wrap pm-adopted-wrap" style="--pm-brand: #e93396;' ), 'a stored color that isn\'t one falls back to the default' );
+$GLOBALS['pm_wp']['options'][ Purrfect_Match_Settings::OPTION ] = $pm_opts;
+( new Purrfect_Match_Settings() )->sanitize( array() );
 
 // Returned to the rescue: Bee leaves the gallery and its Success story goes back to a draft.
 $s11_gone( array( $s11['a'], $s11['b'] ), array() );
@@ -2194,7 +2472,7 @@ foreach ( array( Purrfect_Match_Pawlytics_Sync::CRON_HOOK, Purrfect_Match_Site_N
 	wp_schedule_event( time(), 'daily', $hook );
 }
 // The plugin's own option names, as the code knows them: uninstall.php must remove each.
-$plugin_options = array( Purrfect_Match_Settings::OPTION, Purrfect_Match_Pawlytics_Sync::RESULT_OPTION, Purrfect_Match_Pawlytics_Sync::LAST_OK_OPTION, Purrfect_Match_Pawlytics_Sync::CURSOR_OPTION, Purrfect_Match_Pawlytics_Sync::RETRY_OPTION, Purrfect_Match_Pawlytics_Sync::LOCK, Purrfect_Match_Pawlytics_Sync::FLUSHED_OPTION, Purrfect_Match_Pawlytics_Org::OPTION, Purrfect_Match_Pawlytics_Org::ERROR, Purrfect_Match_Site_Numbers::OPTION, Purrfect_Match_Pet_Outcomes::DIED_OPTION, Purrfect_Match_Applications::PENDING_OPTION );
+$plugin_options = array( Purrfect_Match_Settings::OPTION, Purrfect_Match_Pawlytics_Sync::RESULT_OPTION, Purrfect_Match_Pawlytics_Sync::LAST_OK_OPTION, Purrfect_Match_Pawlytics_Sync::CURSOR_OPTION, Purrfect_Match_Pawlytics_Sync::RETRY_OPTION, Purrfect_Match_Pawlytics_Sync::LOCK, Purrfect_Match_Pawlytics_Sync::FLUSHED_OPTION, Purrfect_Match_Pawlytics_Org::OPTION, Purrfect_Match_Pawlytics_Org::ERROR, Purrfect_Match_Site_Numbers::OPTION, Purrfect_Match_Pet_Outcomes::DIED_OPTION, Purrfect_Match_Pawlytics_Sync::DELETED_OPTION, Purrfect_Match_Applications::PENDING_OPTION );
 
 // WordPress pieces uninstall.php uses.
 if ( ! function_exists( 'wp_roles' ) ) {

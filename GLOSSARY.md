@@ -27,7 +27,7 @@ Where a site's **Pets** come from: Petfinder, Pawlytics, or Managed in WordPress
 _Avoid_: Provider, backend, feed
 
 **Foster listing**:
-A **Widget** that shows **Pets** needing a foster home rather than an adopter, with a Foster form instead of the **Adoption form**.
+A **Widget** that shows only the **Pets** needing a foster home (Pawlytics only, `needs_foster="1"`), each offering the **Foster form** instead of the **Adoption form**. It never offers the **Shortlist**.
 _Avoid_: Foster board, foster feed
 
 **Animal type**:
@@ -39,6 +39,10 @@ _Avoid_: Species, category
 **Widget**:
 One rendered instance of the shortcode on a page: banner, **Filters**, grid of **Cards**, and footer.
 _Avoid_: Grid, embed, block
+
+**Listing page**:
+The page a site picks in settings as the home of its main **Widget**. **Apply** on a **Pet page** opens the built-in **Adoption form** there, naming that **Pet**.
+_Avoid_: main page, adoption page
 
 **Pet page**:
 A page on the **Organization**'s own site for one **Pet**: photos, **Story**, details and Apply. Exists when the **Listing source** is Pawlytics or Managed in WordPress, and stays as a **Success story** after adoption.
@@ -80,6 +84,10 @@ _Avoid_: Preview, carousel
 Where "Apply" takes a visitor: either the plugin's built-in form, which creates an **Application**, or a link to the **Organization**'s own form hosted elsewhere, prefilled with the chosen **Pets**.
 _Avoid_: Contact form, checkout
 
+**Foster form**:
+Where "Apply to foster" takes a visitor: the built-in form, which creates a Foster **Application** naming one **Pet** or none, or a link to the **Organization**'s own foster form. It can also stand alone on a page (`[purrfect_match_form]`).
+_Avoid_: Volunteer form, foster signup
+
 **Shortlist**:
 The **Pets** one visitor has picked to apply for together, kept only in that visitor's browser until they apply.
 _Avoid_: Basket, cart, favorites
@@ -91,7 +99,7 @@ One person's request to the **Organization**, submitted through a built-in form 
 _Avoid_: Submission, lead, inquiry
 
 **Application type**:
-What an **Application** asks for: Adoption (one or more **Pets** from the **Shortlist**), Foster, **Rehoming**, or Volunteer. Each type has its own questions and shares the **Application status** flow.
+What an **Application** asks for: Adoption (one or more **Pets** from the **Shortlist**), Foster (one **Pet**, or none for a general offer), **Rehoming**, or Volunteer. Each type has its own questions and shares the **Application status** flow.
 _Avoid_: Form type, journey
 
 **Rehoming**:
@@ -103,7 +111,7 @@ Where an **Application** stands in staff review: New, In review, Approved, Decli
 _Avoid_: Stage, state
 
 **Adoption pending**:
-A **Pet** named on an Approved **Application**, shown with a badge on its **Card**. Visitors can still select it unless the site locks pending Pets.
+A **Pet** named on an Approved Adoption **Application** (an approved Foster one doesn't count), shown with a badge on its **Card**. Visitors can still select it unless the site locks pending Pets.
 _Avoid_: Reserved, on hold, adopted
 
 **Sync**:

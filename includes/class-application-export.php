@@ -90,15 +90,29 @@ class Purrfect_Match_Application_Export {
 		}
 		$apps      = array();
 		$questions = array();
-		$columns   = array();
+		// Column => { label, key, types it answers for }. Types share a column
+		// only where the question reads the same; otherwise each gets its own,
+		// so a Foster answer never sits under an Adoption question.
+		$columns = array();
 		foreach ( $ids as $id ) {
 			$type = (string) get_post_meta( $id, Purrfect_Match_Applications::META_TYPE, true );
 			if ( ! isset( $questions[ $type ] ) ) {
 				$questions[ $type ] = Purrfect_Match_Questions::flat( $type );
 				foreach ( $questions[ $type ] as $key => $question ) {
-					if ( ! isset( $columns[ $key ] ) ) {
-						$columns[ $key ] = $question['label'];
+					$column = $key;
+					if ( isset( $columns[ $key ] ) && $columns[ $key ]['label'] !== $question['label'] ) {
+						$column = $type . ':' . $key;
+						/* translators: 1: Application type, 2: question. */
+						$question['label'] = sprintf( __( '%1$s: %2$s', 'purrfect-match' ), Purrfect_Match_Application_Admin::label( Purrfect_Match_Application_Admin::types(), $type ), $question['label'] );
 					}
+					if ( ! isset( $columns[ $column ] ) ) {
+						$columns[ $column ] = array(
+							'label' => $question['label'],
+							'key'   => $key,
+							'types' => array(),
+						);
+					}
+					$columns[ $column ]['types'][ $type ] = true;
 				}
 			}
 			$answers = get_post_meta( $id, Purrfect_Match_Applications::META_ANSWERS, true );
@@ -108,11 +122,16 @@ class Purrfect_Match_Application_Export {
 				'answers' => is_array( $answers ) ? $answers : array(),
 			);
 		}
+		// Answers to questions no type asks any more: one column each, by key.
 		$extra = array();
 		foreach ( $apps as $app ) {
 			foreach ( array_keys( $app['answers'] ) as $key ) {
 				if ( ! isset( $columns[ $key ] ) ) {
-					$extra[ $key ] = (string) $key;
+					$extra[ $key ] = array(
+						'label' => (string) $key,
+						'key'   => (string) $key,
+						'types' => null,
+					);
 				}
 			}
 		}
@@ -120,7 +139,7 @@ class Purrfect_Match_Application_Export {
 		$columns += $extra;
 
 		$rows   = array();
-		$rows[] = array_merge( array( __( 'Type', 'purrfect-match' ), __( 'Status', 'purrfect-match' ), __( 'Submitted (UTC)', 'purrfect-match' ), __( 'Pets', 'purrfect-match' ) ), array_values( $columns ) );
+		$rows[] = array_merge( array( __( 'Type', 'purrfect-match' ), __( 'Status', 'purrfect-match' ), __( 'Submitted (UTC)', 'purrfect-match' ), __( 'Pets', 'purrfect-match' ) ), array_column( $columns, 'label' ) );
 		foreach ( $apps as $app ) {
 			$id     = $app['id'];
 			$post   = get_post( $id );
@@ -138,7 +157,12 @@ class Purrfect_Match_Application_Export {
 				$post ? $post->post_date_gmt : '',
 				implode( ', ', $pets ),
 			);
-			foreach ( array_keys( $columns ) as $key ) {
+			foreach ( $columns as $column ) {
+				$key = $column['key'];
+				if ( null !== $column['types'] && ! isset( $column['types'][ $app['type'] ] ) ) {
+					$row[] = ''; // Another type's question.
+					continue;
+				}
 				$row[] = self::answer_text( isset( $questions[ $app['type'] ][ $key ] ) ? $questions[ $app['type'] ][ $key ] : null, isset( $app['answers'][ $key ] ) ? $app['answers'][ $key ] : '' );
 			}
 			$rows[] = $row;
@@ -154,14 +178,7 @@ class Purrfect_Match_Application_Export {
 	 * @return string
 	 */
 	protected static function answer_text( $question, $value ) {
-		$value = is_scalar( $value ) ? (string) $value : '';
-		if ( $question && 'checkbox' === $question['kind'] ) {
-			return '1' === $value ? __( 'Yes', 'purrfect-match' ) : __( 'No', 'purrfect-match' );
-		}
-		if ( $question && 'select' === $question['kind'] && isset( $question['options'][ $value ] ) ) {
-			return $question['options'][ $value ];
-		}
-		return $value;
+		return Purrfect_Match_Questions::answer_text( $question, $value, '; ' );
 	}
 
 	/**
@@ -180,16 +197,17 @@ class Purrfect_Match_Application_Export {
 	}
 
 	/**
-	 * Applications for the list export: the list's status and Pet filters
+	 * Applications for the list export: the list's type, status and Pet filters
 	 * (the search box isn't carried over); trashed ones only on the Trash
 	 * view. Built in one go, so very large lists are slow: fine for a rescue.
 	 *
 	 * @param string $status Status key ('' for any).
 	 * @param string $pet    Pet id ('' for any).
 	 * @param bool   $trash  Whether the Trash view is being exported.
+	 * @param string $type   Application type ('' for any).
 	 * @return int[]
 	 */
-	public function ids_for( $status, $pet, $trash ) {
+	public function ids_for( $status, $pet, $trash, $type = '' ) {
 		$args = array(
 			'post_type'      => Purrfect_Match_Applications::POST_TYPE,
 			'post_status'    => $trash ? array( 'trash' ) : array_values( array_diff( Purrfect_Match_Applications::all_statuses(), array( 'trash', 'auto-draft' ) ) ),
@@ -199,7 +217,7 @@ class Purrfect_Match_Application_Export {
 			'orderby'        => 'ID',
 			'order'          => 'ASC',
 		);
-		$meta = Purrfect_Match_Application_Admin::filter_clauses( $status, $pet );
+		$meta = Purrfect_Match_Application_Admin::filter_clauses( $status, $pet, $type );
 		if ( $meta ) {
 			$args['meta_query'] = $meta; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- staff export.
 		}
@@ -235,7 +253,7 @@ class Purrfect_Match_Application_Export {
 		if ( ! wp_verify_nonce( $nonce, self::LIST_NONCE ) ) {
 			return $failed;
 		}
-		$ids = $this->ids_for( sanitize_key( Purrfect_Match_Application_Admin::field( $get, 'pm_status' ) ), Purrfect_Match_Application_Admin::field( $get, 'pm_pet' ), '1' === Purrfect_Match_Application_Admin::field( $get, 'pm_trash' ) );
+		$ids = $this->ids_for( sanitize_key( Purrfect_Match_Application_Admin::field( $get, 'pm_status' ) ), Purrfect_Match_Application_Admin::field( $get, Purrfect_Match_Application_Admin::PET_VAR ), '1' === Purrfect_Match_Application_Admin::field( $get, 'pm_trash' ), sanitize_key( Purrfect_Match_Application_Admin::field( $get, 'pm_type' ) ) );
 		return array(
 			'filename' => 'applications-' . gmdate( 'Y-m-d' ) . '.csv',
 			'body'     => $this->csv( $ids ),
@@ -285,15 +303,19 @@ class Purrfect_Match_Application_Export {
 	 * @param string $status Status key ('' for any).
 	 * @param string $pet    Pet id ('' for any).
 	 * @param bool   $trash  Whether the Trash view is shown.
+	 * @param string $type   Application type ('' for any).
 	 * @return string URL (escape where printed).
 	 */
-	public static function list_url( $status, $pet, $trash ) {
+	public static function list_url( $status, $pet, $trash, $type = '' ) {
 		$args = array( 'action' => self::ACTION );
+		if ( array_key_exists( $type, Purrfect_Match_Application_Admin::types() ) ) {
+			$args['pm_type'] = $type;
+		}
 		if ( array_key_exists( $status, Purrfect_Match_Application_Admin::statuses() ) ) {
 			$args['pm_status'] = $status;
 		}
 		if ( '' !== $pet ) {
-			$args['pm_pet'] = $pet;
+			$args[ Purrfect_Match_Application_Admin::PET_VAR ] = $pet;
 		}
 		if ( $trash ) {
 			$args['pm_trash'] = '1';
@@ -314,8 +336,9 @@ class Purrfect_Match_Application_Export {
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- read-only list state.
 		$url = self::list_url(
 			sanitize_key( Purrfect_Match_Application_Admin::field( $_GET, 'pm_status' ) ),
-			Purrfect_Match_Application_Admin::field( $_GET, 'pm_pet' ),
-			'trash' === sanitize_key( Purrfect_Match_Application_Admin::field( $_GET, 'post_status' ) )
+			Purrfect_Match_Application_Admin::field( $_GET, Purrfect_Match_Application_Admin::PET_VAR ),
+			'trash' === sanitize_key( Purrfect_Match_Application_Admin::field( $_GET, 'post_status' ) ),
+			sanitize_key( Purrfect_Match_Application_Admin::field( $_GET, 'pm_type' ) )
 		);
 		// phpcs:enable
 		echo '<a class="button" href="' . esc_url( $url ) . '">' . esc_html__( 'Export these as CSV', 'purrfect-match' ) . '</a>';

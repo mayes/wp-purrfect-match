@@ -156,6 +156,14 @@ pm_settings_same( 'https://cdn.example.test/photos/', $urls['s3_url'], 'the phot
 pm_settings_same( 'https://www.petfinder.com/', $urls['petfinder_url'], 'a blank Petfinder base URL must reset to Petfinder' );
 pm_settings_same( 'https://dbw3zep4prcju.cloudfront.net/', pm_settings_save( array( 's3_url' => '' ) )['s3_url'], 'an empty photo CDN URL must reset to Petfinder (not save as "/")' );
 
+/* ---- Listing page (a page id) ------------------------------------------ */
+
+foreach ( array( '42' => 42, '' => 0, '0' => 0, 'abc' => 0 ) as $raw => $saved ) {
+	pm_settings_same( $saved, pm_settings_save( array( 'listing_page' => (string) $raw ) )['listing_page'], 'Listing page "' . $raw . '" must save as ' . $saved );
+}
+pm_settings_same( 0, pm_settings_save( array( 'listing_page' => array( 42 ) ) )['listing_page'], 'a non-text Listing page must save as none' );
+pm_settings_same( 0, $off['listing_page'], 'no Listing page by default' );
+
 /* ---- Garbage in: a non-array submission saves the defaults ------------- */
 
 pm_settings_same( $off, pm_settings_save( 'not an array' ), 'a non-array submission must save the same as an empty form' );

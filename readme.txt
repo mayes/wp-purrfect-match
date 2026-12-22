@@ -16,8 +16,8 @@ Purrfect Match displays your organization's adoptable animals from Petfinder
 in a clean, branded, filterable grid — "Find your purr-fect match."
 
 It loads listings **live in the visitor's browser** using the same public
-data source as Petfinder's own pet-scroller widget, so there is **no API key
-to request and nothing to configure on a server**. Just enter your Petfinder
+data source as Petfinder's own pet-scroller widget, so with Petfinder there is
+**no API key to request and nothing to configure on a server**. Just enter your Petfinder
 organization ID and drop in the shortcode.
 
 **Features**
@@ -28,7 +28,7 @@ organization ID and drop in the shortcode.
 * Optional "Apply to adopt" button linking each pet to your adoption form, prefilled with its name and ID.
 * Fully brandable accent color and copy; 2–4 column layouts.
 * Accessible: labelled controls, `aria-live` updates, managed keyboard focus, RTL-aware controls, and reduced-motion support.
-* No API key or cron; listings load on demand and are cached on your site (on by default) and briefly in the browser.
+* With Petfinder, no API key or cron; listings load on demand and are cached on your site (on by default) and briefly in the browser.
 * SEO-friendly: emits Schema.org structured data (AnimalShelter + a pet ItemList).
 * Card display toggles (location, story, breed, badge) and a flip-to-read pet story.
 * Settings screen with a live style preview and built-in Help, plus a Petfinder Explorer tool (Tools → Petfinder Explorer).
@@ -93,6 +93,9 @@ Values for `type`, `status`, and `sort` are case-insensitive.
    press **Test connection**, then **Sync now**.
 3. Pets sync every 15 minutes through Pawlytics' change feed, with a full read
    daily. Each gets a Pet page under the **Pet page address** (default `pets`).
+4. With the Built-in Adoption form, choose your main list's page under
+   **Applications → Listing page**. **Apply to adopt** on a Pet page then opens
+   the form there with that pet picked. The list must include that kind of pet.
 
 Extra shortcodes and attributes (Pawlytics only):
 
@@ -116,6 +119,26 @@ decide), a **Success story** box on each pet, and a flag on open applications
 that name a pet no longer available. Pets that died in care are unpublished
 quietly; a memorial is only ever published by you.
 
+**Foster applications**
+
+With Applications on, **Settings → Purrfect Match → Applications** has a Foster
+form with its own mode (Off, Link to a hosted form, Built-in), hosted form URL,
+prefill field, paused message, question wording and email recipients. A Foster
+application names one pet or none (a general offer to foster). Staff review it
+in the same Applications list, filtered by type, with the same statuses, notes,
+emails, CSV export, retention and privacy tools as adoption applications.
+
+* `[purrfect_match_form type="foster"]` — the Foster form on its own, without
+  a grid (Off: the paused message; Link: a button to your hosted form).
+  `type="adoption"` shows the Adoption form for the visitor's Shortlist.
+* `[purrfect_match needs_foster="1"]` (Pawlytics only) — the Foster listing:
+  only the pets that need a foster, each with **Apply to foster**, which names
+  that pet. With none, it offers a general **Offer to foster** (when the Foster
+  form is Built-in or Link). It never offers
+  the Shortlist or Apply to adopt. The `[purrfect_match_stat
+  show="needing_foster"]` figure counts every species; the listing follows the
+  Animal type.
+
 Settings also include toggles for **Show pet stories** (flip to read), **Show location**, **Show age & size badge**, and **Show plugin credit**, plus **SEO structured data**, **Shared cache**, and **Cache lifetime** under Performance.
 
 Cached results may lag behind Petfinder by the configured cache lifetime,
@@ -128,7 +151,8 @@ including when `sort="newest"` is used. The newest ordering is applied before
 
 No. Listings load in the visitor's browser from Petfinder's public widget
 endpoint, exactly like Petfinder's own embeddable pet-scroller. There is no
-key to request and no server-side request from your site.
+key to request and no server-side request to Petfinder. (Pawlytics, if you
+choose it as the Listing source, does need its own API key.)
 
 = Where do I find my organization ID? =
 
@@ -167,12 +191,34 @@ Adopt-a-Pet and Petfinder links under **Fallback links**, they appear there too
 Yes. **Tools → Petfinder Explorer** runs live queries from your browser and can
 probe for optional fields such as descriptions.
 
+= I'm moving my site. Do applications move with it? =
+
+Not with **Tools → Export**: that file can be downloaded without the "review
+applications" permission, so applications are left out of it on purpose. A full
+database copy (most migration plugins and hosts) does include them, and
+**Applications → Export these as CSV** gives you a copy to keep.
+
+= People say they can't apply because of "several applications from your connection". =
+
+The built-in form takes 10 applications an hour from one address. Behind
+Cloudflare or another proxy, every visitor can look like one address. Choose your
+proxy under **Applications → Site is behind a proxy**. Leave it on "No proxy" if
+you don't use one, as visitors could otherwise fake an address.
+
+= I deleted a pet and want it back. =
+
+With Pawlytics, a pet you delete for good stays off your site even while
+Pawlytics lists it. **Bring back** under **Settings → Purrfect Match → Listing**
+returns every deleted pet that is still listed. To hide a pet for a while, set its
+page to Draft instead.
+
 = What does uninstalling remove? =
 
 Deleting the plugin removes its settings and shared-cache data on every site,
 including multisite networks. It also deletes every stored application and
 the "review applications" capability, so export any applications you need to
-keep first (Tools → Export Personal Data, per applicant). With Pawlytics it
+keep first (**Applications → Export these as CSV**, or Tools → Export Personal
+Data for one applicant). With Pawlytics it
 also deletes every Pet page (with its Success story), the saved key and all
 sync state; your records in Pawlytics are untouched.
 
@@ -190,12 +236,17 @@ mode, a submitted application is stored on your site as a private Application.
 It holds the visitor's answers (name, email, phone, city, home, household and
 daily-routine details, and optionally their vet clinic) and the pets they
 chose. It is never sent to Petfinder or any other service. Staff are emailed
-the applicant's name and chosen pets with a link to review it (the answers stay
-on your site), and the applicant gets a confirmation email listing the pets. To
-limit spam, the plugin briefly counts submissions per connection, using a
-one-way hash of the IP address (never the address itself). Approved, declined
-and withdrawn applications are deleted automatically after a set number of days
-(180 by default). Applications are included in WordPress's personal-data export
+the applicant's name, email address (as the reply address) and chosen pets, with
+a link to review it; the other answers stay on your site. The applicant gets a
+confirmation email, at most three a day to one address. To limit spam and
+repeats, the plugin counts submissions per connection for an hour and
+confirmations per address for a day, and remembers for a day that a form was
+sent. These are one-way hashes, never the IP address, email or answers. A Foster application holds the
+same contact details, home and household answers, the kinds of foster the
+visitor can take, how long, whether they can bring a foster to vet visits, their
+experience, and the one pet it names, if any. Approved, declined
+and withdrawn applications of every type are deleted automatically after a set
+number of days (180 by default). Applications are included in WordPress's personal-data export
 and erase tools (by applicant email), and suggested privacy-policy wording is
 added to Settings → Privacy. Staff with the review capability can download an
 application, or a filtered list, as a CSV file; treat downloaded files as
@@ -237,7 +288,9 @@ whatever mail plugin you use). The plugin itself contacts no email service.
 With an **Adoption form URL** set, "Apply to adopt" opens your hosted form (for
 example Airtable or Google Forms) with the pet's name and ID in the link
 (`pet`, `pet_id`). With Applications in Link mode and a prefill field set, Apply
-also writes the selected pets' names and IDs into that field. These are public
+also writes the selected pets' names and IDs into that field. A Foster form in
+Link mode does the same with your Foster form URL and its prefill field, naming
+the one pet (or none). These are public
 pet details, never anything about the visitor; your form provider receives
 them when the visitor opens the form.
 

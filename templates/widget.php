@@ -29,6 +29,12 @@ $pm_title        = str_replace( '-', '‑', (string) $atts['title'] );
 $pm_show_org_website = ! empty( $pm_org_website );
 $pm_is_pawlytics     = isset( $config['source'] ); // Pawlytics Listing source (ADR 0010).
 $pm_featured         = ! empty( $config['featured'] ); // A Featured strip: Cards only.
+$pm_needs_foster     = ! empty( $config['needsFoster'] ); // A needs-foster list (Foster ticket 04).
+$pm_index            = $pm_is_pawlytics && ! $pm_featured && ! $pm_needs_foster; // The no-script link list of every Pet.
+$pm_results_label    = $pm_needs_foster ? __( 'Pets needing a foster', 'purrfect-match' ) : __( 'Adoptable pets', 'purrfect-match' );
+if ( $pm_needs_foster && '' !== $pm_description ) {
+	$pm_description = $pm_results_label;
+}
 
 if ( $pm_show_org_website ) {
 	$pm_org_host  = preg_replace( '/^www\./', '', strtolower( (string) wp_parse_url( $pm_org_website, PHP_URL_HOST ) ) );
@@ -118,7 +124,7 @@ if ( $pm_show_org_website ) {
 			</div>
 		</header>
 
-		<section class="pm-controls" aria-label="<?php esc_attr_e( 'Filter adoptable pets', 'purrfect-match' ); ?>">
+		<section class="pm-controls" aria-label="<?php echo $pm_needs_foster ? esc_attr__( 'Filter pets needing a foster', 'purrfect-match' ) : esc_attr__( 'Filter adoptable pets', 'purrfect-match' ); ?>">
 			<div class="pm-controls-head">
 				<div>
 					<h3 class="pm-controls-title"><?php esc_html_e( 'Refine your search', 'purrfect-match' ); ?></h3>
@@ -176,21 +182,22 @@ if ( $pm_show_org_website ) {
 
 			<div class="pm-meta">
 				<div class="pm-count" data-pm-count></div>
-				<div class="pm-sr-only" data-pm-status role="status" aria-live="polite" aria-atomic="true"></div>
 				<div class="pm-chips" data-pm-chips></div>
 			</div>
 		</section>
 
 		<?php endif; ?><div class="pm-body">
-			<h<?php echo $pm_featured ? 2 : 3; ?> class="pm-sr-only" id="<?php echo esc_attr( $pm_results_id ); ?>"><?php esc_html_e( 'Adoptable pets', 'purrfect-match' ); ?></h<?php echo $pm_featured ? 2 : 3; ?>>
+			<h<?php echo $pm_featured ? 2 : 3; ?> class="pm-sr-only" id="<?php echo esc_attr( $pm_results_id ); ?>"><?php echo esc_html( $pm_results_label ); ?></h<?php echo $pm_featured ? 2 : 3; ?>>
 			<?php if ( isset( $config['applications'] ) && Purrfect_Match_Settings::FORM_MODE_OFF === $config['applications']['adoptionFormMode'] ) : ?><p class="pm-paused" role="note"><?php echo esc_html( $config['applications']['pausedMessage'] ); ?></p>
 			<?php endif; ?><?php if ( isset( $config['applications'] ) ) : ?><div class="pm-shortlist" data-pm-shortlist></div>
-			<?php endif; ?><?php if ( isset( $config['applications']['applyUrl'] ) ) : ?><div class="pm-apply" data-pm-apply hidden></div>
-			<?php endif; ?><?php if ( $pm_featured ) : ?><div class="pm-sr-only" data-pm-status role="status" aria-live="polite" aria-atomic="true"></div><?php endif; ?><div class="pm-grid" data-pm-grid role="list" aria-labelledby="<?php echo esc_attr( $pm_results_id ); ?>" aria-busy="false"></div>
-			<?php if ( $pm_is_pawlytics && ! $pm_featured ) : echo Purrfect_Match_Pet_Pages::index_html(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- each value escaped in index_html(). ?><?php endif; ?><noscript>
+			<?php endif; ?><?php if ( isset( $config['foster'] ) && Purrfect_Match_Settings::FORM_MODE_OFF === $config['foster']['mode'] ) : ?><p class="pm-paused" role="note"><?php echo esc_html( $config['foster']['pausedMessage'] ); ?></p>
+			<?php endif; ?><?php if ( isset( $config['applications']['applyUrl'] ) || isset( $config['foster']['applyUrl'] ) ) : ?><div class="pm-apply" data-pm-apply hidden></div>
+			<?php endif; ?><?php /* The one live region sits outside the filters, which hide while a form is open. */ ?><div class="pm-sr-only" data-pm-status role="status" aria-live="polite" aria-atomic="true"></div>
+			<div class="pm-grid" data-pm-grid role="list" aria-labelledby="<?php echo esc_attr( $pm_results_id ); ?>" aria-busy="false"></div>
+			<?php if ( $pm_index ) : echo Purrfect_Match_Pet_Pages::index_html(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- each value escaped in index_html(). ?><?php endif; ?><noscript>
 				<div class="pm-state">
-					<h4 class="pm-state-title"><?php esc_html_e( 'Turn on JavaScript to see our adoptable pets', 'purrfect-match' ); ?></h4>
-					<p class="pm-state-text"><?php echo $pm_is_pawlytics && ! $pm_featured ? esc_html__( 'Every pet is listed above.', 'purrfect-match' ) : esc_html__( 'The live listings load in your browser.', 'purrfect-match' ); ?></p>
+					<h4 class="pm-state-title"><?php echo $pm_needs_foster ? esc_html__( 'Turn on JavaScript to see the pets needing a foster', 'purrfect-match' ) : esc_html__( 'Turn on JavaScript to see our adoptable pets', 'purrfect-match' ); ?></h4>
+					<p class="pm-state-text"><?php echo $pm_index ? esc_html__( 'Every pet is listed above.', 'purrfect-match' ) : esc_html__( 'The live listings load in your browser.', 'purrfect-match' ); ?></p>
 					<?php
 					$pm_noscript_links = array_filter(
 						array(

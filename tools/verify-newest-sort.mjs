@@ -189,6 +189,8 @@ function widgetDom( config ) {
 	const petIndex = element();
 	const apply = element();
 	apply.hidden = true;
+	// Focus is lost if what had it is drawn again: remember what was on screen when it moved.
+	apply.querySelector = function () { return { focus: function () { apply.focusedIn = apply.innerHTML; } }; };
 	const controlsSection = element();
 	const clear = element();
 	const shuffle = element();
@@ -213,7 +215,7 @@ function widgetDom( config ) {
 			'[data-pm-status]': status,
 			'[data-pm-more]': more,
 			'[data-pm-shortlist]': config.applications ? shortlist : null,
-			'[data-pm-apply]': config.applications && config.applications.adoptionFormMode === 'builtin' ? apply : null,
+			'[data-pm-apply]': ( config.applications && config.applications.adoptionFormMode === 'builtin' ) || ( config.foster && config.foster.mode === 'builtin' ) ? apply : null,
 			'.pm-controls': controlsSection
 		};
 		return matches[ selector ] || null;
@@ -283,6 +285,37 @@ function waitFor( predicate, message ) {
 	} );
 }
 
+// Timers that fire when a test says so.
+function fakeClock() {
+	let next = 1;
+	const waiting = new Map();
+	return {
+		setTimeout: function ( fn, ms ) { waiting.set( next, { fn: fn, ms: ms } ); return next++; },
+		clearTimeout: function ( id ) { waiting.delete( id ); },
+		waiting: function () { return Array.from( waiting.values() ).map( function ( t ) { return t.ms; } ); },
+		fire: function () {
+			const due = Array.from( waiting.values() );
+			waiting.clear();
+			due.forEach( function ( t ) { t.fn(); } );
+		}
+	};
+}
+
+// The markup of a standalone [purrfect_match_form].
+function formDom( config ) {
+	const apply = element();
+	apply.hidden = true;
+	const status = element();
+	const root = element();
+	root.setAttribute( 'data-pm-config', JSON.stringify( config ) );
+	root.setAttribute( 'data-pm-form', '' );
+	root.hasAttribute = function ( name ) { return Object.prototype.hasOwnProperty.call( root.attributes, name ); };
+	root.querySelector = function ( selector ) {
+		return { '[data-pm-apply]': apply, '[data-pm-status]': status }[ selector ] || null;
+	};
+	return { root: root, apply: apply, status: status };
+}
+
 async function runWidget( options ) {
 	const storage = options.storage || new MemoryStorage();
 	const config = {
@@ -311,6 +344,9 @@ async function runWidget( options ) {
 	if ( options.featured ) {
 		config.featured = options.featured;
 	}
+	if ( options.extra ) {
+		Object.assign( config, options.extra );
+	}
 	if ( options.valueOrder ) {
 		config.valueOrder = options.valueOrder;
 	}
@@ -324,9 +360,21 @@ async function runWidget( options ) {
 	}
 
 	const dom = widgetDom( config );
+	// More Widgets, or a standalone adoption form, on the same page.
+	const others = ( options.others || [] ).map( function ( extra ) {
+		return widgetDom( Object.assign( {}, config, extra ) );
+	} );
+	const form = options.form ? formDom( options.form ) : null;
+	const roots = [ dom.root ].concat( others.map( function ( other ) { return other.root; } ), form ? [ form.root ] : [] );
+	if ( roots.length > 1 ) {
+		roots.forEach( function ( root, i ) { root.id = 'pm-' + ( i + 1 ); } );
+	}
+	dom.document.querySelectorAll = function ( selector ) { return selector === '.pm-wrap' ? roots : []; };
+	const listeners = {};
 	const calls = [];
 	const errors = [];
 	let graphIndex = 0;
+	const replaced = [];
 
 	function fetchStub( url, init ) {
 		const request = {
@@ -344,6 +392,9 @@ async function runWidget( options ) {
 		}
 		calls.push( request );
 
+		if ( options.applyRespond && config.foster && ( request.url === config.foster.applyUrl || request.url === config.foster.tokenUrl ) ) {
+			return Promise.resolve( options.applyRespond( request ) );
+		}
 		if ( options.applyRespond && config.applications && ( request.url === config.applications.applyUrl || request.url === config.applications.tokenUrl ) ) {
 			return Promise.resolve( options.applyRespond( request ) );
 		}
@@ -371,13 +422,17 @@ async function runWidget( options ) {
 			error: function () { errors.push( Array.from( arguments ).join( ' ' ) ); }
 		},
 		localStorage: storage,
-		location: { hash: options.hash || '' },
-		addEventListener: function () {}
+		location: { hash: options.hash || '', pathname: '/cats/', search: '?a=1' },
+		history: { replaceState: function ( state, title, url ) { replaced.push( url ); } },
+		addEventListener: function ( type, listener ) { ( listeners[ type ] = listeners[ type ] || [] ).push( listener ); }
 	};
 	window.window = window;
+	const clock = options.clock || { setTimeout: setTimeout, clearTimeout: clearTimeout };
 
 	const context = vm.createContext( {
 		document: dom.document,
+		setTimeout: clock.setTimeout,
+		clearTimeout: clock.clearTimeout,
 		fetch: fetchStub,
 		window: window
 	} );
@@ -389,10 +444,12 @@ async function runWidget( options ) {
 		role: dom.grid.getAttribute( 'role' )
 	};
 
-	await waitFor(
-		function () { return dom.grid.getAttribute( 'aria-busy' ) === 'false'; },
-		'widget did not reach a settled state'
-	);
+	if ( ! options.stalled ) {
+		await waitFor(
+			function () { return dom.grid.getAttribute( 'aria-busy' ) === 'false'; },
+			'widget did not reach a settled state'
+		);
+	}
 	await Promise.resolve();
 
 	return {
@@ -411,7 +468,14 @@ async function runWidget( options ) {
 		root: dom.root,
 		status: dom.status,
 		chips: dom.chips,
-		storage: storage
+		storage: storage,
+		replaced: replaced,
+		others: others,
+		form: form,
+		go: function ( hash ) {
+			window.location.hash = hash;
+			( listeners.hashchange || [] ).forEach( function ( listener ) { listener(); } );
+		}
 	};
 }
 
@@ -1018,7 +1082,8 @@ async function testShortlistSelectCapAndStrip() {
 	assert.match( result.status.textContent, /Pick 02 selected \(2 of 2\)/, 'selecting must be announced with the count' );
 
 	const stored = shortlistIn( result.storage )[ 0 ];
-	assert.deepEqual( Object.keys( stored ).sort(), [ 'age', 'breed', 'id', 'name', 'org', 'photo', 't' ], 'a snapshot must hold only public Pet fields and its time' );
+	assert.deepEqual( Object.keys( stored ).sort(), [ 'age', 'breed', 'id', 'list', 'name', 'org', 'photo', 't' ], 'a snapshot must hold only public Pet fields, the listing it came from and its time' );
+	assert.equal( stored.list, 'cat|adoptable', 'the listing is its Animal type and status' );
 
 	result.root.dispatch( 'change', { target: selectBox( 'pick-03', true ) } );
 	assert.equal( shortlistIn( result.storage ).length, 2, 'the cap must hold' );
@@ -1040,10 +1105,10 @@ async function testShortlistPersistsPrunesAndExpires() {
 	const day = 24 * 60 * 60 * 1000;
 	const org = organizationId;
 	storage.setItem( SHORTLIST_KEY, JSON.stringify( { v: 1, pets: [
-		{ id: 'keep-01', name: 'Keep 01', photo: '', breed: '', age: '', org: org, t: now - day },
-		{ id: 'gone-01', name: 'Gone 01', photo: '', breed: '', age: '', org: org, t: now - day },
-		{ id: 'old-01', name: 'Old 01', photo: '', breed: '', age: '', org: org, t: now - 31 * day },
-		{ id: 'elsewhere', name: 'Elsewhere', photo: '', breed: '', age: '', org: 'another-org', t: now - day }
+		{ id: 'keep-01', name: 'Keep 01', photo: '', breed: '', age: '', org: org, list: 'cat|adoptable', t: now - day },
+		{ id: 'gone-01', name: 'Gone 01', photo: '', breed: '', age: '', org: org, list: 'cat|adoptable', t: now - day },
+		{ id: 'old-01', name: 'Old 01', photo: '', breed: '', age: '', org: org, list: 'cat|adoptable', t: now - 31 * day },
+		{ id: 'elsewhere', name: 'Elsewhere', photo: '', breed: '', age: '', org: 'another-org', list: 'cat|adoptable', t: now - day }
 	] } ) );
 	const seeded = storage.getItem( SHORTLIST_KEY );
 	// A teaser (limit) shows only part of the Organization: it must not prune.
@@ -1081,7 +1146,7 @@ async function testShortlistPausedStrip() {
 
 function seedShortlist( storage, pets ) {
 	storage.setItem( SHORTLIST_KEY, JSON.stringify( { v: 1, pets: pets.map( function ( p ) {
-		return { id: p[ 0 ], name: p[ 1 ], photo: '', breed: '', age: '', org: organizationId, t: p[ 2 ] || Date.now() };
+		return { id: p[ 0 ], name: p[ 1 ], photo: '', breed: '', age: '', org: organizationId, list: 'cat|adoptable', t: p[ 2 ] || Date.now() };
 	} ) } ) );
 }
 
@@ -1111,6 +1176,66 @@ async function testShortlistPruneOnlyFromFreshListings() {
 	seedShortlist( storage, [ [ 'o-01', 'Old', Date.now() - 31 * 24 * 60 * 60 * 1000 ], [ 'f-01', 'Fresh' ] ] );
 	result = await runWidget( { storage: storage, applications: APPS, limit: 0, respond: function () { return graphQLError( 'Upstream failure.' ); } } );
 	assert.match( result.shortlist.innerHTML, /Selected: Fresh</, 'only unexpired Pets may show' );
+}
+
+// A listing may say a Pet is gone only when it would have shown that Pet.
+async function testShortlistKeptByListingsThatCantTell() {
+	const now = Date.now();
+	const hour = 60 * 60 * 1000;
+	function store( key, pets ) {
+		const storage = new MemoryStorage();
+		storage.setItem( key, JSON.stringify( { v: 1, pets: pets.map( function ( p ) {
+			return Object.assign( { id: 'rex', name: 'Rex', photo: '', breed: '', age: '', org: organizationId, list: 'cat|adoptable', t: now - hour }, p );
+		} ) } ) );
+		return storage;
+	}
+	async function kept( label, storage, key, options ) {
+		const result = await runWidget( Object.assign( { storage: storage, applications: APPS, limit: 0, respond: function () { return searchResponse( animals( 'Other', 2 ) ); } }, options ) );
+		const names = JSON.parse( storage.getItem( key ) ).pets.map( function ( p ) { return p.name; } );
+		assert.deepEqual( names, [ 'Rex' ], label + ': the pick must stay' );
+		assert.doesNotMatch( result.shortlist.innerHTML + result.status.textContent, /no longer available/, label + ': and nobody is told it is gone' );
+		return result;
+	}
+
+	const strip = await kept( 'a dog picked elsewhere, on the cats page', store( SHORTLIST_KEY, [ { list: 'dog|adoptable' } ] ), SHORTLIST_KEY, {} );
+	assert.match( strip.shortlist.innerHTML, /Selected: Rex</, 'it still shows as selected' );
+	await kept( 'a Pet picked from a list of found Pets', store( SHORTLIST_KEY, [ { list: 'cat|found' } ] ), SHORTLIST_KEY, {} );
+	await kept( 'a pick stored before listings were recorded', store( SHORTLIST_KEY, [ { list: undefined } ] ), SHORTLIST_KEY, {} );
+	const both = [ organizationId, 'FL9999' ];
+	await kept( 'a set of organizations with one lookup failed', store( SHORTLIST_KEY, [ { org: both.slice().sort().join( ',' ) } ] ), SHORTLIST_KEY, {
+		organization: both,
+		orgRespond: function () { return response( { errors: [ { message: 'upstream timeout' } ] }, 503 ); }
+	} );
+	await kept( 'a listing that came back short', store( SHORTLIST_KEY, [ {} ] ), SHORTLIST_KEY, {
+		respond: function ( request ) { return searchResponse( request.payload.variables.pagination.fromPage ? [] : animals( 'Other', 24 ), 30 ); }
+	} );
+	await kept( 'an organization past the 1,000-Pet ceiling', store( SHORTLIST_KEY, [ {} ] ), SHORTLIST_KEY, {
+		respond: function ( request ) {
+			const page = request.payload.variables.pagination.fromPage;
+			return searchResponse( animals( 'P' + page + '-', 24 ), 1200 );
+		}
+	} );
+
+	const found = await runWidget( { applications: APPS, limit: 0, extra: { type: 'dog', status: 'found' }, respond: function () { return searchResponse( animals( 'Pick', 1 ) ); } } );
+	found.root.dispatch( 'change', { target: selectBox( 'pick-01', true ) } );
+	assert.equal( shortlistIn( found.storage )[ 0 ].list, 'dog|found', 'a pick records the listing it was made from' );
+
+	// Pawlytics: the server prints the Pets.
+	const PL = SHORTLIST_KEY + ':pawlytics';
+	const printed = function ( at ) { return Object.assign( {}, APPS, { listedAt: Math.floor( at / 1000 ) } ); };
+	const org = { org: '' };
+	await kept( 'a Featured strip', store( PL, [ org ] ), PL, { pets: PAWLYTICS_PETS, featured: 'newest', applications: printed( now ) } );
+	await kept( 'a cached page printed before the pick', store( PL, [ org ] ), PL, { pets: PAWLYTICS_PETS, applications: printed( now - 2 * hour ) } );
+
+	// And a full, newer listing without the Pet still says so.
+	let storage = store( PL, [ org ] );
+	let result = await runWidget( { storage: storage, limit: 0, pets: PAWLYTICS_PETS, applications: printed( now ), respond: function () {} } );
+	assert.match( result.shortlist.innerHTML, /Rex is no longer available/, 'a Pawlytics page printed since the pick drops a Pet it no longer lists' );
+	assert.equal( JSON.parse( storage.getItem( PL ) ).pets.length, 0 );
+	storage = store( SHORTLIST_KEY, [ { list: 'dog|adoptable', name: 'Rex' }, { id: 'tom', name: 'Tom' } ] );
+	result = await runWidget( { storage: storage, limit: 0, applications: APPS, respond: function () { return searchResponse( animals( 'Other', 2 ) ); } } );
+	assert.match( result.shortlist.innerHTML, /Tom is no longer available/, 'a cat gone from the cats listing is dropped' );
+	assert.match( result.shortlist.innerHTML, /Selected: Rex</, 'while the dog beside it stays' );
 }
 
 /* ---- Built-in application (Applications ticket 04) ---------------------- */
@@ -1167,7 +1292,7 @@ async function testBuiltinApplication() {
 	const posts = [];
 	const result = await openBuiltin( function ( request ) {
 		if ( request.url === TOKEN_URL ) {
-			assert.equal( request.method, 'GET' );
+			assert.equal( request.method, 'POST', 'the token is fetched in a way caches don\'t keep' );
 			return response( { token: '1700000000.abc' } );
 		}
 		posts.push( request );
@@ -1230,6 +1355,8 @@ async function testBuiltinApplication() {
 	await settle();
 	assert.equal( posts.length, 1, 'Submit must send once' );
 	assert.equal( posts[ 0 ].method, 'POST' );
+	assert.match( posts[ 0 ].payload.form, /^[a-f0-9]{32}$/, 'the form names itself, so a resend is not a second application' );
+	delete posts[ 0 ].payload.form;
 	assert.deepEqual( posts[ 0 ].payload, {
 		type: 'adoption',
 		token: '1700000000.abc',
@@ -1291,6 +1418,303 @@ async function testBuiltinApplicationServerErrors() {
 	assert.equal( shortlistIn( result.storage ).length, 2 );
 }
 
+async function testBuiltinChoicesQuestion() {
+	const posts = [];
+	const questions = {
+		when: { title: 'Availability', questions: [
+			{ key: 'times', label: 'When are you free?', kind: 'choices', required: true, max: 0, options: { weekdays: 'Weekdays', evenings: 'Evenings & nights', weekends: 'Weekends' }, help: 'Tick any that apply.' },
+			{ key: 'skills', label: 'Anything you can help with?', kind: 'choices', required: false, max: 0, options: { driving: 'Driving' }, help: '' }
+		] },
+		review: { title: 'Review', questions: [
+			{ key: 'agreement', label: 'I confirm these answers are true.', kind: 'checkbox', required: true, max: 1, options: [], help: '' }
+		] }
+	};
+	const result = await runWidget( {
+		applications: Object.assign( {}, BUILTIN, { questions: questions } ),
+		strings: { applyChooseOne: 'Tick at least one, please.' },
+		limit: 0,
+		applyRespond: function ( request ) {
+			if ( request.url === TOKEN_URL ) {
+				return response( { token: 't.1' } );
+			}
+			posts.push( request );
+			return response( { ok: true, pets: [ 'Pick 01' ] } );
+		},
+		respond: function () { return searchResponse( animals( 'Pick', 2 ) ); }
+	} );
+	result.root.dispatch( 'change', { target: selectBox( 'pick-01', true ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-open' ) } );
+	await settle();
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	const html = result.apply.innerHTML;
+	assert.match( html, /<fieldset class="pm-apply-field pm-apply-choices" id="([^"]+)" aria-describedby="\1-help"><legend class="pm-apply-label">When are you free\?<\/legend>/, 'a choices question is a fieldset named by its legend, described by its help' );
+	assert.equal( ( html.match( /<input type="checkbox"[^>]*data-pm-q="times"/g ) || [] ).length, 3, 'one checkbox per option' );
+	assert.match( html, /<label class="pm-apply-check" for="([^"]+)"><input type="checkbox" id="\1" data-pm-q="times" value="evenings"> <span>Evenings &amp; nights<\/span><\/label>/, 'each checkbox has its own label, escaped' );
+
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	assert.match( result.apply.innerHTML, /<fieldset class="pm-apply-field pm-apply-choices" id="([^"]+)" aria-describedby="\1-err \1-help">[\s\S]*id="\1-err">Tick at least one, please\./, 'nothing ticked keeps the visitor on the step, with the error read with the group' );
+	assert.equal( ( result.apply.innerHTML.match( /data-pm-q="times" value="[a-z]+" aria-invalid="true" aria-describedby="pm-apply-times-err">/g ) || [] ).length, 3, 'every box in the group is marked invalid and carries the error, so focus lands on the first and hears why' );
+	assert.match( result.apply.innerHTML, /Step 2 of 3/ );
+
+	result.root.dispatch( 'change', { target: field( 'times', 'weekends', true ) } );
+	result.root.dispatch( 'change', { target: field( 'times', 'evenings', true ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	assert.match( result.apply.innerHTML, /Step 3 of 3[\s\S]*When are you free\?<\/dt><dd>Evenings &amp; nights, Weekends</, 'Review lists only the ticked labels, in the options\' order' );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-back' ) } );
+	assert.match( result.apply.innerHTML, /value="evenings" checked>[\s\S]*value="weekends" checked>/, 'going back keeps the ticks' );
+	assert.doesNotMatch( result.apply.innerHTML, /value="weekdays" checked/, 'and leaves the rest unticked' );
+	result.root.dispatch( 'change', { target: field( 'times', 'weekdays', true ) } );
+	result.root.dispatch( 'change', { target: field( 'times', 'evenings', false ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	assert.match( result.apply.innerHTML, /When are you free\?<\/dt><dd>Weekdays, Weekends</, 'unticking takes an option off' );
+	result.root.dispatch( 'change', { target: field( 'agreement', '1', true ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-submit' ) } );
+	await settle();
+	await settle();
+	assert.equal( posts.length, 1 );
+	assert.deepEqual( posts[ 0 ].payload.answers, { times: [ 'weekdays', 'weekends' ], skills: [], agreement: true }, 'the ticked option keys are sent as a list; an untouched group as an empty one' );
+}
+
+/* ---- Standalone form (Foster ticket 03) --------------------------------- */
+
+const FORM_TOKEN_URL = TOKEN_URL + '?type=foster';
+
+async function runForm( options ) {
+	const storage = options.storage || new MemoryStorage();
+	const config = Object.assign( { type: 'foster', applyUrl: APPLY_URL, tokenUrl: FORM_TOKEN_URL, questions: options.questions, strings: options.strings || {} }, options.config || {} );
+	const dom = formDom( config );
+	const root = dom.root;
+	const apply = dom.apply;
+	const status = dom.status;
+	root.id = 'pm-7';
+	const calls = [];
+	const document = {
+		readyState: 'complete',
+		addEventListener: function () {},
+		querySelectorAll: function ( selector ) { return selector === '.pm-wrap' ? [ root ] : []; }
+	};
+	const window = { localStorage: storage, location: { hash: '' }, addEventListener: function () {}, console: { error: function () {} } };
+	window.window = window;
+	function fetchStub( url, init ) {
+		const request = { url: String( url ), method: ( init && init.method ) || 'GET', payload: init && init.body ? JSON.parse( init.body ) : null };
+		calls.push( request );
+		return Promise.resolve( options.respond( request ) );
+	}
+	vm.runInContext( runtimeSource, vm.createContext( { document: document, setTimeout: setTimeout, clearTimeout: clearTimeout, fetch: fetchStub, window: window } ), { filename: runtimePath } );
+	await settle();
+	return { root: root, apply: apply, status: status, calls: calls, storage: storage };
+}
+
+const FOSTER_QUESTIONS = {
+	about: { title: 'About you', questions: [
+		{ key: 'first_name', label: 'First name', kind: 'text', required: true, max: 100, options: [], help: '' }
+	] },
+	home: { title: 'Home', questions: [
+		{ key: 'can_foster', label: 'Which fosters could you take?', kind: 'choices', required: true, max: 0, options: { adults: 'Healthy adults', kittens: 'Kittens' }, help: '' }
+	] },
+	review: { title: 'Review', questions: [
+		{ key: 'agreement', label: 'I understand.', kind: 'checkbox', required: true, max: 1, options: [], help: '' }
+	] }
+};
+
+async function testStandaloneFosterForm() {
+	const storage = new MemoryStorage();
+	seedShortlist( storage, [ [ 'pick-01', 'Pick 01' ] ] );
+	const before = storage.getItem( SHORTLIST_KEY );
+	const posts = [];
+	const result = await runForm( {
+		storage: storage,
+		questions: FOSTER_QUESTIONS,
+		strings: { applyReceivedNoPets: 'Got it, thanks.' },
+		respond: function ( request ) {
+			if ( request.url === FORM_TOKEN_URL ) {
+				return response( { token: 'foster.t' } );
+			}
+			posts.push( request );
+			return response( { ok: true, pets: [] } );
+		}
+	} );
+	assert.equal( result.apply.hidden, false, 'a standalone form shows straight away, with no grid' );
+	assert.equal( result.calls[ 0 ].url, FORM_TOKEN_URL, 'it fetches a Foster form token when it mounts' );
+	assert.match( result.apply.innerHTML, /Step 1 of 3[\s\S]*About you/, 'a Foster form with no pet named skips the Pets step' );
+	assert.doesNotMatch( result.apply.innerHTML, /apply-close|Cancel/, 'a standalone form has nowhere to cancel back to' );
+	assert.equal( result.status.textContent, '', 'mounting on page load announces nothing (and moves no focus)' );
+	assert.match( result.apply.innerHTML, /id="pm-7-apply-first_name"/, 'field ids carry the form\'s own id' );
+
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	assert.match( result.apply.innerHTML, /data-pm-q="first_name"[^>]*aria-invalid="true"/, 'the same validation as in a Widget' );
+	assert.match( result.status.textContent, /Please check the highlighted answers/ );
+	result.root.dispatch( 'input', { target: field( 'first_name', 'Robin' ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	assert.match( result.apply.innerHTML, /Step 2 of 3[\s\S]*<fieldset class="pm-apply-field pm-apply-choices"/, 'Next moves on; the choices group renders' );
+	result.root.dispatch( 'change', { target: field( 'can_foster', 'kittens', true ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	assert.match( result.apply.innerHTML, /Step 3 of 3/ );
+	assert.doesNotMatch( result.apply.innerHTML, /<dt>Pets<\/dt>/, 'the Review lists no Pets row when the form names none' );
+	assert.match( result.apply.innerHTML, /<dt>First name<\/dt><dd>Robin<\/dd>[\s\S]*<dt>Which fosters could you take\?<\/dt><dd>Kittens<\/dd>/, 'Review shows every answer' );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-back' ) } );
+	assert.match( result.apply.innerHTML, /Step 2 of 3/, 'Back works' );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	result.root.dispatch( 'change', { target: field( 'agreement', '1', true ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-submit' ) } );
+	await settle();
+	await settle();
+	assert.equal( posts.length, 1, 'Send posts once' );
+	assert.match( posts[ 0 ].payload.form, /^[a-f0-9]{32}$/ );
+	delete posts[ 0 ].payload.form;
+	assert.deepEqual( posts[ 0 ].payload, { type: 'foster', token: 'foster.t', website: '', pets: [], answers: { first_name: 'Robin', can_foster: [ 'kittens' ], agreement: true } }, 'a Foster form sends its type, its token, no pets and its answers' );
+	assert.match( result.apply.innerHTML, /Thank you![\s\S]*Got it, thanks\./, 'the thanks makes sense with no pet named' );
+	assert.doesNotMatch( result.apply.innerHTML, /Back to pets/, 'and offers no way back to a grid that isn\'t there' );
+	assert.equal( storage.getItem( SHORTLIST_KEY ), before, 'a Foster form never touches the adoption Shortlist' );
+}
+
+async function testStandaloneAdoptionForm() {
+	const empty = await runForm( {
+		config: { type: 'adoption', tokenUrl: TOKEN_URL },
+		questions: QUESTIONS,
+		strings: { applyChoosePetsFirst: 'Pick some pets first.' },
+		respond: function () { return response( { token: 't' } ); }
+	} );
+	assert.match( empty.apply.innerHTML, /<p class="pm-apply-empty">Pick some pets first\.<\/p>/, 'an Adoption form with an empty Shortlist says where to start' );
+	assert.equal( empty.calls.length, 0, 'and fetches no token' );
+
+	const storage = new MemoryStorage();
+	storage.setItem( SHORTLIST_KEY + ':pawlytics', JSON.stringify( { v: 1, pets: [ { id: 'pl-1', name: 'Plum', photo: '', breed: '', age: '', org: '', t: Date.now() }, { id: 'pl-2', name: 'Pear', photo: '', breed: '', age: '', org: '', t: Date.now() } ] } ) );
+	seedShortlist( storage, [ [ 'pick-01', 'Other source' ] ] );
+	const posts = [];
+	const result = await runForm( {
+		storage: storage,
+		config: { type: 'adoption', tokenUrl: TOKEN_URL, source: 'pawlytics', pendingIds: [ 'pl-1' ] },
+		questions: { review: QUESTIONS.review },
+		respond: function ( request ) {
+			if ( request.url === TOKEN_URL ) {
+				return response( { token: 'adopt.t' } );
+			}
+			posts.push( request );
+			return response( { ok: true, pets: [ 'Plum' ] } );
+		}
+	} );
+	assert.match( result.apply.innerHTML, /Step 1 of 2[\s\S]*Plum[\s\S]*\(an application is already approved\)[\s\S]*data-pm-action="apply-remove" data-pm-id="pl-1"/, 'an Adoption form applies for the Shortlist of its own Listing source, as in a Widget' );
+	assert.doesNotMatch( result.apply.innerHTML, /Other source/, 'never another source\'s Shortlist' );
+	result.root.dispatch( 'click', { target: petAction( 'apply-remove', 'pl-2' ) } );
+	assert.doesNotMatch( result.apply.innerHTML, /Pear/, 'Remove takes a pet off the application' );
+	assert.deepEqual( JSON.parse( storage.getItem( SHORTLIST_KEY + ':pawlytics' ) ).pets.map( function ( p ) { return p.id; } ), [ 'pl-1' ], 'and off the Shortlist, as in a Widget' );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	result.root.dispatch( 'change', { target: field( 'agreement', '1', true ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-submit' ) } );
+	await settle();
+	await settle();
+	assert.deepEqual( posts[ 0 ].payload.pets, [ { id: 'pl-1', name: 'Plum' } ] );
+	assert.equal( posts[ 0 ].payload.type, 'adoption' );
+	assert.match( result.apply.innerHTML, /We received your application for Plum\./ );
+	assert.equal( JSON.parse( storage.getItem( SHORTLIST_KEY + ':pawlytics' ) ).pets.length, 0, 'a sent Adoption clears its Shortlist' );
+	assert.equal( JSON.parse( storage.getItem( SHORTLIST_KEY ) ).pets.length, 1, 'and only its own' );
+}
+
+/* ---- Needs-foster list (Foster ticket 04) ------------------------------- */
+
+const FOSTER_BUILTIN = { mode: 'builtin', pausedMessage: 'Paused.', applyUrl: APPLY_URL, tokenUrl: FORM_TOKEN_URL, questions: FOSTER_QUESTIONS };
+
+async function testNeedsFosterList() {
+	const posts = [];
+	const result = await runWidget( {
+		pets: PAWLYTICS_PETS,
+		limit: 0,
+		extra: { needsFoster: true, foster: FOSTER_BUILTIN },
+		strings: { applyFoster: 'Apply to foster', applyFosterPetStep: 'Pet', applyFosterNoPet: 'No particular pet.' },
+		applyRespond: function ( request ) {
+			if ( request.url === FORM_TOKEN_URL ) {
+				return response( { token: 'foster.t' } );
+			}
+			posts.push( request );
+			return response( { ok: true, pets: [ 'Fixture Two' ] } );
+		},
+		respond: function () { throw new Error( 'no fetch' ); }
+	} );
+	assert.match( result.grid.innerHTML, /<button type="button" class="pm-cta pm-cta-adopt" data-pm-action="foster-pet" data-pm-id="pl-0002">[\s\S]*?<span>Apply to foster<\/span><span class="pm-sr-only"> Fixture Two<\/span><\/button>/, 'each Card offers Apply to foster, naming the Pet for screen readers' );
+	assert.doesNotMatch( result.grid.innerHTML, /Apply to adopt|apply-pet|data-pm-select/, 'and never Apply to adopt or a Shortlist box' );
+
+	const opener = petAction( 'foster-pet', 'pl-0002' );
+	result.root.dispatch( 'click', { target: opener } );
+	await settle();
+	assert.equal( result.apply.hidden, false, 'Apply to foster opens the Foster form in place' );
+	assert.equal( result.grid.hidden, true, 'in place of the list' );
+	assert.match( result.apply.innerHTML, /Step 1 of 4[\s\S]*>Pet<\/h3>[\s\S]*Fixture Two[\s\S]*data-pm-action="apply-remove" data-pm-id="pl-0002"/, 'with that Pet named, and removable' );
+	assert.ok( result.calls.some( function ( c ) { return c.url === FORM_TOKEN_URL; } ), 'it fetches a Foster token' );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	result.root.dispatch( 'input', { target: field( 'first_name', 'Robin' ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	result.root.dispatch( 'change', { target: field( 'can_foster', 'adults', true ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	assert.match( result.apply.innerHTML, /<dt>Pet<\/dt><dd>Fixture Two<\/dd>/, 'Review names the Pet' );
+	result.root.dispatch( 'change', { target: field( 'agreement', '1', true ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-submit' ) } );
+	await settle();
+	await settle();
+	assert.equal( posts.length, 1 );
+	assert.match( posts[ 0 ].payload.form, /^[a-f0-9]{32}$/ );
+	delete posts[ 0 ].payload.form;
+	assert.deepEqual( posts[ 0 ].payload, { type: 'foster', token: 'foster.t', website: '', pets: [ { id: 'pl-0002', name: 'Fixture Two' } ], answers: { first_name: 'Robin', can_foster: [ 'adults' ], agreement: true } }, 'a foster application names that one Pet' );
+	assert.match( result.apply.innerHTML, /We received your application for Fixture Two\./ );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
+	assert.equal( result.grid.hidden, false, 'closing returns to the list' );
+	assert.equal( opener.focused, true, 'and to the button that opened it' );
+
+	// Removing the Pet leaves a general offer.
+	result.root.dispatch( 'click', { target: petAction( 'foster-pet', 'pl-0001' ) } );
+	result.root.dispatch( 'click', { target: petAction( 'apply-remove', 'pl-0001' ) } );
+	assert.match( result.apply.innerHTML, /No particular pet\./, 'with the Pet removed, the form says it names none' );
+	assert.doesNotMatch( result.apply.innerHTML, /value="Robin"/, 'a sent application starts the next one afresh' );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-next' ) } );
+	result.root.dispatch( 'input', { target: field( 'first_name', 'Sam' ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
+	result.root.dispatch( 'click', { target: actionTarget( 'foster-open' ) } );
+	assert.match( result.apply.innerHTML, /Step 1 of 3[\s\S]*About you/, 'a general offer has no Pet step' );
+	assert.match( result.apply.innerHTML, /value="Sam"/, 'and answers from a cancelled form are kept' );
+}
+
+async function testNeedsFosterEmptyAndLink() {
+	const empty = await runWidget( {
+		pets: [],
+		limit: 0,
+		extra: { needsFoster: true, foster: FOSTER_BUILTIN },
+		strings: { fosterEmptyTitle: 'No pets need a foster right now', offerFoster: 'Offer to foster' },
+		applyRespond: function () { return response( { token: 't' } ); },
+		respond: function () { throw new Error( 'no fetch' ); }
+	} );
+	assert.match( empty.grid.innerHTML, /No pets need a foster right now[\s\S]*<div class="pm-state-actions"><button type="button" class="pm-btn pm-btn-brand" data-pm-action="foster-open">Offer to foster<\/button><\/div>/, 'an empty list says so, with a general Offer to foster' );
+	empty.root.dispatch( 'click', { target: actionTarget( 'foster-open' ) } );
+	assert.equal( empty.apply.hidden, false, 'which opens the Foster form' );
+
+	const link = await runWidget( {
+		pets: PAWLYTICS_PETS,
+		limit: 0,
+		extra: { needsFoster: true, foster: { mode: 'link', pausedMessage: '', formUrl: 'https://forms.example.test/foster#top', prefillParam: 'prefill_Cat' } },
+		respond: function () { throw new Error( 'no fetch' ); }
+	} );
+	assert.match( link.grid.innerHTML, /<a class="pm-cta pm-cta-adopt" href="https:\/\/forms\.example\.test\/foster\?pet=Fixture%20One&amp;pet_id=pl-0001&amp;prefill_Cat=Fixture%20One%20\(ID%20pl-0001\)#top" target="_blank" rel="noopener noreferrer">[\s\S]*?Apply to foster[\s\S]*?opens in a new tab/, 'Link: Apply to foster opens the hosted form with the Pet named and prefilled' );
+	const linkEmpty = await runWidget( {
+		pets: [],
+		limit: 0,
+		extra: { needsFoster: true, foster: { mode: 'link', pausedMessage: '', formUrl: 'https://forms.example.test/foster' } },
+		respond: function () { throw new Error( 'no fetch' ); }
+	} );
+	assert.match( linkEmpty.grid.innerHTML, /<a class="pm-btn pm-btn-brand" href="https:\/\/forms\.example\.test\/foster" target="_blank" rel="noopener noreferrer">Offer to foster<span class="pm-sr-only"> \(opens in a new tab\)<\/span><\/a>/, 'Link: the empty list offers the hosted form, naming no Pet' );
+
+	const off = await runWidget( {
+		pets: PAWLYTICS_PETS,
+		limit: 0,
+		extra: { needsFoster: true, foster: { mode: 'off', pausedMessage: 'Paused.' } },
+		respond: function () { throw new Error( 'no fetch' ); }
+	} );
+	assert.doesNotMatch( off.grid.innerHTML, /pm-cta-adopt|foster-pet/, 'Off: no Apply to foster' );
+	assert.match( off.grid.innerHTML, /Meet Fixture One/, 'just the way to meet the Pet' );
+	const none = await runWidget( { pets: [], limit: 0, extra: { needsFoster: true }, respond: function () { throw new Error( 'no fetch' ); } } );
+	assert.doesNotMatch( none.grid.innerHTML, /pm-state-actions|foster-open/, 'with no foster form at all, the empty panel offers nothing to click' );
+	assert.doesNotMatch( none.grid.innerHTML, /offer to foster/i, 'and doesn\'t invite an offer it can\'t take' );
+	assert.match( none.grid.innerHTML, /No pets need a foster right now[\s\S]*Please check back soon/, 'it says so, and to check back' );
+}
+
 async function testBuiltinOpensFromHashAndCancels() {
 	const storage = new MemoryStorage();
 	storage.setItem( SHORTLIST_KEY, JSON.stringify( { v: 1, pets: [ { id: 'pick-01', name: 'Pick 01', photo: '', breed: '', age: '', org: organizationId, t: Date.now() } ] } ) );
@@ -1313,6 +1737,272 @@ async function testBuiltinOpensFromHashAndCancels() {
 	await settle();
 	assert.deepEqual( shortlistIn( empty.storage ).map( function ( p ) { return p.id; } ), [ 'pick-01' ], 'a Card\'s Apply selects its Pet' );
 	assert.equal( empty.apply.hidden, false, 'and opens the form' );
+}
+
+// A Pet page's Apply button: the Listing page opens the form with that Pet.
+async function testApplyLinkFromPetPage() {
+	const pets = [ { id: 'pet-1', name: 'Mochi', url: 'https://example.test/pets/mochi/' }, { id: 'pet-2', name: 'Juniper', url: 'https://example.test/pets/juniper/' } ];
+	const kept = { id: 'old-1', name: 'Clover', photo: '', breed: '', age: '', org: '', list: 'dog|adoptable', t: Date.now() };
+	const open = function ( hash, applications, stored, more ) {
+		const storage = new MemoryStorage();
+		if ( stored ) {
+			storage.setItem( SHORTLIST_KEY + ':pawlytics', JSON.stringify( { v: 1, pets: stored } ) );
+		}
+		return runWidget( Object.assign( { storage: storage, hash: hash, pets: pets, applications: Object.assign( {}, BUILTIN, applications ), applyRespond: function () { return response( { token: 't.1' } ); } }, more ) );
+	};
+	const ids = function ( result ) {
+		return JSON.parse( result.storage.getItem( SHORTLIST_KEY + ':pawlytics' ) || '{"pets":[]}' ).pets.map( function ( p ) { return p.id; } );
+	};
+
+	const one = await open( '#apply=pet-2' );
+	assert.deepEqual( ids( one ), [ 'pet-2' ], '#apply=ID selects that Pet' );
+	assert.equal( one.apply.hidden, false, 'and opens the form' );
+	assert.match( one.apply.innerHTML, /Juniper/, 'naming the Pet' );
+	assert.equal( one.apply.focusedIn, one.apply.innerHTML, 'with focus in it' );
+	one.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
+	assert.equal( one.apply.hidden, true, 'Cancel returns to the grid' );
+	assert.deepEqual( one.replaced, [ '/cats/?a=1' ], 'and clears the address, so a reload stays on the grid' );
+
+	const added = await open( '#apply=pet-1', {}, [ kept ] );
+	assert.deepEqual( ids( added ), [ 'old-1', 'pet-1' ], 'earlier picks stay' );
+	const again = await open( '#apply=pet-1', {}, [ Object.assign( {}, kept, { id: 'pet-1', list: 'cat|adoptable' } ) ] );
+	assert.deepEqual( ids( again ), [ 'pet-1' ], 'a Pet already picked is not added twice or dropped' );
+	assert.equal( again.apply.hidden, false, 'and the form still opens' );
+
+	const full = await open( '#apply=pet-1', { shortlistCap: 1 }, [ kept ] );
+	assert.deepEqual( ids( full ), [ 'old-1' ], 'a full Shortlist is left alone' );
+	assert.equal( full.apply.hidden, true, 'and no form opens without the Pet asked for' );
+	assert.match( full.shortlist.innerHTML, /Unselect one to add Mochi/, 'the visitor is told why' );
+
+	const locked = await open( '#apply=pet-1', { pendingIds: [ 'pet-1' ], pendingSelectable: false } );
+	assert.equal( locked.apply.hidden, true, 'a locked Pet opens no form' );
+	assert.match( locked.shortlist.innerHTML, /Mochi already has an approved application/, 'and says so' );
+
+	for ( const hash of [ '#apply=pet-9', '#apply=%E0%A4%A', '#apply=' ] ) {
+		const missing = await open( hash, {}, [ kept ] );
+		assert.equal( missing.apply.hidden, true, hash + ': a Pet not listed here opens no form' );
+		assert.deepEqual( ids( missing ), [ 'old-1' ], hash + ': and changes no picks' );
+		assert.match( missing.shortlist.innerHTML, /pet isn(&#0?39;|')t in this list/, hash + ': and says so' );
+	}
+	const plain = await open( '#apply', {}, [ kept ] );
+	assert.equal( plain.apply.hidden, false, 'plain #apply still opens the form with the Shortlist' );
+	assert.doesNotMatch( ( await open( '#apply', {} ) ).shortlist.innerHTML, /in this list/, 'and never mentions a missing Pet' );
+	assert.doesNotMatch( ( await open( '#other' ) ).shortlist.innerHTML, /in this list/, 'nor does an unrelated address' );
+}
+
+// A browser that won't store anything (or is full): picks last for the page view.
+async function testPicksWithoutStorage() {
+	const blocked = new MemoryStorage();
+	blocked.getItem = blocked.setItem = function () { throw new Error( 'SecurityError' ); };
+	const full = new MemoryStorage();
+	full.setItem( SHORTLIST_KEY, JSON.stringify( { v: 1, pets: [ { id: 'pick-03', name: 'Pick 03', photo: '', breed: '', age: '', org: organizationId, list: 'cat|adoptable', t: Date.now() } ] } ) );
+	full.setItem = function () { throw new Error( 'QuotaExceededError' ); };
+	for ( const [ name, storage, before ] of [ [ 'blocked', blocked, 0 ], [ 'full', full, 1 ] ] ) {
+		const result = await runWidget( { storage: storage, limit: 0, applications: BUILTIN, applyRespond: function () { return response( { token: 't.1' } ); }, respond: function () { return searchResponse( animals( 'Pick', 3 ) ); } } );
+		result.root.dispatch( 'click', { target: petAction( 'apply-pet', 'pick-01' ) } );
+		await settle();
+		assert.equal( result.apply.hidden, false, name + ' storage: a Card\'s Apply opens the form' );
+		assert.match( result.apply.innerHTML, /Pick 01/, name + ' storage: with its Pet' );
+		result.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
+		assert.match( result.shortlist.innerHTML, new RegExp( 'Apply \\(' + ( before + 1 ) + '\\)' ), name + ' storage: the pick is kept' );
+		result.root.dispatch( 'click', { target: actionTarget( 'shortlist-clear' ) } );
+		assert.doesNotMatch( result.shortlist.innerHTML, /Apply \(/, name + ' storage: and Clear clears it' );
+	}
+}
+
+// Several Widgets on a page share picks, but only one form is open at a time.
+async function testWidgetsShareAPage() {
+	const cats = [ { id: 'cat-1', name: 'Mochi' } ];
+	const dogs = [ { id: 'dog-1', name: 'Rex' } ];
+	const pick = { id: 'cat-1', name: 'Mochi', photo: '', breed: '', age: '', org: '', list: 'cat|adoptable', t: Date.now() };
+	const page = function ( hash, stored, more ) {
+		const storage = new MemoryStorage();
+		storage.setItem( SHORTLIST_KEY + ':pawlytics', JSON.stringify( { v: 1, pets: stored } ) );
+		return runWidget( Object.assign( { storage: storage, hash: hash, pets: cats, limit: 0, featured: 'newest', applications: BUILTIN, others: [ { featured: '', type: 'dog', pets: dogs }, { featured: '', type: 'cat' } ], applyRespond: function () { return response( { token: 't.1' } ); } }, more ) );
+	};
+	const open = function ( result ) {
+		return [ result ].concat( result.others ).map( function ( w ) { return ! w.apply.hidden; } );
+	};
+	const grids = function ( result ) {
+		return [ result ].concat( result.others ).map( function ( w ) { return ! w.grid.hidden; } );
+	};
+
+	const direct = await page( '#apply', [ pick ] );
+	assert.deepEqual( open( direct ), [ false, true, false ], '#apply opens one form: the first full list\'s, not a Featured strip\'s' );
+	direct.others[ 0 ].root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
+	assert.deepEqual( [ open( direct ), grids( direct ) ], [ [ false, false, false ], [ true, true, true ] ], 'Cancel leaves no form open and no list hidden' );
+
+	const clicked = await page( '', [ pick ] );
+	clicked.others[ 1 ].root.dispatch( 'click', { target: actionTarget( 'apply-open' ) } );
+	clicked.go( '#apply' );
+	assert.deepEqual( open( clicked ), [ false, false, true ], 'Apply opens the form of the Widget it is in, and the address change adds no other' );
+	clicked.others[ 0 ].root.dispatch( 'click', { target: petAction( 'apply-pet', 'dog-1' ) } );
+	assert.deepEqual( [ open( clicked ), grids( clicked ) ], [ [ false, true, false ], [ true, false, true ] ], 'a Card\'s Apply elsewhere moves the form there, bringing the other list back' );
+	assert.deepEqual( clicked.replaced, [], 'without touching the address' );
+	assert.match( clicked.others[ 0 ].apply.innerHTML, /Mochi[\s\S]*Rex/, 'with every pick' );
+	clicked.go( '' );
+	assert.deepEqual( open( clicked ), [ false, false, false ], 'Back closes it' );
+
+	const moved = await page( '#apply=cat-1', [] );
+	assert.deepEqual( open( moved ), [ false, false, true ], '#apply=ID opens the full list that has the Pet' );
+	moved.go( '#apply=dog-1' );
+	assert.deepEqual( [ open( moved ), grids( moved ) ], [ [ false, true, false ], [ true, false, true ] ], 'another Pet\'s address moves the form to its list' );
+	moved.go( '#apply=nope' );
+	assert.deepEqual( open( moved ), [ false, false, false ], 'a Pet listed nowhere closes it' );
+	const same = await page( '#apply=cat-1', [], { others: [], featured: '', pets: [ cats[ 0 ], { id: 'cat-2', name: 'Otis' } ] } );
+	same.go( '#apply=cat-2' );
+	assert.match( same.apply.innerHTML, /Mochi[\s\S]*Otis/, 'a second Pet from the same list joins the open form' );
+	assert.equal( same.apply.focusedIn, same.apply.innerHTML, 'and focus stays in it' );
+}
+
+// The form a visitor reviews is the one that is sent, even if they pick in another list meanwhile.
+async function testPicksBesideAnOpenForm() {
+	const posts = [];
+	const result = await runWidget( {
+		hash: '#apply=cat-1',
+		pets: [ { id: 'cat-1', name: 'Mochi' } ],
+		limit: 0,
+		applications: BUILTIN,
+		others: [ { type: 'dog', pets: [ { id: 'dog-1', name: 'Rex' } ] } ],
+		applyRespond: function ( request ) {
+			if ( request.url === TOKEN_URL ) { return response( { token: 't.1' } ); }
+			posts.push( request );
+			return response( { ok: true, pets: [ 'Mochi', 'Rex' ] } );
+		}
+	} );
+	const dogs = result.others[ 0 ].root;
+	const press = function ( action ) { result.root.dispatch( 'click', { target: actionTarget( action ) } ); };
+	dogs.dispatch( 'change', { target: selectBox( 'dog-1', true ) } );
+	assert.match( result.apply.innerHTML, /Mochi[\s\S]*Rex/, 'the Pets step follows a pick in another list' );
+	dogs.dispatch( 'change', { target: selectBox( 'dog-1', false ) } );
+	assert.doesNotMatch( result.apply.innerHTML, /Rex/, 'and an unpick' );
+	press( 'apply-next' );
+	result.root.dispatch( 'input', { target: field( 'first_name', 'Sam' ) } );
+	result.root.dispatch( 'input', { target: field( 'email', 'sam@example.test' ) } );
+	press( 'apply-next' );
+	result.root.dispatch( 'change', { target: field( 'home_type', 'house' ) } );
+	press( 'apply-next' );
+	result.root.dispatch( 'change', { target: field( 'agreement', '1', true ) } );
+	dogs.dispatch( 'change', { target: selectBox( 'dog-1', true ) } );
+	assert.match( result.apply.innerHTML, /Mochi, Rex/, 'Review does too' );
+	press( 'apply-submit' );
+	await settle();
+	await settle();
+	assert.deepEqual( posts[ 0 ].payload.pets.map( function ( p ) { return p.name; } ), [ 'Mochi', 'Rex' ], 'so what is sent is what was shown' );
+	assert.match( result.apply.innerHTML, /Thank you/ );
+	assert.deepEqual( result.replaced, [ '/cats/?a=1' ], 'sending clears the address, so a reload doesn\'t start the same application again' );
+}
+
+// A standalone Adoption form follows the picks made beside it.
+async function testStandaloneFormBesideWidget() {
+	const posts = [];
+	const result = await runWidget( {
+		pets: [ { id: 'cat-1', name: 'Mochi' }, { id: 'cat-2', name: 'Otis' } ],
+		limit: 0,
+		applications: BUILTIN,
+		form: { type: 'adoption', source: 'pawlytics', applyUrl: APPLY_URL, tokenUrl: TOKEN_URL, questions: QUESTIONS },
+		applyRespond: function ( request ) {
+			if ( request.url === TOKEN_URL ) { return response( { token: 't.1' } ); }
+			posts.push( request );
+			return response( { ok: true, pets: [ 'Mochi' ] } );
+		}
+	} );
+	const form = result.form;
+	const press = function ( action ) { form.root.dispatch( 'click', { target: actionTarget( action ) } ); };
+	form.root.contains = function () { return true; };
+	assert.match( form.apply.innerHTML, /pm-apply-empty/, 'with nothing picked it says where to start' );
+	result.root.dispatch( 'change', { target: selectBox( 'cat-1', true ) } );
+	assert.match( form.apply.innerHTML, /Step 1 of 4[\s\S]*Mochi/, 'the first pick opens it, without a reload' );
+	result.root.dispatch( 'change', { target: selectBox( 'cat-2', true ) } );
+	assert.match( form.apply.innerHTML, /Mochi[\s\S]*Otis/, 'the next joins it' );
+	press( 'apply-next' );
+	const step = form.apply.innerHTML += '<!-- not redrawn -->';
+	result.root.dispatch( 'change', { target: selectBox( 'cat-2', false ) } );
+	assert.equal( form.apply.innerHTML, step, 'a step that shows no Pets is not redrawn under the visitor' );
+	form.root.dispatch( 'input', { target: field( 'first_name', 'Sam' ) } );
+	form.root.dispatch( 'input', { target: field( 'email', 'sam@example.test' ) } );
+	press( 'apply-next' );
+	form.root.dispatch( 'change', { target: field( 'home_type', 'house' ) } );
+	press( 'apply-next' );
+	form.root.dispatch( 'change', { target: field( 'agreement', '1', true ) } );
+	press( 'apply-submit' );
+	await settle();
+	await settle();
+	assert.equal( posts.length, 1 );
+	assert.match( form.apply.innerHTML, /Thank you/, 'sending clears the picks but keeps the thank-you on screen' );
+	const thanks = form.apply.innerHTML += '<!-- not redrawn -->';
+	result.root.dispatch( 'change', { target: selectBox( 'cat-2', true ) } );
+	assert.equal( form.apply.innerHTML, thanks, 'and so does picking again' );
+}
+
+// Nothing waits for ever, and a resend is recognisable.
+async function testTimeouts() {
+	const never = new Promise( function () {} );
+	const stalls = {
+		'a stalled connection': function () { return never; },
+		'a stalled body': function () { return { ok: true, status: 200, json: function () { return never; } }; }
+	};
+	for ( const name of Object.keys( stalls ) ) {
+		const clock = fakeClock();
+		const listing = await runWidget( { clock: clock, stalled: true, adoptapetUrl: 'https://www.adoptapet.com/x', respond: stalls[ name ] } );
+		await settle();
+		assert.deepEqual( clock.waiting(), [ 20000 ], name + ': the listing request has a limit' );
+		clock.fire();
+		await settle();
+		assert.match( listing.grid.innerHTML, /adoptapet\.com/, name + ': then the fallback links show' );
+	}
+
+	const clock = fakeClock();
+	const posts = [];
+	let answer = never;
+	const result = await runWidget( { clock: clock, limit: 0, applications: BUILTIN, respond: function () { return searchResponse( animals( 'Pick', 3 ) ); }, applyRespond: function ( request ) {
+		if ( request.url === TOKEN_URL ) { return response( { token: 't.1' } ); }
+		posts.push( request );
+		return answer;
+	} } );
+	const press = function ( action ) { result.root.dispatch( 'click', { target: actionTarget( action ) } ); };
+	result.root.dispatch( 'click', { target: petAction( 'apply-pet', 'pick-01' ) } );
+	await settle();
+	assert.deepEqual( clock.waiting(), [], 'an answered request leaves no timer' );
+	press( 'apply-next' );
+	result.root.dispatch( 'input', { target: field( 'first_name', 'Sam' ) } );
+	result.root.dispatch( 'input', { target: field( 'email', 'sam@example.test' ) } );
+	press( 'apply-next' );
+	result.root.dispatch( 'change', { target: field( 'home_type', 'house' ) } );
+	press( 'apply-next' );
+	result.root.dispatch( 'change', { target: field( 'agreement', '1', true ) } );
+	let late;
+	answer = new Promise( function ( resolve ) { late = resolve; } );
+	press( 'apply-submit' );
+	assert.match( result.apply.innerHTML, /Sending/ );
+	assert.deepEqual( clock.waiting(), [ 45000 ], 'sending has a longer limit' );
+	clock.fire();
+	await settle();
+	assert.match( result.apply.innerHTML, /role="alert"[\s\S]*Send application/, 'then the visitor is told, and can send again' );
+	late( response( { ok: true, pets: [ 'Pick 01' ] } ) );
+	await settle();
+	assert.doesNotMatch( result.apply.innerHTML, /Thank you/, 'an answer after that is ignored' );
+	answer = response( { ok: true, pets: [ 'Pick 01' ] } );
+	press( 'apply-submit' );
+	await settle();
+	await settle();
+	assert.match( result.apply.innerHTML, /Thank you/ );
+	assert.equal( posts[ 0 ].payload.form, posts[ 1 ].payload.form, 'a resend carries the same form id' );
+	press( 'apply-close' );
+	result.root.dispatch( 'click', { target: petAction( 'apply-pet', 'pick-02' ) } );
+	await settle();
+	for ( let i = 0; i < 3; i++ ) {
+		press( 'apply-next' );
+		result.root.dispatch( 'input', { target: field( 'first_name', 'Sam' ) } );
+		result.root.dispatch( 'input', { target: field( 'email', 'sam@example.test' ) } );
+		result.root.dispatch( 'change', { target: field( 'home_type', 'house' ) } );
+	}
+	press( 'apply-next' );
+	result.root.dispatch( 'change', { target: field( 'agreement', '1', true ) } );
+	press( 'apply-submit' );
+	await settle();
+	assert.equal( posts.length, 3 );
+	assert.notEqual( posts[ 2 ].payload.form, posts[ 0 ].payload.form, 'the next application has its own' );
 }
 
 /* ---- Adoption pending (Applications ticket 10) -------------------------- */
@@ -1548,9 +2238,21 @@ async function main() {
 	await testShortlistPersistsPrunesAndExpires();
 	await testShortlistPausedStrip();
 	await testShortlistPruneOnlyFromFreshListings();
+	await testShortlistKeptByListingsThatCantTell();
 	await testBuiltinApplication();
 	await testBuiltinApplicationServerErrors();
+	await testBuiltinChoicesQuestion();
+	await testStandaloneFosterForm();
+	await testStandaloneAdoptionForm();
+	await testNeedsFosterList();
+	await testNeedsFosterEmptyAndLink();
 	await testBuiltinOpensFromHashAndCancels();
+	await testApplyLinkFromPetPage();
+	await testPicksWithoutStorage();
+	await testWidgetsShareAPage();
+	await testPicksBesideAnOpenForm();
+	await testStandaloneFormBesideWidget();
+	await testTimeouts();
 	await testAdoptionPending();
 	await testHostedFormPrefill();
 	await testPawlytics();

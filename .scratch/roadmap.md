@@ -7,7 +7,7 @@ Decided in grilling rounds 1–6 (2026-12-04). Each step gets its own spec in `.
 | 1 | Applications engine: Adoption Application type, Shortlist, form modes (Off / Link to a hosted form / Built-in), staff review, privacy tools | `.scratch/applications/` | 01–10 all done on `feature/applications` (PR #24): shippable after a staging smoke test |
 | 2 | Pawlytics Listing source: Pet posts and Pet pages, pet SEO, Good-with and Sex filters, real ages, photo galleries, organization details, change-feed refresh, and the Adopted gallery (adopted Pets linking to their Success stories; "Recently adopted" strip on Pet pages) | `.scratch/pawlytics-source/` | tickets 01–12 built on `feature/pawlytics-source` (PR #25); needs a live-key check (outcome and event names, change-feed shape, fee unit, photo URLs) and a staging run-through |
 | — | Design and accessibility audit (WCAG 2.2 AA) on the real staging site, after steps 1–2, before go-live | — | planned |
-| 3 | Foster: needs-foster listing + Foster Application type | | planned |
+| 3 | Foster: needs-foster listing + Foster Application type | `.scratch/foster/` | built on `feature/foster` (tickets 01–05), waiting for maintainer review (PR #26) |
 | 4 | Rehoming Application type (photos, private) | | planned |
 | 5 | Volunteer Application type | | planned |
 | 6 | Managed in WordPress Listing source (staff edit the same Pet posts) | | planned |
@@ -70,3 +70,11 @@ Never from Pawlytics: donations and costs, board and staff names, legal identifi
 Follow-ups after step 2: siblings on Pet pages, optional fee / video / Partners.
 
 UI direction (user's pick, 2026-12-04): prototype variant C — "Select" on each Card, a selection strip with Apply, and a full-width four-step application in place of the grid. Prototype: branch `prototype/shortlist`.
+
+## For the WCAG audit
+
+Known items to check on staging, found while building:
+
+- **Fixed on `feature/foster`:** built-in forms in a Widget sent announcements to a hidden region. The live region now sits outside the filters; check it with a screen reader on staging.
+- *Was:* **Built-in forms in a Widget: announcements go to a hidden region.** Opening the form hides `.pm-controls`, which holds the Widget's only live region (`data-pm-status`). Step, error and "Thank you" announcements are therefore made where nothing reads them. Focus does move to each step's title. This affects the Adoption form (since step 1) and the Foster listing.
+- **The standalone `[purrfect_match_form]`** has no `preview/` page or axe run yet.
