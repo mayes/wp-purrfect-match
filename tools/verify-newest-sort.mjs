@@ -1855,6 +1855,44 @@ async function testWidgetsShareAPage() {
 	assert.equal( same.apply.focusedIn, same.apply.innerHTML, 'and focus stays in it' );
 }
 
+// The form a visitor reviews is the one that is sent, even if they pick in another list meanwhile.
+async function testPicksBesideAnOpenForm() {
+	const posts = [];
+	const result = await runWidget( {
+		hash: '#apply=cat-1',
+		pets: [ { id: 'cat-1', name: 'Mochi' } ],
+		limit: 0,
+		applications: BUILTIN,
+		others: [ { type: 'dog', pets: [ { id: 'dog-1', name: 'Rex' } ] } ],
+		applyRespond: function ( request ) {
+			if ( request.url === TOKEN_URL ) { return response( { token: 't.1' } ); }
+			posts.push( request );
+			return response( { ok: true, pets: [ 'Mochi', 'Rex' ] } );
+		}
+	} );
+	const dogs = result.others[ 0 ].root;
+	const press = function ( action ) { result.root.dispatch( 'click', { target: actionTarget( action ) } ); };
+	dogs.dispatch( 'change', { target: selectBox( 'dog-1', true ) } );
+	assert.match( result.apply.innerHTML, /Mochi[\s\S]*Rex/, 'the Pets step follows a pick in another list' );
+	dogs.dispatch( 'change', { target: selectBox( 'dog-1', false ) } );
+	assert.doesNotMatch( result.apply.innerHTML, /Rex/, 'and an unpick' );
+	press( 'apply-next' );
+	result.root.dispatch( 'input', { target: field( 'first_name', 'Sam' ) } );
+	result.root.dispatch( 'input', { target: field( 'email', 'sam@example.test' ) } );
+	press( 'apply-next' );
+	result.root.dispatch( 'change', { target: field( 'home_type', 'house' ) } );
+	press( 'apply-next' );
+	result.root.dispatch( 'change', { target: field( 'agreement', '1', true ) } );
+	dogs.dispatch( 'change', { target: selectBox( 'dog-1', true ) } );
+	assert.match( result.apply.innerHTML, /Mochi, Rex/, 'Review does too' );
+	press( 'apply-submit' );
+	await settle();
+	await settle();
+	assert.deepEqual( posts[ 0 ].payload.pets.map( function ( p ) { return p.name; } ), [ 'Mochi', 'Rex' ], 'so what is sent is what was shown' );
+	assert.match( result.apply.innerHTML, /Thank you/ );
+	assert.deepEqual( result.replaced, [ '/cats/?a=1' ], 'sending clears the address, so a reload doesn\'t start the same application again' );
+}
+
 // A standalone Adoption form follows the picks made beside it.
 async function testStandaloneFormBesideWidget() {
 	const posts = [];
@@ -2212,6 +2250,7 @@ async function main() {
 	await testApplyLinkFromPetPage();
 	await testPicksWithoutStorage();
 	await testWidgetsShareAPage();
+	await testPicksBesideAnOpenForm();
 	await testStandaloneFormBesideWidget();
 	await testTimeouts();
 	await testAdoptionPending();

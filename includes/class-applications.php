@@ -603,7 +603,9 @@ class Purrfect_Match_Applications {
 	protected function limit_key( $what = '' ) {
 		$address = self::visitor_address();
 		$packed  = false !== filter_var( $address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6 ) ? inet_pton( $address ) : false;
-		if ( is_string( $packed ) ) {
+		if ( is_string( $packed ) && 0 === strpos( $packed, str_repeat( "\0", 10 ) . "\xff\xff" ) ) {
+			$address = (string) inet_ntop( substr( $packed, 12 ) ); // An IPv4 address, written the IPv6 way.
+		} elseif ( is_string( $packed ) ) {
 			$address = bin2hex( substr( $packed, 0, 8 ) ); // One IPv6 connection has a whole /64 to pick addresses from.
 		}
 		return 'pm_apply_' . substr( wp_hash( 'pm_apply_ip|' . ( '' !== $what ? $what . '|' : '' ) . $address, 'nonce' ), 0, 20 );

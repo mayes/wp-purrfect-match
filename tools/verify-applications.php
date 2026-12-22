@@ -526,6 +526,8 @@ pm_apps_same( $direct, $from( 'cloudflare', array( 'HTTP_CF_CONNECTING_IP' => 'j
 pm_apps_same( $direct, $from( 'cloudflare', array() ), 'and so is a missing one' );
 pm_apps_same( $from( 'cloudflare', array( 'HTTP_CF_CONNECTING_IP' => '2001:db8:1:2::1' ) ), $from( 'cloudflare', array( 'HTTP_CF_CONNECTING_IP' => '2001:db8:1:2:ffff::9' ) ), 'one IPv6 connection (a /64) shares one limit' );
 pm_apps_true( $from( 'cloudflare', array( 'HTTP_CF_CONNECTING_IP' => '2001:db8:1:2::1' ) ) !== $from( 'cloudflare', array( 'HTTP_CF_CONNECTING_IP' => '2001:db8:1:3::1' ) ), 'and the next has its own' );
+pm_apps_same( $direct, $from( '', array( 'REMOTE_ADDR' => '::ffff:203.0.113.7' ) ), 'an IPv4 address written the IPv6 way is that address' );
+pm_apps_true( $direct !== $from( '', array( 'REMOTE_ADDR' => '::ffff:203.0.113.8' ) ), 'so those visitors don\'t all share one limit' );
 pm_apps_same( '', $settings->sanitize( array( 'visitor_address' => 'HTTP_HOST' ) )['visitor_address'], 'an unknown proxy choice saves as none' );
 pm_apps_same( 'forwarded', $settings->sanitize( array( 'visitor_address' => 'forwarded' ) )['visitor_address'], 'a known one saves' );
 $address_field = function () use ( $settings ) {

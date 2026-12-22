@@ -150,6 +150,13 @@
 		}
 	}
 
+	// Leave #apply behind without a jump or another entry in the history.
+	function clearApplyHash() {
+		if ( window.location && ( window.location.hash === '#apply' || applyHashId() !== null ) && window.history && window.history.replaceState ) {
+			window.history.replaceState( null, '', window.location.pathname + window.location.search );
+		}
+	}
+
 	// Close every open form but one, leaving the address and focus alone.
 	function closeOtherForms( keep ) {
 		applyTargets.forEach( function ( target ) {
@@ -1737,9 +1744,7 @@
 				return [ root.querySelector( '.pm-controls' ), grid, shortlistEl, moreEl ];
 			},
 			onClose: function () {
-				if ( window.location && ( window.location.hash === '#apply' || applyHashId() !== null ) && window.history && window.history.replaceState ) {
-					window.history.replaceState( null, '', window.location.pathname + window.location.search );
-				}
+				clearApplyHash();
 				if ( shortlistEl && shortlistEl.focus ) {
 					shortlistEl.setAttribute( 'tabindex', '-1' );
 					shortlistEl.focus();
@@ -1751,6 +1756,7 @@
 					setSelected( id, false );
 				},
 				sent: function () {
+					clearApplyHash(); // A reload must not start the same application again.
 					shortlistNotice = '';
 					writeShortlist( [] );
 				}
@@ -1785,6 +1791,8 @@
 		}
 
 		if ( applyForm ) {
+			// Picks made in another list while this form is open: show what will be sent.
+			shortlistListeners.push( applyForm.refresh );
 			var showStrip = function () {
 				renderShortlist();
 				shortlistEl.setAttribute( 'tabindex', '-1' );

@@ -1530,6 +1530,13 @@ Purrfect_Match_Pet_Outcomes::apply( $post_lc, 'adopted' );
 Purrfect_Match_Pet_Outcomes::apply( $post_lc, 'unknown', 'x' );
 Purrfect_Match_Pet_Outcomes::apply( $post_lc, 'adopted' );
 pm_pl_same( '', get_post_meta( $post_lc, '_pm_pl_left_adopted', true ), 'adopted again: no return is waiting to be recorded' );
+delete_post_meta( $post_lc, '_pm_pl_success_held' );
+update_post_meta( $post_lc, Purrfect_Match_Success_Stories::META_STATUS, 'publish' );
+Purrfect_Match_Pet_Outcomes::apply( $post_lc, 'unknown', 'x' );
+Purrfect_Match_Pet_Outcomes::apply( $post_lc, 'adopted' );
+ob_start();
+( new Purrfect_Match_Success_Stories() )->render_box( (object) array( 'ID' => $post_lc ) );
+pm_pl_true( false !== strpos( ob_get_clean(), 'held as a draft' ), 'and staff are told why its story is a draft again' );
 
 // A Pet staff delete for good stays off the site.
 $del = pm_pl_record( 'f6000000-0000-4000-8000-000000000006', 'Deleted Here' );

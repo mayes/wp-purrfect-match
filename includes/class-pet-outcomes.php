@@ -21,7 +21,7 @@ class Purrfect_Match_Pet_Outcomes {
 
 	const META_OUTCOME  = '_pm_pl_outcome';      // adopted | died | other | unknown | removed.
 	const META_DECISION = '_pm_pl_decision';     // What Pawlytics said, for staff, while a decision is needed.
-	const META_HELD     = '_pm_pl_success_held'; // '1': a returned Pet's old Success story is held back as a draft.
+	const META_HELD     = '_pm_pl_success_held'; // '1': the story of a Pet that stopped being adopted is held back as a draft.
 	const META_LEFT     = '_pm_pl_left_adopted'; // '1': was adopted, then left that status; settled when it is listed again.
 	const META_HISTORY  = '_pm_pl_history';      // List of { event, time } for staff.
 	const DIED_OPTION   = 'purrfect_match_died_pets';
@@ -146,6 +146,7 @@ class Purrfect_Match_Pet_Outcomes {
 		} elseif ( 'adopted' === $before ) {
 			// No longer adopted, whatever comes next: its Success story isn't true now.
 			update_post_meta( $post_id, self::META_LEFT, '1' );
+			update_post_meta( $post_id, self::META_HELD, '1' );
 			Purrfect_Match_Success_Stories::hold( $post_id );
 		}
 		delete_post_meta( $post_id, self::META_DECISION );
