@@ -67,7 +67,7 @@ flowchart LR
 
 Purrfect Match reproduces the data layer of Petfinder's own public *pet-scroller* widget, all on the client:
 
-- A Petfinder **organization display ID** (e.g. `FL1629`) is resolved to a UUID with the `GetOrganization` GraphQL query. Configured UUIDs are used directly.
+- A Petfinder **organization display ID** (e.g. `XY1234`) is resolved to a UUID with the `GetOrganization` GraphQL query. Configured UUIDs are used directly.
 - The `SearchAnimal` query returns that organization's animals: name, photo, breed, size, age, location, an optional description and a detail-page link.
 - Results render into the grid, and the breed, size and age filters run instantly in the browser against the loaded set.
 - Requests go straight from the visitor's browser to Petfinder's public widget endpoint, so there is **no API key to request and no server-side request from your site**. An optional shared cache serves a copy from your own site to cut repeat calls.
@@ -101,21 +101,21 @@ You need WordPress 5.6+ and PHP 7.0+. Visitors need JavaScript enabled to see li
 
 1. Copy this folder into `wp-content/plugins/purrfect-match/`, or build a ZIP (see [Building a release ZIP](#-building-a-release-zip)) and upload it via **Plugins → Add New → Upload**.
 2. Activate **Purrfect Match**.
-3. Open **Settings → Purrfect Match** and set your Petfinder **organization ID** (required, e.g. `FL1629`), plus any branding and copy you like.
+3. Open **Settings → Purrfect Match** and set your Petfinder **organization ID** (required, e.g. `XY1234`), plus any branding and copy you like.
 4. Drop the shortcode on any page or post:
 
 ```text
 [purrfect_match]
 ```
 
-A complete real-world configuration is in [`examples/cjpaws.md`](examples/cjpaws.md).
+A complete real-world configuration is in [`examples/example-rescue.md`](examples/example-rescue.md).
 
 ## ✦ Shortcode
 
 With per-instance overrides:
 
 ```text
-[purrfect_match organization="FL1629" type="cat" status="adoptable"
+[purrfect_match organization="XY1234" type="cat" status="adoptable"
                 limit="24" columns="3" brand="#e93396" hide_breed="false"
                 title="Find your purr-fect match"]
 ```
@@ -190,6 +190,8 @@ This is a standard WordPress plugin with **no build step**: edit the PHP, CSS an
 | `php tools/verify-shortcode-sort.php` | Shortcode handling |
 | `php tools/verify-shortcode-sort.php --docs` | Version numbers agree |
 | `php tools/verify-brand-contrast.php` | Brand-color contrast and preview parity |
+| `php tools/verify-shared-cache.php` | Shared cache endpoint |
+| `php tools/verify-settings-sanitize.php` | Settings save path |
 | `bash bin/build.sh` | Build the release ZIP |
 
 `preview/` holds static design-review pages. Run `php -S 127.0.0.1:8765` from the repo root, then open `/preview/public.php?state=ready`. The states are `ready`, `loading`, `empty`, `error` and `story`.
@@ -223,14 +225,14 @@ Development only (not in the release ZIP):
 bin/build.sh                       Builds dist/purrfect-match.zip.
 tools/                             Verification scripts and a GraphQL playground.
 preview/                           Static design-review pages and screenshots.
-examples/cjpaws.md                 A complete real-world configuration.
+examples/example-rescue.md         A complete real-world configuration.
 GATES.md                           Quality-gate audit record for 1.8.0.
 CLAUDE.md, docs/agents/, .agents/  Agent workflow and skills setup.
 ```
 
 ## ✦ CI and deploy
 
-This repo has no GitHub Actions workflows. Checks run locally with the verifiers above (the Windows `tools/*.ps1` gates wrap the same checks plus design-pattern assertions). Releases are built with `bash bin/build.sh` and uploaded as a plugin ZIP.
+GitHub Actions runs the verifiers above, builds the release ZIP and checks its contents on every pull request and every push to `main` (`.github/workflows/checks.yml`). You can run the same checks locally (the Windows `tools/*.ps1` gates wrap the same checks plus design-pattern assertions). Releases are built with `bash bin/build.sh` and uploaded as a plugin ZIP.
 
 ## ✦ Status
 

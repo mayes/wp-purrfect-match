@@ -6,7 +6,7 @@
  * filter / chip / shuffle / clear UI from the widget's design mockup.
  *
  * The data layer mirrors Petfinder's own pet-scroller widget:
- *   - resolve organization display IDs (e.g. "FL1629") to UUIDs, then
+ *   - resolve organization display IDs (e.g. "XY1234") to UUIDs, then
  *   - run the SearchAnimal query for that organization.
  * Breed / size / age come back on every animal, so filtering happens
  * instantly in the browser against the loaded set.

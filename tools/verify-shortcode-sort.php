@@ -44,7 +44,7 @@ if ( $docs_mode ) {
 	$readme       = pm_sort_read( $root, 'readme.txt' );
 	$readme_md    = pm_sort_read( $root, 'README.md' );
 	$settings     = pm_sort_read( $root, 'includes/class-settings.php' );
-	$cjpaws       = pm_sort_read( $root, 'examples/cjpaws.md' );
+	$example_rescue       = pm_sort_read( $root, 'examples/example-rescue.md' );
 	$admin        = pm_sort_read( $root, 'preview/admin.html' );
 	$public       = pm_sort_read( $root, 'preview/public.php' );
 	$teaser       = '[purrfect_match limit="4" per_page="4" columns="4" sort="newest"]';
@@ -67,7 +67,7 @@ if ( $docs_mode ) {
 	pm_sort_contains( $upgrade_notice, '= ' . $version . ' =', $version . ' upgrade notice is missing' );
 	pm_sort_contains( $upgrade_notice, '= 1.8.0 =', '1.8.0 upgrade notice (newest sorting) is missing' );
 
-	foreach ( array( 'README.md' => $readme_md, 'readme.txt' => $readme, 'Settings help' => $settings, 'CJ Paws example' => $cjpaws ) as $label => $contents ) {
+	foreach ( array( 'README.md' => $readme_md, 'readme.txt' => $readme, 'Settings help' => $settings, 'Example rescue' => $example_rescue ) as $label => $contents ) {
 		pm_sort_contains( $contents, $teaser, $label . ' is missing the exact four-card teaser' );
 		pm_sort_contains( strtolower( $contents ), 'cache lifetime', $label . ' does not explain cache-lifetime lag' );
 	}
@@ -75,7 +75,7 @@ if ( $docs_mode ) {
 	pm_sort_contains( $readme_md, '`sort`', 'README shortcode attribute table is missing sort' );
 	pm_sort_contains( $readme, '* `sort`', 'WordPress readme shortcode list is missing sort' );
 	pm_sort_contains( $settings, "\$code( 'sort' )", 'Settings help is missing the sort attribute' );
-	pm_sort_contains( $cjpaws, 'most recently published adoptable cats', 'CJ Paws teaser does not explain newest ordering' );
+	pm_sort_contains( $example_rescue, 'most recently published adoptable cats', 'Example teaser does not explain newest ordering' );
 	pm_sort_contains( $public, "\$_GET['teaser']", 'public preview is missing the teaser query fixture' );
 	pm_sort_contains( $public, "array_slice( \$pets, 0, 4 )", 'teaser fixture does not select exactly four pets' );
 

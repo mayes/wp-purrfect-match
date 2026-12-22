@@ -422,7 +422,7 @@ class Purrfect_Match {
 			'petfinderMemberUrl' => esc_url_raw( $atts['petfinder_member_url'] ),
 			'canConfigure'      => current_user_can( 'manage_options' ),
 			'settingsUrl'       => admin_url( 'options-general.php?page=' . Purrfect_Match_Settings::PAGE ),
-			'serverCache'       => ! empty( $options['server_cache'] ),
+			'serverCache'       => Purrfect_Match_Settings::shared_cache_enabled(),
 			'seo'               => ! empty( $options['seo'] ),
 			'restUrl'           => esc_url_raw( rest_url( Purrfect_Match_REST::NS . '/pets' ) ),
 			// Only emit a write nonce for users who can actually write, so a

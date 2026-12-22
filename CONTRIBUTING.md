@@ -32,7 +32,11 @@ node tools/verify-newest-sort.mjs
 php tools/verify-shortcode-sort.php
 php tools/verify-shortcode-sort.php --docs
 php tools/verify-brand-contrast.php
+php tools/verify-shared-cache.php
+php tools/verify-settings-sanitize.php
 ```
+
+CI runs these on every pull request and push to `main`; see `.github/workflows/checks.yml` for the exact steps.
 
 For visual changes, check the static review pages in `preview/` (serve the repo
 with `php -S 127.0.0.1:8765` and open `/preview/public.php?state=ready`, or
@@ -68,7 +72,9 @@ Bump the version in lockstep in:
 1. Bump the version everywhere listed above and add changelog and upgrade-notice entries.
 2. Run the lint and verifier commands above.
 3. Commit, then run `bash bin/build.sh` (it refuses to build with uncommitted
-   or untracked files, or if the versions disagree).
+   or untracked files, or if the versions disagree), then
+   `php tools/verify-release-archive.php` to check the ZIP ships exactly the
+   runtime files.
 4. Install the ZIP on a test site and smoke-test: activate, save settings,
    view a page with the shortcode, and check the browser console.
 

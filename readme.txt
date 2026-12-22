@@ -37,7 +37,7 @@ organization ID and drop in the shortcode.
 
 1. Upload the `purrfect-match` folder to `/wp-content/plugins/`, or install the ZIP via Plugins → Add New → Upload.
 2. Activate **Purrfect Match** through the Plugins screen.
-3. Go to **Settings → Purrfect Match** and enter your Petfinder organization ID (for example, `FL1629`).
+3. Go to **Settings → Purrfect Match** and enter your Petfinder organization ID (for example, `XY1234`).
 4. Add the shortcode `[purrfect_match]` to any page or post.
 
 == Usage ==
@@ -48,7 +48,7 @@ Basic (uses your saved settings):
 
 Override settings per shortcode:
 
-`[purrfect_match organization="FL1629" type="cat" status="adoptable" limit="24" columns="3" title="Find your purr-fect match" brand="#e93396" hide_breed="false"]`
+`[purrfect_match organization="XY1234" type="cat" status="adoptable" limit="24" columns="3" title="Find your purr-fect match" brand="#e93396" hide_breed="false"]`
 
 Compact four-card teaser ordered by Petfinder publication time:
 
@@ -90,7 +90,7 @@ key to request and no server-side request from your site.
 
 = Where do I find my organization ID? =
 
-It's the short code in your Petfinder shelter URL (for example, `FL1629`).
+It's the short code in your Petfinder shelter URL (for example, `XY1234`).
 You can also paste your organization UUID if you have it.
 
 = Can I show dogs instead of cats? =

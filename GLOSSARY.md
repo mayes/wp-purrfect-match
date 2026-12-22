@@ -1,0 +1,135 @@
+# Purrfect Match
+
+A WordPress plugin that shows an **Organization**'s adoptable **Pets** from Petfinder as a filterable grid on the organization's own site.
+
+## Language
+
+### Listings
+
+**Organization**:
+The shelter or rescue whose **Pets** are listed, identified on Petfinder by a **Display ID** or a UUID.
+_Avoid_: Shelter, rescue, org (except in user-facing copy and Schema.org output)
+
+**Display ID**:
+The short public code for an **Organization** in its Petfinder URL (for example XY1234), resolved to the organization's UUID before **Pets** are requested.
+_Avoid_: Org code, shelter ID
+
+**Pet**:
+One adoptable animal listed by an **Organization**, shown as one **Card**.
+_Avoid_: Cat (the plugin lists any animal type), animal (Petfinder's API term only), listing
+
+**Story**:
+The free-text description of a **Pet**, shown on the back of its **Card**.
+_Avoid_: Bio, description (the data and API field names)
+
+**Listing source**:
+Where a site's **Pets** come from: Petfinder, Pawlytics, or Managed in WordPress (staff enter Pets in wp-admin). One per site.
+_Avoid_: Provider, backend, feed
+
+**Foster listing**:
+A **Widget** that shows **Pets** needing a foster home rather than an adopter, with a Foster form instead of the **Adoption form**.
+_Avoid_: Foster board, foster feed
+
+**Animal type**:
+The kind of **Pet** a **Widget** lists (cat, dog, rabbit, …), one per **Widget**.
+_Avoid_: Species, category
+
+### The widget
+
+**Widget**:
+One rendered instance of the shortcode on a page: banner, **Filters**, grid of **Cards**, and footer.
+_Avoid_: Grid, embed, block
+
+**Pet page**:
+A page on the **Organization**'s own site for one **Pet**: photos, **Story**, details and Apply. Exists when the **Listing source** is Pawlytics or Managed in WordPress, and stays as a **Success story** after adoption.
+_Avoid_: Profile (Petfinder's page), detail page
+
+**Success story**:
+A **Pet page** after the Pet is adopted: the Story and photos with the adoption month, never who adopted.
+_Avoid_: Happy tail, alumni
+
+**Adopted gallery**:
+A **Widget** layout showing adopted **Pets** as a photo wall, newest first, each linking to its **Success story**; never shows who adopted.
+_Avoid_: Alumni wall, happy tails page
+
+**Card**:
+The tile for one **Pet** in a **Widget**, with a front (photo, name, details, calls to action) and an optional back showing the **Story**.
+_Avoid_: Tile, item
+
+**Filter**:
+A breed, size, or age choice that narrows the **Pets** shown, applied in the browser to the loaded set; each active one also appears as a removable **Chip**.
+_Avoid_: Facet, search
+
+**Chip**:
+The removable label showing one active **Filter**.
+_Avoid_: Tag, pill
+
+**Batch**:
+The number of **Cards** revealed at a time before "Load more pets" (`per_page`).
+_Avoid_: Page (Petfinder's own request paging is a separate thing)
+
+**Newest sort**:
+The opt-in ordering that asks Petfinder for the most recently published **Pets** first, used for **Teasers**; falls back to the default order if Petfinder rejects it.
+_Avoid_: Latest, recent
+
+**Teaser**:
+A compact **Widget** showing a few **Pets** (typically four, by **Newest sort**), for a homepage.
+_Avoid_: Preview, carousel
+
+**Adoption form**:
+Where "Apply" takes a visitor: either the plugin's built-in form, which creates an **Application**, or a link to the **Organization**'s own form hosted elsewhere, prefilled with the chosen **Pets**.
+_Avoid_: Contact form, checkout
+
+**Shortlist**:
+The **Pets** one visitor has picked to apply for together, kept only in that visitor's browser until they apply.
+_Avoid_: Basket, cart, favorites
+
+### Applications
+
+**Application**:
+One person's request to the **Organization**, submitted through a built-in form and stored privately on the site for staff. Every Application has an **Application type**.
+_Avoid_: Submission, lead, inquiry
+
+**Application type**:
+What an **Application** asks for: Adoption (one or more **Pets** from the **Shortlist**), Foster, **Rehoming**, or Volunteer. Each type has its own questions and shares the **Application status** flow.
+_Avoid_: Form type, journey
+
+**Rehoming**:
+An owner asking the **Organization** to take in their own pet, described in the **Application** with up to three photos. No **Pet** is created until staff decide to.
+_Avoid_: Surrender (in anything visitors read), intake
+
+**Application status**:
+Where an **Application** stands in staff review: New, In review, Approved, Declined, or Withdrawn.
+_Avoid_: Stage, state
+
+**Fallback links**:
+The **Organization**'s Adopt-a-Pet and Petfinder pages, shown when live listings can't load or JavaScript is off.
+_Avoid_: Backup links, alternatives
+
+### Caching
+
+**Visitor cache**:
+A short-lived copy of a **Widget**'s **Pets** kept in one visitor's browser.
+_Avoid_: Local cache, browser cache
+
+**Shared cache**:
+A copy of a **Widget**'s **Pets** stored on the site, written only by a **Refresher** and read by every visitor.
+_Avoid_: Server cache, site cache, transient cache
+
+**Refresher**:
+A logged-in user who can edit pages; viewing a **Widget** makes their browser load **Pets** from Petfinder and write the **Shared cache**.
+_Avoid_: Editor, admin (as a role name)
+
+### Appearance and admin
+
+**Brand color**:
+The **Organization**'s accent color for buttons, **Chips**, and highlights.
+_Avoid_: Theme color, primary color
+
+**On-brand color**:
+The text color chosen automatically to stay readable on the **Brand color** (WCAG AA).
+_Avoid_: Contrast color, foreground
+
+**Explorer**:
+The admin tool (Tools → Petfinder Explorer) that runs live Petfinder queries from the browser to show which fields exist.
+_Avoid_: Playground, debugger

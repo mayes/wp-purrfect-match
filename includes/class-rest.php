@@ -10,6 +10,7 @@
  *     populated by their own browser after a live fetch. This keeps the cache
  *     from being writable — and therefore poisonable — by the public or by
  *     lower-trust roles.
+ *   - While the Shared cache setting is off, nothing is read or written.
  *
  * The write endpoint relies on the REST cookie-auth nonce (X-WP-Nonce), so a
  * valid capability check requires a logged-in session; anonymous writes fail.
@@ -80,10 +81,12 @@ class Purrfect_Match_REST {
 	 * `edit_posts` so lower-trust roles (Contributors/Authors) cannot overwrite
 	 * the listings served to every visitor.
 	 *
+	 * Nobody may write while the Shared cache setting is off.
+	 *
 	 * @return bool
 	 */
 	public function can_write() {
-		return current_user_can( 'edit_pages' );
+		return Purrfect_Match_Settings::shared_cache_enabled() && current_user_can( 'edit_pages' );
 	}
 
 	/**
@@ -97,14 +100,15 @@ class Purrfect_Match_REST {
 	}
 
 	/**
-	 * GET: return the cached pets for a key (or null when absent/expired).
+	 * GET: return the cached pets for a key (or null when absent, expired, or
+	 * the Shared cache setting is off).
 	 *
 	 * @param WP_REST_Request $request Request.
 	 * @return WP_REST_Response
 	 */
 	public function get_pets( $request ) {
 		$key = (string) $request->get_param( 'key' );
-		if ( '' === $key ) {
+		if ( '' === $key || ! Purrfect_Match_Settings::shared_cache_enabled() ) {
 			return new WP_REST_Response( array( 'cats' => null ), 200 );
 		}
 

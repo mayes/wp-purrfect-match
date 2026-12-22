@@ -1,11 +1,12 @@
 # Developer tools
 
 Utilities for working on the Purrfect Match plugin. **Nothing here ships with
-the plugin** or runs at request time — these are local/manual aids only.
+the plugin** or runs at request time. The verifiers also run in CI on every
+pull request (`.github/workflows/checks.yml`).
 
 ## Verifiers
 
-Run these from the repository root before a release (PHP 7.0+ and Node 18+):
+Run these from the repository root before committing (PHP 7.0+ with the mbstring and zip extensions, and Node 18+):
 
 | Command | Checks |
 | --- | --- |
@@ -13,9 +14,14 @@ Run these from the repository root before a release (PHP 7.0+ and Node 18+):
 | `php tools/verify-shortcode-sort.php` | Shortcode `sort` allow-list and config output. |
 | `php tools/verify-shortcode-sort.php --docs` | Version numbers agree across the plugin header, constant, readme, README, and previews. |
 | `php tools/verify-brand-contrast.php` | Brand-color foreground contrast across arbitrary colors. |
+| `php tools/verify-shared-cache.php` | Shared cache REST endpoint: honours the Shared cache setting, write capability (page editors only; the REST nonce is checked by WordPress core, not here), plain-text round trip, unsafe-input removal, length caps, rejected writes. |
+| `php tools/verify-settings-sanitize.php` | Settings save path: numeric clamps, Animal type/status and Brand color fallbacks, Display ID cleaning, endpoint resets, checkboxes. |
+| `php tools/verify-release-archive.php` | After `bash bin/build.sh`: the ZIP holds exactly the runtime files under `purrfect-match/`, each identical to HEAD, with agreeing versions. |
 
-The `*.ps1` gates (Windows PowerShell) wrap the same checks plus design-pattern
-assertions; they find `php`, `node`, and `git` via `PM_PHP` / `PM_NODE` /
+The `*.ps1` gates (Windows PowerShell) wrap the older checks plus design-pattern
+assertions; they do not run `verify-shared-cache.php` or `verify-settings-sanitize.php`.
+`verify-release-archive.ps1` is the Windows twin of `verify-release-archive.php`.
+The gates find `php`, `node`, and `git` via `PM_PHP` / `PM_NODE` /
 `PM_GIT`, a bundled toolchain, or `PATH`.
 
 ## `petfinder-graphql-explorer.html`
