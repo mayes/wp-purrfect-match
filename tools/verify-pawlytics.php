@@ -2053,6 +2053,7 @@ pm_pl_true( true === $nf_cfg_m['needsFoster'] && ! isset( $nf_cfg_m['foster'] ),
 list( , $nf_plain ) = $nf_render( $nf_apps + array( 'foster_form_mode' => 'builtin' ), array() );
 pm_pl_true( ! isset( $nf_plain['needsFoster'] ) && ! isset( $nf_plain['foster'] ) && isset( $nf_plain['applications'] ), 'the ordinary Widget is unchanged' );
 pm_pl_same( count( Purrfect_Match_Pet_Pages::cards( 'cat' ) ), count( $nf_plain['pets'] ), 'and lists every Pet' );
+pm_pl_true( abs( time() - $nf_plain['applications']['listedAt'] ) < 60, 'it says when it was printed, so a cached copy never drops a newer pick from the Shortlist' );
 list( , $nf_off_attr ) = $nf_render( $nf_apps, array( 'needs_foster' => 'no' ) );
 pm_pl_true( ! isset( $nf_off_attr['needsFoster'] ), 'needs_foster="no" is the ordinary Widget' );
 list( , $nf_feat ) = $nf_render( $nf_apps, array( 'needs_foster' => '1', 'featured' => 'newest' ) );

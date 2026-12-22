@@ -1024,7 +1024,8 @@ async function testShortlistSelectCapAndStrip() {
 	assert.match( result.status.textContent, /Pick 02 selected \(2 of 2\)/, 'selecting must be announced with the count' );
 
 	const stored = shortlistIn( result.storage )[ 0 ];
-	assert.deepEqual( Object.keys( stored ).sort(), [ 'age', 'breed', 'id', 'name', 'org', 'photo', 't' ], 'a snapshot must hold only public Pet fields and its time' );
+	assert.deepEqual( Object.keys( stored ).sort(), [ 'age', 'breed', 'id', 'list', 'name', 'org', 'photo', 't' ], 'a snapshot must hold only public Pet fields, the listing it came from and its time' );
+	assert.equal( stored.list, 'cat|adoptable', 'the listing is its Animal type and status' );
 
 	result.root.dispatch( 'change', { target: selectBox( 'pick-03', true ) } );
 	assert.equal( shortlistIn( result.storage ).length, 2, 'the cap must hold' );
@@ -1046,10 +1047,10 @@ async function testShortlistPersistsPrunesAndExpires() {
 	const day = 24 * 60 * 60 * 1000;
 	const org = organizationId;
 	storage.setItem( SHORTLIST_KEY, JSON.stringify( { v: 1, pets: [
-		{ id: 'keep-01', name: 'Keep 01', photo: '', breed: '', age: '', org: org, t: now - day },
-		{ id: 'gone-01', name: 'Gone 01', photo: '', breed: '', age: '', org: org, t: now - day },
-		{ id: 'old-01', name: 'Old 01', photo: '', breed: '', age: '', org: org, t: now - 31 * day },
-		{ id: 'elsewhere', name: 'Elsewhere', photo: '', breed: '', age: '', org: 'another-org', t: now - day }
+		{ id: 'keep-01', name: 'Keep 01', photo: '', breed: '', age: '', org: org, list: 'cat|adoptable', t: now - day },
+		{ id: 'gone-01', name: 'Gone 01', photo: '', breed: '', age: '', org: org, list: 'cat|adoptable', t: now - day },
+		{ id: 'old-01', name: 'Old 01', photo: '', breed: '', age: '', org: org, list: 'cat|adoptable', t: now - 31 * day },
+		{ id: 'elsewhere', name: 'Elsewhere', photo: '', breed: '', age: '', org: 'another-org', list: 'cat|adoptable', t: now - day }
 	] } ) );
 	const seeded = storage.getItem( SHORTLIST_KEY );
 	// A teaser (limit) shows only part of the Organization: it must not prune.
@@ -1087,7 +1088,7 @@ async function testShortlistPausedStrip() {
 
 function seedShortlist( storage, pets ) {
 	storage.setItem( SHORTLIST_KEY, JSON.stringify( { v: 1, pets: pets.map( function ( p ) {
-		return { id: p[ 0 ], name: p[ 1 ], photo: '', breed: '', age: '', org: organizationId, t: p[ 2 ] || Date.now() };
+		return { id: p[ 0 ], name: p[ 1 ], photo: '', breed: '', age: '', org: organizationId, list: 'cat|adoptable', t: p[ 2 ] || Date.now() };
 	} ) } ) );
 }
 
@@ -1117,6 +1118,66 @@ async function testShortlistPruneOnlyFromFreshListings() {
 	seedShortlist( storage, [ [ 'o-01', 'Old', Date.now() - 31 * 24 * 60 * 60 * 1000 ], [ 'f-01', 'Fresh' ] ] );
 	result = await runWidget( { storage: storage, applications: APPS, limit: 0, respond: function () { return graphQLError( 'Upstream failure.' ); } } );
 	assert.match( result.shortlist.innerHTML, /Selected: Fresh</, 'only unexpired Pets may show' );
+}
+
+// A listing may say a Pet is gone only when it would have shown that Pet.
+async function testShortlistKeptByListingsThatCantTell() {
+	const now = Date.now();
+	const hour = 60 * 60 * 1000;
+	function store( key, pets ) {
+		const storage = new MemoryStorage();
+		storage.setItem( key, JSON.stringify( { v: 1, pets: pets.map( function ( p ) {
+			return Object.assign( { id: 'rex', name: 'Rex', photo: '', breed: '', age: '', org: organizationId, list: 'cat|adoptable', t: now - hour }, p );
+		} ) } ) );
+		return storage;
+	}
+	async function kept( label, storage, key, options ) {
+		const result = await runWidget( Object.assign( { storage: storage, applications: APPS, limit: 0, respond: function () { return searchResponse( animals( 'Other', 2 ) ); } }, options ) );
+		const names = JSON.parse( storage.getItem( key ) ).pets.map( function ( p ) { return p.name; } );
+		assert.deepEqual( names, [ 'Rex' ], label + ': the pick must stay' );
+		assert.doesNotMatch( result.shortlist.innerHTML + result.status.textContent, /no longer available/, label + ': and nobody is told it is gone' );
+		return result;
+	}
+
+	const strip = await kept( 'a dog picked elsewhere, on the cats page', store( SHORTLIST_KEY, [ { list: 'dog|adoptable' } ] ), SHORTLIST_KEY, {} );
+	assert.match( strip.shortlist.innerHTML, /Selected: Rex</, 'it still shows as selected' );
+	await kept( 'a Pet picked from a list of found Pets', store( SHORTLIST_KEY, [ { list: 'cat|found' } ] ), SHORTLIST_KEY, {} );
+	await kept( 'a pick stored before listings were recorded', store( SHORTLIST_KEY, [ { list: undefined } ] ), SHORTLIST_KEY, {} );
+	const both = [ organizationId, 'FL9999' ];
+	await kept( 'a set of organizations with one lookup failed', store( SHORTLIST_KEY, [ { org: both.slice().sort().join( ',' ) } ] ), SHORTLIST_KEY, {
+		organization: both,
+		orgRespond: function () { return response( { errors: [ { message: 'upstream timeout' } ] }, 503 ); }
+	} );
+	await kept( 'a listing that came back short', store( SHORTLIST_KEY, [ {} ] ), SHORTLIST_KEY, {
+		respond: function ( request ) { return searchResponse( request.payload.variables.pagination.fromPage ? [] : animals( 'Other', 24 ), 30 ); }
+	} );
+	await kept( 'an organization past the 1,000-Pet ceiling', store( SHORTLIST_KEY, [ {} ] ), SHORTLIST_KEY, {
+		respond: function ( request ) {
+			const page = request.payload.variables.pagination.fromPage;
+			return searchResponse( animals( 'P' + page + '-', 24 ), 1200 );
+		}
+	} );
+
+	const found = await runWidget( { applications: APPS, limit: 0, extra: { type: 'dog', status: 'found' }, respond: function () { return searchResponse( animals( 'Pick', 1 ) ); } } );
+	found.root.dispatch( 'change', { target: selectBox( 'pick-01', true ) } );
+	assert.equal( shortlistIn( found.storage )[ 0 ].list, 'dog|found', 'a pick records the listing it was made from' );
+
+	// Pawlytics: the server prints the Pets.
+	const PL = SHORTLIST_KEY + ':pawlytics';
+	const printed = function ( at ) { return Object.assign( {}, APPS, { listedAt: Math.floor( at / 1000 ) } ); };
+	const org = { org: '' };
+	await kept( 'a Featured strip', store( PL, [ org ] ), PL, { pets: PAWLYTICS_PETS, featured: 'newest', applications: printed( now ) } );
+	await kept( 'a cached page printed before the pick', store( PL, [ org ] ), PL, { pets: PAWLYTICS_PETS, applications: printed( now - 2 * hour ) } );
+
+	// And a full, newer listing without the Pet still says so.
+	let storage = store( PL, [ org ] );
+	let result = await runWidget( { storage: storage, limit: 0, pets: PAWLYTICS_PETS, applications: printed( now ), respond: function () {} } );
+	assert.match( result.shortlist.innerHTML, /Rex is no longer available/, 'a Pawlytics page printed since the pick drops a Pet it no longer lists' );
+	assert.equal( JSON.parse( storage.getItem( PL ) ).pets.length, 0 );
+	storage = store( SHORTLIST_KEY, [ { list: 'dog|adoptable', name: 'Rex' }, { id: 'tom', name: 'Tom' } ] );
+	result = await runWidget( { storage: storage, limit: 0, applications: APPS, respond: function () { return searchResponse( animals( 'Other', 2 ) ); } } );
+	assert.match( result.shortlist.innerHTML, /Tom is no longer available/, 'a cat gone from the cats listing is dropped' );
+	assert.match( result.shortlist.innerHTML, /Selected: Rex</, 'while the dog beside it stays' );
 }
 
 /* ---- Built-in application (Applications ticket 04) ---------------------- */
@@ -1853,6 +1914,7 @@ async function main() {
 	await testShortlistPersistsPrunesAndExpires();
 	await testShortlistPausedStrip();
 	await testShortlistPruneOnlyFromFreshListings();
+	await testShortlistKeptByListingsThatCantTell();
 	await testBuiltinApplication();
 	await testBuiltinApplicationServerErrors();
 	await testBuiltinChoicesQuestion();

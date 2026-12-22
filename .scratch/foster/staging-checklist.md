@@ -10,6 +10,7 @@ Install `dist/purrfect-match.zip` (built from `feature/foster`, version 1.8.3) o
 - [ ] Built-in Adoption form: apply for one or two pets end to end. The staff email arrives, the applicant email arrives, and the Application is in the list.
 - [ ] Open the Adoption form, then wait an hour or more (or reload a cached page) and send it. It should still send. This checks that the token change kept Adoption tokens the same.
 - [ ] **Settings → Purrfect Match → Applications** saves without a "settings saved" error. The Adoption question wording you set before is still there.
+- [ ] Select a pet, then open a page listing another Animal type, or one with a `featured` strip. The pet stays selected, with no "no longer available" notice.
 
 ## 1. Foster settings (ticket 02)
 

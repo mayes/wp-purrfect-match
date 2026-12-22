@@ -417,8 +417,15 @@
 			var useRich = first._rich;
 			var animals = first.animals.slice();
 			var total = Math.min( first.totalCount || animals.length, cap );
+			// What to show, tagged short when Petfinder has more than this
+			// (the ceiling, or a page that came back with less).
+			function shown() {
+				var list = animals.slice( 0, cap );
+				list.short = list.length < ( first.totalCount || 0 );
+				return list;
+			}
 			if ( ! first.animals.length || animals.length >= total ) {
-				return animals.slice( 0, cap );
+				return shown();
 			}
 			var pages = Math.ceil( total / PAGE_SIZE );
 			var rest = [];
@@ -456,7 +463,7 @@
 					seen[ id ] = true;
 					return true;
 				} );
-				return animals.slice( 0, cap );
+				return shown();
 			} );
 		} );
 	}
@@ -1291,6 +1298,8 @@
 		// the Widget's Organization set; only a Widget showing that same set
 		// can prove one of its Pets is gone.
 		var orgKey = Array.isArray( cfg.organization ) ? cfg.organization.slice().sort().join( ',' ) : '';
+		// Which listing a Pet was picked from: only the same one can miss it.
+		var listKey = String( cfg.type || '' ) + '|' + String( cfg.status || '' );
 		var shortlistNotice = ''; // Last cap / unavailable notice, shown in the strip.
 		// Adoption pending: ids of Pets with an approved Application (public
 		// facts only), and whether visitors may still select them.
@@ -1460,6 +1469,7 @@
 					breed: cat.breed || '',
 					age: cat.age || '',
 					org: orgKey,
+					list: listKey,
 					t: Date.now()
 				} );
 				writeShortlist( pets );
@@ -1476,8 +1486,10 @@
 
 		// Drop Pets of this Organization missing from a complete adoptable
 		// listing just fetched live (a cached one may predate the selection).
-		// A teaser (limit) or another status shows only part of the
-		// Organization, so it never prunes. Expired entries are dropped too.
+		// Only a listing that would have shown the Pet can say it is gone: a
+		// teaser (limit), a Featured strip, or another Animal type or status
+		// never prunes, and a Pawlytics page only drops picks older than its
+		// printing, as it may be a cached copy. Expired entries go too.
 		// The notice is neutral: the plugin can't tell an adoption from a
 		// death in care.
 		function pruneShortlist() {
@@ -1488,14 +1500,15 @@
 				stored = 0;
 			}
 			var pets = readShortlist();
-			var complete = cfg.status === 'adoptable' && ! ( cfg.limit > 0 );
+			var complete = cfg.status === 'adoptable' && ! ( cfg.limit > 0 ) && ! cfg.featured;
+			var asOf = apps && apps.listedAt > 0 ? apps.listedAt * 1000 : Date.now();
 			var listed = {};
 			cats.forEach( function ( c ) {
 				listed[ String( c.id ) ] = true;
 			} );
 			var unavailable = [];
 			var kept = pets.filter( function ( pet ) {
-				if ( complete && pet.org === orgKey && ! listed[ pet.id ] ) {
+				if ( complete && pet.org === orgKey && pet.list === listKey && pet.t <= asOf && ! listed[ pet.id ] ) {
 					unavailable.push( pet.name );
 					return false;
 				}
@@ -2142,7 +2155,7 @@
 			root.__pmSchema = true;
 		}
 
-		// fresh: the list was just fetched live, so it may prune the Shortlist.
+		// fresh: the whole list was just fetched live, so it may prune the Shortlist.
 		function useCats( list, fresh ) {
 			cats = list;
 			if ( ! cats.length ) {
@@ -2193,7 +2206,7 @@
 						serverPut( cfg, list );
 					}
 				}
-				useCats( list, true );
+				useCats( list, ! animals.partial && ! animals.short );
 			} ).catch( function ( err ) {
 				if ( window.console && window.console.error ) {
 					window.console.error( 'Purrfect Match:', err );

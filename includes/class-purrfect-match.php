@@ -668,6 +668,10 @@ class Purrfect_Match {
 				'pendingIds'        => Purrfect_Match_Applications::pending_pet_ids(),
 				'pendingSelectable' => empty( $options['pending_locked'] ),
 			);
+			if ( isset( $config['source'] ) ) {
+				// When these Pets were printed: a page cache may serve them much later.
+				$config['applications']['listedAt'] = time();
+			}
 			if ( Purrfect_Match_Settings::FORM_MODE_LINK === $adoption_mode && '' !== (string) $options['adoption_prefill_param'] ) {
 				$config['applications']['prefillParam'] = (string) $options['adoption_prefill_param'];
 			}

@@ -327,6 +327,7 @@ pm_apps_true( false === $type_args['public'] && false === $type_args['publicly_q
 
 // The Widget gets what the form needs, and nothing about anyone.
 list( $html, $config ) = pm_apps_render();
+pm_apps_true( ! isset( $config['applications']['listedAt'] ), 'a Petfinder Widget loads its Pets live, so it carries no print time' );
 pm_apps_same( 'https://site.example.test/wp-json/purrfect-match/v1/applications', $config['applications']['applyUrl'], 'Built-in mode must tell the Widget where to send applications' );
 pm_apps_same( 'https://site.example.test/wp-json/purrfect-match/v1/applications/token', $config['applications']['tokenUrl'], 'Built-in mode must tell the Widget where to get a form token' );
 pm_apps_same( $steps, $config['applications']['questions'], 'the Widget must render the same question set the server validates' );
