@@ -4,7 +4,7 @@ Tags: petfinder, adoption, pets, animal shelter, rescue
 Requires at least: 5.6
 Tested up to: 6.8
 Requires PHP: 7.0
-Stable tag: 1.9.2
+Stable tag: 1.9.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -315,6 +315,11 @@ subject to Petfinder's terms and policies:
 
 == Changelog ==
 
+= 1.9.3 =
+* Fix: the Back button now closes an application form opened from a pet, instead of leaving the page. The answers are still there if the visitor opens it again.
+* Fix: the browser asks before a page with unsent answers is closed, reloaded or left. Safari on iPhone doesn't show this question. Answers are never saved in the browser.
+* Fix: with Pawlytics, a shared link to a pet's page now carries the pet's first photo. Turn off **SEO structured data** if an SEO plugin already handles this.
+
 = 1.9.2 =
 * Important for Pawlytics sites: **Maximum pets to load** now takes effect. Set it to 0 to show every pet.
 * Fix: "Load more" no longer disappears after closing an application form that opened before the pets had loaded.
@@ -454,6 +459,9 @@ subject to Petfinder's terms and policies:
 * Initial release: shortcode, settings page, client-side Petfinder GraphQL data layer, and the filterable "Find your purr-fect match" grid.
 
 == Upgrade Notice ==
+
+= 1.9.3 =
+Visitors no longer lose a part-filled application by pressing Back, and shared pet pages (Pawlytics) carry the pet's photo.
 
 = 1.9.2 =
 Fixes "Load more" and expired application forms. Pawlytics sites: Maximum pets to load now takes effect, so set it to 0 to show every pet.
