@@ -660,7 +660,13 @@
 	.pm-copy { min-height: 36px; }
 }
 
+/* Applications off: only the switch shows. Hidden settings are still saved. */
+.pm-admin .form-table tr:has(#pm_applications:not(:checked)) ~ tr { display: none; }
+
 /* Application question wording ------------------------------------ */
+
+.pm-admin .pm-wording-set > summary { width: fit-content; font-weight: 700; cursor: pointer; }
+.pm-admin .pm-wording-set[open] > summary { margin-bottom: 1rem; }
 
 .pm-admin .pm-wording-step { margin: 1.25rem 0 .5rem; font-size: 1rem; }
 .pm-admin .pm-wording-step:first-child { margin-top: 0; }
