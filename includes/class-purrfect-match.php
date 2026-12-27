@@ -770,9 +770,14 @@ class Purrfect_Match {
 	 * @return array { applyUrl, tokenUrl, questions }
 	 */
 	protected function builtin_form( $type ) {
+		// Adoption is what a token is for unless the address says otherwise.
+		$token_url = rest_url( Purrfect_Match_REST::NS . '/applications/token' );
+		if ( Purrfect_Match_Questions::TYPE_ADOPTION !== $type ) {
+			$token_url = add_query_arg( array( 'type' => $type ), $token_url );
+		}
 		return array(
 			'applyUrl'  => esc_url_raw( rest_url( Purrfect_Match_REST::NS . '/applications' ) ),
-			'tokenUrl'  => esc_url_raw( add_query_arg( array( 'type' => $type ), rest_url( Purrfect_Match_REST::NS . '/applications/token' ) ) ),
+			'tokenUrl'  => esc_url_raw( $token_url ),
 			'questions' => Purrfect_Match_Questions::for_type( $type ),
 		);
 	}

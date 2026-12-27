@@ -40,7 +40,7 @@ class Purrfect_Match_Application_Admin {
 	 * @return void
 	 */
 	public function hooks() {
-		if ( null === Purrfect_Match_Settings::adoption_form_mode() ) {
+		if ( ! Purrfect_Match_Settings::applications_on() ) {
 			return;
 		}
 		$type = Purrfect_Match_Applications::POST_TYPE;

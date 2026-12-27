@@ -149,6 +149,18 @@ class Purrfect_Match_Settings {
 	}
 
 	/**
+	 * Whether the Applications module is on, for code that runs while plugins
+	 * load. get_options() can't be used that early: it fills in default texts,
+	 * and WordPress (6.7 on) warns about translating before `init`.
+	 *
+	 * @return bool
+	 */
+	public static function applications_on() {
+		$saved = get_option( self::OPTION );
+		return is_array( $saved ) && ! empty( $saved['applications'] );
+	}
+
+	/**
 	 * The Adoption form mode in effect, or null while the Applications module
 	 * is off (the Widget then behaves exactly as before the module existed).
 	 *
