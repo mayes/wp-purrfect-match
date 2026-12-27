@@ -29,6 +29,7 @@ class PM_Test_Request {
 
 require dirname( __DIR__ ) . '/includes/class-settings.php';
 require dirname( __DIR__ ) . '/includes/class-rest.php';
+require dirname( __DIR__ ) . '/includes/class-application-types.php';
 require dirname( __DIR__ ) . '/includes/class-questions.php'; // Settings saves read the default question set.
 
 /* ---- helpers --------------------------------------------------------- */

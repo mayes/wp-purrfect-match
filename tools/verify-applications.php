@@ -150,6 +150,28 @@ pm_apps_true( 1 === preg_match( '#<p class="pm-paused" role="note">We are full u
 list( $second_html ) = pm_apps_render();
 pm_apps_same( 1, substr_count( $second_html, 'class="pm-paused"' ), 'a second Widget on the page must show its own paused message once' );
 
+/* ---- Application types: each fully defined in one place (audit finding 26) --- */
+
+$settings->register_settings();
+foreach ( Purrfect_Match_Application_Types::all() as $one_type ) {
+	$definition = Purrfect_Match_Application_Types::get( $one_type );
+	foreach ( array( 'label', 'form_name', 'apply', 'paused_setting', 'paused' ) as $part ) {
+		pm_apps_true( is_string( $definition[ $part ] ) && '' !== $definition[ $part ], $one_type . ' has its ' . $part );
+	}
+	pm_apps_true( $definition['shortlist'] || '' !== $definition['too_many'], $one_type . ' says so when it names too many Pets' );
+	foreach ( array( 'subject', 'staff', 'thanks' ) as $part ) {
+		pm_apps_true( false !== strpos( $definition['emails'][ $part ], '%2$s' ), $one_type . ' has its ' . $part . ' sentence' );
+		pm_apps_true( $definition['shortlist'] || is_string( $definition['emails'][ $part . '_no_pet' ] ), $one_type . ' can name no Pet, so it has a ' . $part . ' sentence without one' );
+	}
+	pm_apps_true( count( Purrfect_Match_Questions::defaults( $one_type ) ) > 1, $one_type . ' has its questions' );
+	pm_apps_same( array(), array_diff_key( Purrfect_Match_Application_Types::settings_fields( $one_type ), Purrfect_Match_Settings::defaults() ), 'every setting ' . $one_type . ' shows has a default' );
+	foreach ( array_keys( Purrfect_Match_Application_Types::settings_fields( $one_type ) ) as $field_key ) {
+		pm_apps_same( 1, count( array_keys( $GLOBALS['pm_wp']['settings_fields'], 'pm_' . $field_key, true ) ), $field_key . ' is on the settings screen, once' );
+	}
+	pm_apps_same( array(), array_diff_key( Purrfect_Match_Application_Types::setting_defaults( $one_type ), $settings->sanitize( array() ) ), 'and every one it has is saved' );
+}
+pm_apps_same( null, Purrfect_Match_Application_Types::get( 'volunteer' ), 'an unknown type has no definition' );
+
 /* ---- Question wording in settings (ticket 09) -------------------------- */
 
 $wording = $settings->sanitize(

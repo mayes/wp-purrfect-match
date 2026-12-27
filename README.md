@@ -238,6 +238,7 @@ includes/class-settings.php        Options, defaults, and the Settings screen.
 includes/class-purrfect-match.php  Assets, shortcode, and per-instance config.
 includes/class-rest.php            Optional shared-cache REST endpoint.
 includes/class-questions.php       The adoption and foster question sets.
+includes/class-application-types.php  Everything else that differs between adoption and foster.
 includes/class-applications.php    Taking and storing applications.
 includes/class-application-*.php   Staff review, emails, CSV export, privacy tools.
 includes/class-pawlytics.php       Pawlytics connection and API key.

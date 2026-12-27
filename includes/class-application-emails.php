@@ -130,27 +130,16 @@ class Purrfect_Match_Application_Emails {
 	 * @return array { subject, staff }
 	 */
 	protected static function copy( $type, $name, $pet_list ) {
-		if ( Purrfect_Match_Questions::TYPE_FOSTER === $type ) {
-			if ( '' === $pet_list ) {
-				return array(
-					/* translators: %s: applicant's name. */
-					'subject' => sprintf( __( 'New foster application: %s', 'purrfect-match' ), $name ),
-					/* translators: %s: applicant's name. */
-					'staff'   => sprintf( __( '%s offered to foster.', 'purrfect-match' ), $name ),
-				);
-			}
+		$text = self::sentences( $type );
+		if ( '' === $pet_list && null !== $text['subject_no_pet'] ) {
 			return array(
-				/* translators: 1: applicant's name, 2: pet name. */
-				'subject' => sprintf( __( 'New foster application: %1$s (%2$s)', 'purrfect-match' ), $name, $pet_list ),
-				/* translators: 1: applicant's name, 2: pet name. */
-				'staff'   => sprintf( __( '%1$s offered to foster %2$s.', 'purrfect-match' ), $name, $pet_list ),
+				'subject' => sprintf( $text['subject_no_pet'], $name ),
+				'staff'   => sprintf( $text['staff_no_pet'], $name ),
 			);
 		}
 		return array(
-			/* translators: 1: applicant's name, 2: comma-separated pet names. */
-			'subject' => sprintf( __( 'New adoption application: %1$s (%2$s)', 'purrfect-match' ), $name, $pet_list ),
-			/* translators: 1: applicant's name, 2: comma-separated pet names. */
-			'staff'   => sprintf( __( '%1$s applied to adopt %2$s.', 'purrfect-match' ), $name, $pet_list ),
+			'subject' => sprintf( $text['subject'], $name, $pet_list ),
+			'staff'   => sprintf( $text['staff'], $name, $pet_list ),
 		);
 	}
 
@@ -163,16 +152,20 @@ class Purrfect_Match_Application_Emails {
 	 * @return string
 	 */
 	protected static function thanks( $type, $names, $site ) {
-		if ( Purrfect_Match_Questions::TYPE_FOSTER === $type ) {
-			if ( '' === $names ) {
-				/* translators: %s: rescue (site) name. */
-				return sprintf( __( 'Thank you for offering to foster. %s has received your application and will be in touch by email.', 'purrfect-match' ), $site );
-			}
-			/* translators: 1: pet name, 2: rescue (site) name. */
-			return sprintf( __( 'Thank you for offering to foster %1$s. %2$s has received your application and will be in touch by email.', 'purrfect-match' ), $names, $site );
-		}
-		/* translators: 1: comma-separated pet names, 2: rescue (site) name. */
-		return sprintf( __( 'Thank you for applying to adopt %1$s. %2$s has received your application and will be in touch by email.', 'purrfect-match' ), $names, $site );
+		$text = self::sentences( $type );
+		return '' === $names && null !== $text['thanks_no_pet'] ? sprintf( $text['thanks_no_pet'], $site ) : sprintf( $text['thanks'], $names, $site );
+	}
+
+	/**
+	 * A type's email sentences; Adoption's for a stored type this version doesn't know.
+	 *
+	 * @param string $type Application type.
+	 * @return array
+	 */
+	protected static function sentences( $type ) {
+		$definition = Purrfect_Match_Application_Types::get( $type );
+		$definition = $definition ? $definition : Purrfect_Match_Application_Types::get( Purrfect_Match_Questions::TYPE_ADOPTION );
+		return $definition['emails'];
 	}
 
 	/**

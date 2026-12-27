@@ -861,11 +861,11 @@ class Purrfect_Match {
 			return '';
 		}
 		$options = Purrfect_Match_Settings::get_options();
-		$adopt   = Purrfect_Match_Questions::TYPE_ADOPTION === $type;
+		$rules   = Purrfect_Match_Application_Types::get( $type );
 
 		if ( Purrfect_Match_Settings::FORM_MODE_OFF === $mode ) {
 			$this->enqueue_style();
-			$paused = $adopt ? $options['applications_paused_message'] : $options[ $type . '_paused_message' ];
+			$paused = $options[ $rules['paused_setting'] ];
 			return '<div class="pm-wrap pm-form-only" data-pm-form><p class="pm-form-paused">' . esc_html( (string) $paused ) . '</p></div>';
 		}
 
@@ -876,8 +876,7 @@ class Purrfect_Match {
 				return '';
 			}
 			$this->enqueue_style();
-			$label = $adopt ? __( 'Apply to adopt', 'purrfect-match' ) : __( 'Apply to foster', 'purrfect-match' );
-			return '<div class="pm-wrap pm-form-only" style="' . esc_attr( $style ) . '" data-pm-form><p><a class="pm-btn pm-btn-brand" href="' . $url . '" target="_blank" rel="noopener noreferrer">' . esc_html( $label ) . '<span class="pm-sr-only"> ' . esc_html__( '(opens in a new tab)', 'purrfect-match' ) . '</span></a></p></div>';
+			return '<div class="pm-wrap pm-form-only" style="' . esc_attr( $style ) . '" data-pm-form><p><a class="pm-btn pm-btn-brand" href="' . $url . '" target="_blank" rel="noopener noreferrer">' . esc_html( $rules['apply'] ) . '<span class="pm-sr-only"> ' . esc_html__( '(opens in a new tab)', 'purrfect-match' ) . '</span></a></p></div>';
 		}
 
 		$this->enqueue_style();
@@ -893,15 +892,15 @@ class Purrfect_Match {
 				$strings[ $key ] = $text;
 			}
 		}
-		$strings['applyKind'] = $adopt ? __( 'Adoption application', 'purrfect-match' ) : __( 'Foster application', 'purrfect-match' );
+		$strings['applyKind'] = $rules['form_name'];
 		$strings['applyReceivedNoPets'] = __( 'We received your application. We\'ll be in touch by email.', 'purrfect-match' );
 		$strings['applyChoosePetsFirst'] = __( 'Choose the pets you\'d like to adopt first, then come back to this form.', 'purrfect-match' );
 		$config = array(
 			'type'    => $type,
 			'strings' => $strings + $this->builtin_form_strings( $type ),
 		) + $this->builtin_form( $type );
-		if ( $adopt ) {
-			// An Adoption form applies for the visitor's Shortlist, as in the Widget.
+		if ( $rules['shortlist'] ) {
+			// This form applies for the visitor's Shortlist, as in the Widget.
 			$config['pendingIds'] = Purrfect_Match_Applications::pending_pet_ids();
 			if ( Purrfect_Match_Pawlytics_Sync::source_is_pawlytics() ) {
 				$config['source'] = 'pawlytics';
