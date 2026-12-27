@@ -90,15 +90,16 @@ class Purrfect_Match_Pawlytics_Sync {
 	 */
 	public function schedule() {
 		if ( ! self::source_is_pawlytics() || '' === Purrfect_Match_Pawlytics::key() ) {
+			// This runs on every request, so it only touches the database when there is something to stop.
 			if ( wp_next_scheduled( self::CRON_HOOK ) ) {
 				wp_clear_scheduled_hook( self::CRON_HOOK );
+				delete_option( self::CURSOR_OPTION );
+				delete_option( self::RETRY_OPTION );
 			}
-			// A later return to Pawlytics starts from a full read, not an old cursor.
-			delete_option( self::CURSOR_OPTION );
-			delete_option( self::RETRY_OPTION );
 			return;
 		}
 		if ( ! wp_next_scheduled( self::CRON_HOOK ) ) {
+			delete_option( self::CURSOR_OPTION ); // Starting (again): a full read first, not an old cursor.
 			wp_schedule_event( time() + MINUTE_IN_SECONDS, self::INTERVAL, self::CRON_HOOK );
 		}
 	}
@@ -374,34 +375,45 @@ class Purrfect_Match_Pawlytics_Sync {
 	}
 
 	/**
-	 * Run $work holding the lock, so two runs (cron and Sync now) never
-	 * overlap. add_option() fails if the option exists, so taking it is
-	 * atomic; a lock older than LOCK_STALE is a crashed run and is taken over.
+	 * Take the lock, in one database statement each way so that two runs in
+	 * the same moment can't both have it. (add_option() checks first and then
+	 * writes, and update_option() doesn't say who wrote last.) A lock older
+	 * than LOCK_STALE is a crashed run's and is taken over.
+	 *
+	 * @param string $mine This run's "time:token".
+	 * @return bool
+	 */
+	protected static function take_lock( $mine ) {
+		global $wpdb;
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery -- the options API can't do this atomically; nothing reads the lock through it, so no cache to clear.
+		if ( $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')", self::LOCK, $mine ) ) ) {
+			return true;
+		}
+		$held = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::LOCK ) );
+		if ( null === $held || time() - (int) $held < self::LOCK_STALE ) {
+			return false;
+		}
+		return (bool) $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND option_value = %s", $mine, self::LOCK, $held ) );
+		// phpcs:enable
+	}
+
+	/**
+	 * Run $work holding the lock, so two runs (cron and Sync now) never overlap.
 	 *
 	 * @param callable $work Returns a result.
 	 * @return array
 	 */
 	protected static function with_lock( $work ) {
+		global $wpdb;
 		// "time:token": the token is this run's, so it only ever releases its own lock.
-		$mine  = time() . ':' . uniqid( '', true );
-		$taken = add_option( self::LOCK, $mine, '', 'no' );
-		if ( ! $taken ) {
-			$since = (int) get_option( self::LOCK );
-			if ( $since && time() - $since < self::LOCK_STALE ) {
-				return self::result( 'busy', __( 'A sync is already running. Try again in a minute.', 'purrfect-match' ) );
-			}
-			// A crashed run's lock: take it over, then check nobody else did at the same moment.
-			update_option( self::LOCK, $mine, false );
-			if ( get_option( self::LOCK ) !== $mine ) {
-				return self::result( 'busy', __( 'A sync is already running. Try again in a minute.', 'purrfect-match' ) );
-			}
+		$mine = time() . ':' . uniqid( '', true );
+		if ( ! self::take_lock( $mine ) ) {
+			return self::result( 'busy', __( 'A sync is already running. Try again in a minute.', 'purrfect-match' ) );
 		}
 		try {
 			$result = call_user_func( $work );
 		} finally {
-			if ( get_option( self::LOCK ) === $mine ) {
-				delete_option( self::LOCK );
-			}
+			$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name = %s AND option_value = %s", self::LOCK, $mine ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- as in take_lock().
 		}
 		update_option( self::RESULT_OPTION, $result, false );
 		Purrfect_Match_Success_Stories::flush();
@@ -872,12 +884,23 @@ class Purrfect_Match_Pawlytics_Sync {
 	/**
 	 * The Story as post content: escaped, because it is plain text from a
 	 * third party and the theme prints post content as HTML (ADR 0004).
+	 * Square brackets too: WordPress runs shortcodes in post content.
 	 *
 	 * @param string $story Plain text.
 	 * @return string
 	 */
 	protected static function story_html( $story ) {
-		return esc_html( $story );
+		return self::no_shortcodes( esc_html( $story ) );
+	}
+
+	/**
+	 * HTML whose square brackets show as text, so WordPress finds no shortcode in it.
+	 *
+	 * @param string $html HTML.
+	 * @return string
+	 */
+	public static function no_shortcodes( $html ) {
+		return str_replace( array( '[', ']' ), array( '&#91;', '&#93;' ), $html );
 	}
 
 	/**
@@ -1048,6 +1071,10 @@ class Purrfect_Match_Pawlytics_Sync {
 		$last = get_option( self::RESULT_OPTION );
 		if ( is_array( $last ) && isset( $last['time'] ) && empty( $last['ok'] ) ) {
 			self::print_result_line( $last );
+		}
+		$options = Purrfect_Match_Settings::get_options();
+		if ( 'any' !== $options['type'] && ! Purrfect_Match_Pet_Pages::cards( $options['type'] ) && Purrfect_Match_Pet_Pages::cards( 'any' ) ) {
+			echo '<p class="pm-pawlytics-result is-error">' . esc_html__( 'None of your Pets match the Animal type below, so your list is empty. Choose another type, or Any.', 'purrfect-match' ) . '</p>';
 		}
 	}
 

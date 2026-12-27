@@ -440,7 +440,8 @@ class Purrfect_Match {
 		$atts['show_credit'] = $this->truthy( $atts['show_credit'] );
 
 		// Enumerations are matched like sort: case- and whitespace-insensitive.
-		foreach ( array( 'type' => Purrfect_Match_Settings::allowed_types(), 'status' => Purrfect_Match_Settings::allowed_statuses() ) as $key => $allowed ) {
+		$source = Purrfect_Match_Pawlytics_Sync::source_is_pawlytics() ? 'pawlytics' : 'petfinder';
+		foreach ( array( 'type' => Purrfect_Match_Settings::allowed_types( $source ), 'status' => Purrfect_Match_Settings::allowed_statuses() ) as $key => $allowed ) {
 			$value = is_scalar( $atts[ $key ] ) ? strtolower( trim( (string) $atts[ $key ] ) ) : '';
 			$atts[ $key ] = in_array( $value, $allowed, true ) ? $value : $options[ $key ];
 		}

@@ -39,6 +39,8 @@
  *   $GLOBALS['pm_wp']['query']           the request: array( 'singular' => post type|'', 'id' => int, 'loop' => bool ) for is_singular/get_the_ID
  *   $GLOBALS['pm_wp']['styles']          stylesheets enqueued: list of handles
  *   $GLOBALS['pm_wp']['policy']          privacy-policy text added: plugin name => text
+ *   $GLOBALS['pm_wp']['deactivate']      what the plugin does when it is turned off (register_deactivation_hook)
+ *   $GLOBALS['wpdb']                     PM_WP_Options_Table: the lock's statements, on ['options']
  *   get_posts() understands post_type, post_status ('any' leaves out trash and
  *   auto-draft, as WordPress does; or a list), fields ids, posts_per_page, paged,
  *   and a meta_query of array( key, value, compare '=', 'IN' or 'EXISTS' ) clauses (AND).
@@ -451,6 +453,55 @@ if ( ! function_exists( 'add_option' ) ) {
 		return true;
 	}
 }
+if ( ! function_exists( 'post_password_required' ) ) {
+	// $GLOBALS['pm_wp']['password_given'] true: the visitor has entered it.
+	function post_password_required( $post = null ) {
+		$post = is_object( $post ) ? $post : get_post( $post );
+		return $post && ! empty( $post->post_password ) && empty( $GLOBALS['pm_wp']['password_given'] );
+	}
+}
+/**
+ * The options table, for the few statements the plugin sends it directly.
+ * Set $on_read to run something between reading a lock and taking it over.
+ */
+class PM_WP_Options_Table {
+	public $options = 'wp_options';
+	public $on_read = null;
+	public function prepare( $query, ...$args ) {
+		return array( $query, $args );
+	}
+	public function get_var( $prepared ) {
+		$name  = $prepared[1][0];
+		$value = isset( $GLOBALS['pm_wp']['options'][ $name ] ) ? (string) $GLOBALS['pm_wp']['options'][ $name ] : null;
+		if ( $this->on_read ) {
+			call_user_func( $this->on_read );
+		}
+		return $value;
+	}
+	public function query( $prepared ) {
+		list( $sql, $args ) = $prepared;
+		$rows = &$GLOBALS['pm_wp']['options'];
+		if ( 0 === strpos( $sql, 'INSERT IGNORE' ) ) {
+			if ( array_key_exists( $args[0], $rows ) ) {
+				return 0;
+			}
+			$rows[ $args[0] ] = $args[1];
+			return 1;
+		}
+		$is_update = 0 === strpos( $sql, 'UPDATE' );
+		list( $name, $was ) = $is_update ? array( $args[1], $args[2] ) : $args;
+		if ( ! array_key_exists( $name, $rows ) || (string) $rows[ $name ] !== $was ) {
+			return 0;
+		}
+		if ( $is_update ) {
+			$rows[ $name ] = $args[0];
+		} else {
+			unset( $rows[ $name ] );
+		}
+		return 1;
+	}
+}
+$GLOBALS['wpdb'] = new PM_WP_Options_Table();
 if ( ! function_exists( 'delete_option' ) ) {
 	function delete_option( $name ) {
 		unset( $GLOBALS['pm_wp']['options'][ $name ] );
@@ -474,7 +525,9 @@ if ( ! function_exists( 'wp_kses_post' ) ) {
 	}
 }
 if ( ! function_exists( 'register_deactivation_hook' ) ) {
-	function register_deactivation_hook() {}
+	function register_deactivation_hook( $file, $callback ) {
+		$GLOBALS['pm_wp']['deactivate'] = $callback;
+	}
 }
 if ( ! function_exists( 'do_action' ) ) {
 	function do_action( $hook ) {

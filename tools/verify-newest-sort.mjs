@@ -2242,6 +2242,20 @@ async function testAdoptionBesideFoster() {
 	under.f.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
 	await settle();
 	assert.deepEqual( under.open(), [ true, false, '#apply' ], 'Cancel closes only its own form' );
+
+	const below = await page();
+	below.adopt();
+	below.foster();
+	await settle();
+	below.a.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
+	await settle();
+	assert.deepEqual( below.open(), [ false, true, '#apply-foster' ], 'cancelling the form underneath leaves the other' );
+	below.f.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
+	await settle();
+	assert.deepEqual( below.open(), [ false, false, '' ], 'and it stays cancelled when the other closes' );
+	below.adopt();
+	await settle();
+	assert.deepEqual( below.open(), [ true, false, '#apply' ], 'until it is opened again' );
 }
 
 async function testWidgetsShareAPage() {

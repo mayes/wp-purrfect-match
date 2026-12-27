@@ -224,6 +224,40 @@ class Purrfect_Match_Pet_Pages {
 	}
 
 	/**
+	 * Species that belong to each Animal type (Petfinder's groups), written
+	 * without spaces or punctuation. Pawlytics names the species itself.
+	 */
+	const SPECIES = array(
+		'cat'        => array( 'cat', 'kitten' ),
+		'dog'        => array( 'dog', 'puppy' ),
+		'rabbit'     => array( 'rabbit', 'bunny' ),
+		'smallfurry' => array( 'smallfurry', 'smallanimal', 'guineapig', 'hamster', 'gerbil', 'ferret', 'mouse', 'rat', 'chinchilla', 'hedgehog', 'degu', 'sugarglider' ),
+		'bird'       => array( 'bird', 'parrot', 'parakeet', 'cockatiel', 'cockatoo', 'canary', 'finch', 'dove', 'pigeon', 'chicken', 'duck', 'goose', 'turkey' ),
+		'horse'      => array( 'horse', 'pony', 'donkey', 'mule' ),
+		'barnyard'   => array( 'barnyard', 'farmanimal', 'pig', 'goat', 'sheep', 'cow', 'alpaca', 'llama' ),
+	);
+
+	/**
+	 * Whether a species belongs to an Animal type. "Scales, fins & other"
+	 * takes every species no other type names; "any" (or '') takes them all.
+	 *
+	 * @param string $species From Pawlytics.
+	 * @param string $type    Animal type setting.
+	 * @return bool
+	 */
+	protected static function is_type( $species, $type ) {
+		$species = preg_replace( '/[^a-z0-9]/', '', strtolower( (string) $species ) );
+		$type    = preg_replace( '/[^a-z0-9]/', '', strtolower( (string) $type ) );
+		if ( in_array( $type, array( '', 'any', $species ), true ) ) {
+			return true;
+		}
+		if ( isset( self::SPECIES[ $type ] ) ) {
+			return in_array( $species, self::SPECIES[ $type ], true );
+		}
+		return 'scalesfinsother' === $type && '' !== $species && ! in_array( $species, array_merge( ...array_values( self::SPECIES ) ), true );
+	}
+
+	/**
 	 * Cards with the private facts the Featured picks sort by (never sent to
 	 * the browser): when the Pet came in, whether it needs a foster, and
 	 * whether staff featured it.
@@ -234,11 +268,10 @@ class Purrfect_Match_Pet_Pages {
 	 * @return array[] List of array( card, date, foster, staff ).
 	 */
 	protected static function card_rows( $type, $mix, $now ) {
-		$wanted = preg_replace( '/[^a-z0-9]/', '', strtolower( (string) $type ) );
-		$cards  = array();
+		$cards = array();
 		foreach ( self::post_ids() as $post_id ) {
 			$post = get_post( $post_id );
-			if ( ! $post ) {
+			if ( ! self::is_public( $post ) ) {
 				continue;
 			}
 			// A Success story or a memorial is never a Card. The outcome decides, not
@@ -251,7 +284,7 @@ class Purrfect_Match_Pet_Pages {
 				continue;
 			}
 			$species = (string) get_post_meta( $post_id, '_pm_pl_species', true );
-			if ( '' !== $wanted && preg_replace( '/[^a-z0-9]/', '', strtolower( $species ) ) !== $wanted ) {
+			if ( ! self::is_type( $species, $type ) ) {
 				continue;
 			}
 			$breeds = get_post_meta( $post_id, '_pm_pl_breed', true );
@@ -438,7 +471,11 @@ class Purrfect_Match_Pet_Pages {
 		if ( ! is_singular( Purrfect_Match_Pawlytics_Sync::POST_TYPE ) || ! in_the_loop() || ! is_main_query() ) {
 			return $content;
 		}
-		return $content . self::panel_html( (int) get_the_ID() );
+		if ( post_password_required( (int) get_the_ID() ) ) {
+			return $content; // The password form: the photos and facts wait behind it too.
+		}
+		// WordPress runs shortcodes after this; names and Stories come from outside.
+		return $content . Purrfect_Match_Pawlytics_Sync::no_shortcodes( self::panel_html( (int) get_the_ID() ) );
 	}
 
 	/**
