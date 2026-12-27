@@ -104,8 +104,8 @@ Extra shortcodes and attributes (Pawlytics only):
   this Pet** on the pet's screen); `limit` sets how many (default 4, at most 12).
 * `[purrfect_match_adopted]` — the Adopted gallery of Success stories (`limit`,
   `title`, `fallback`); `show="memorial"` lists only memorials staff publish.
-  It fills as pets are adopted; **Add recent adoptions**, by Sync now, also
-  publishes a page for each pet adopted in the 90 days before.
+  It fills as pets are adopted. To start it off, press **Add recent adoptions**,
+  by Sync now: it publishes a page for each pet adopted in the last 90 days.
 * `[purrfect_match_org]` — your organization's details from Pawlytics (`show`
   picks fields: logo, name, about, mission, phone, email, website, address;
   `fallback`).

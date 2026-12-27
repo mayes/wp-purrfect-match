@@ -2706,13 +2706,13 @@ Purrfect_Match_Pawlytics_Sync::sync_request( $ea_ask );
 pm_pl_same( array( 1, array() ), array( count( $GLOBALS['pm_wp']['cron'][ Purrfect_Match_Pawlytics_Sync::EARLIER_HOOK ] ), $GLOBALS['pm_wp']['http_calls'] ), 'it runs in the background, not while staff wait' );
 pm_pl_true( false !== strpos( $ea_html(), 'in the background' ), 'and settings say so' );
 update_option( $ea_opt, array( 'time' => time() - 601, 'state' => 'waiting', 'added' => 0 ) );
-pm_pl_true( false !== strpos( $ea_html(), 'job didn&#039;t finish' ), 'a job that never finished says so' );
+pm_pl_true( false !== strpos( $ea_html(), 'hasn&#039;t run, or didn&#039;t finish' ), 'a job that never finished says so' );
 
 pm_pl_same( array( 'done', 2 ), array_values( array_intersect_key( Purrfect_Match_Pawlytics_Sync::add_earlier_adoptions(), array( 'state' => 1, 'added' => 1 ) ) ), 'the job adds the recent ones' );
 pm_pl_same( array( 'Early Listed', 'Early Trashed', 'Early New', 'Early Edge' ), $ea_names(), 'only those with an adoption date in the last 90 days that staff haven\'t trashed or deleted' );
 $ea_post = pm_pl_post_for( $ea_new['id'] );
 pm_pl_same( array( 'publish', 'adopted', $ea_day( 5 ) ), array( $GLOBALS['pm_wp']['posts'][ $ea_post ]['post_status'], get_post_meta( $ea_post, '_pm_pl_outcome', true ), get_post_meta( $ea_post, '_pm_pl_adopted_on', true ) ), 'each has a published page, marked adopted, with its month' );
-pm_pl_same( array( '_pm_pl_outcome' => 'adopted' ), $GLOBALS['pm_wp']['posts'][ $ea_post ]['meta_input'], 'marked adopted from the moment it is public, so it never shows an Apply button' );
+pm_pl_same( array( 'adopted', $ea_new['id'], $ea_day( 5 ) ), array( $GLOBALS['pm_wp']['posts'][ $ea_post ]['meta_input']['_pm_pl_outcome'], $GLOBALS['pm_wp']['posts'][ $ea_post ]['meta_input']['_pm_pl_id'], $GLOBALS['pm_wp']['posts'][ $ea_post ]['meta_input']['_pm_pl_adopted_on'] ), 'all of it stored with the page, so a job cut short leaves no half-made or second page, nor one with an Apply button' );
 pm_pl_same( array( 'Early New', 'Early Edge' ), array_column( Purrfect_Match_Success_Stories::entries( 'adopted', 12 ), 'name' ), 'and is in the Adopted gallery' );
 pm_pl_same( array( 'Early Listed' ), array_column( Purrfect_Match_Pet_Pages::cards( 'any' ), 'name' ), 'not in the list of Pets to adopt' );
 pm_pl_true( false === strpos( serialize( $GLOBALS['pm_wp']['meta'] ) . serialize( $GLOBALS['pm_wp']['posts'] ), 'SENTINEL' ), 'nothing outside the allow-list is stored' );
@@ -2740,9 +2740,21 @@ pm_pl_true( 'done' !== Purrfect_Match_Pawlytics_Sync::add_earlier_adoptions()['s
 pm_pl_true( false !== strpos( $ea_html(), 'weren&#039;t all added' ), 'and settings say so' );
 pm_pl_serve( $ea_list, array( 'adopted|0' => array( 429, '', array( 'retry-after' => '120' ) ) ) );
 pm_pl_same( 'rate_limited', Purrfect_Match_Pawlytics_Sync::add_earlier_adoptions()['state'], 'a rate limit stops it' );
+pm_pl_true( false !== strpos( $ea_html(), 'asked us to wait another' ), 'and settings say how long to wait' );
 pm_pl_serve( $ea_list );
 pm_pl_same( array( 'rate_limited', array(), $ea_before ), array( Purrfect_Match_Pawlytics_Sync::add_earlier_adoptions()['state'], $GLOBALS['pm_wp']['http_calls'], $ea_names() ), 'and nothing is asked until the wait is over' );
 unset( $GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::RETRY_OPTION ] );
+$GLOBALS['pm_wp']['insert_fails'] = true;
+pm_pl_same( 'not_saved', Purrfect_Match_Pawlytics_Sync::add_earlier_adoptions()['state'], 'pages WordPress can\'t save are not a success' );
+$GLOBALS['pm_wp']['insert_fails'] = false;
+// Bringing deleted Pets back is for those still listed: an adopted one staff deleted stays deleted.
+$ea_gone = $ea_list['adopted'][1][2]['id'];
+update_option( Purrfect_Match_Pawlytics_Sync::DELETED_OPTION, array( $ea_gone ) );
+pm_pl_serve( $ea_list, array(), $ea_feed );
+Purrfect_Match_Pawlytics_Sync::sync_request( array( 'pm_bring_back' => '1', '_wpnonce' => 'nonce:pm_pawlytics_sync' ) );
+Purrfect_Match_Pawlytics_Sync::add_earlier_adoptions();
+pm_pl_same( array( array( $ea_gone ), 0 ), array( Purrfect_Match_Pawlytics_Sync::deleted_ids(), pm_pl_post_for( $ea_gone ) ), 'an adopted Pet staff deleted never comes back' );
+$GLOBALS['pm_wp']['http_calls'] = array();
 pm_wp_save_settings( $base + array( 'listing_source' => 'petfinder' ) );
 $GLOBALS['pm_wp']['cron'] = array();
 Purrfect_Match_Pawlytics_Sync::sync_request( $ea_ask );

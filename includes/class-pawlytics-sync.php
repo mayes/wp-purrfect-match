@@ -911,7 +911,8 @@ class Purrfect_Match_Pawlytics_Sync {
 	 *
 	 * @param array  $pet     Mapped Pet.
 	 * @param string $outcome Outcome it starts with ('' for a listed Pet), stored
-	 *                        with the post so it is never public without it.
+	 *                        with the post, as every field is, so a run cut
+	 *                        short never leaves a public page without them.
 	 * @return int Post id, 0 when it couldn't be created.
 	 */
 	protected static function create( array $pet, $outcome = '' ) {
@@ -924,15 +925,12 @@ class Purrfect_Match_Pawlytics_Sync {
 					'post_title'   => self::title_html( $pet['name'] ),
 					'post_content' => self::story_html( $pet['story'] ),
 					'post_name'    => sanitize_title( $pet['name'] ) . '-' . $suffix,
-					'meta_input'   => '' === $outcome ? array() : array( Purrfect_Match_Pet_Outcomes::META_OUTCOME => $outcome ),
+					'meta_input'   => self::meta_for( $pet ) + ( '' === $outcome ? array() : array( Purrfect_Match_Pet_Outcomes::META_OUTCOME => $outcome ) ),
 				)
 			)
 		);
 		if ( ! $post_id || is_wp_error( $post_id ) ) {
 			return 0;
-		}
-		foreach ( self::meta_for( $pet ) as $key => $value ) {
-			update_post_meta( $post_id, $key, wp_slash( $value ) );
 		}
 		Purrfect_Match_Pets::story_is_from_source( $post_id );
 		return (int) $post_id;
@@ -1043,6 +1041,9 @@ class Purrfect_Match_Pawlytics_Sync {
 		foreach ( array_diff_key( $pets, $known ) as $pet ) {
 			if ( self::create( $pet, 'adopted' ) ) {
 				$result['created']++;
+			} else {
+				$result['ok']   = false;
+				$result['code'] = 'not_saved';
 			}
 		}
 		return $result;
@@ -1071,7 +1072,17 @@ class Purrfect_Match_Pawlytics_Sync {
 			$line = __( 'Adding recent adoptions in the background. Reload this page in a minute.', 'purrfect-match' );
 		} else {
 			$ok  = false;
-			$why = 'busy' === $last['state'] ? __( 'A sync was running.', 'purrfect-match' ) : ( 'waiting' === $last['state'] ? __( 'The job didn\'t finish.', 'purrfect-match' ) : Purrfect_Match_Pawlytics::message_for( $last['state'] ) );
+			$why = Purrfect_Match_Pawlytics::message_for( $last['state'] );
+			if ( 'busy' === $last['state'] ) {
+				$why = __( 'A sync was running.', 'purrfect-match' );
+			} elseif ( 'not_saved' === $last['state'] ) {
+				$why = __( 'WordPress couldn\'t save every page.', 'purrfect-match' );
+			} elseif ( 'waiting' === $last['state'] ) {
+				$why = __( 'The job hasn\'t run, or didn\'t finish. It needs WordPress\'s scheduled tasks (WP-Cron) to be working.', 'purrfect-match' );
+			} elseif ( 'rate_limited' === $last['state'] && time() < (int) get_option( self::RETRY_OPTION, 0 ) ) {
+				/* translators: %s: how long, e.g. "5 mins". */
+				$why = sprintf( __( 'Pawlytics asked us to wait another %s.', 'purrfect-match' ), human_time_diff( time(), (int) get_option( self::RETRY_OPTION, 0 ) ) );
+			}
 			/* translators: %s: why. */
 			$line = sprintf( __( 'Recent adoptions weren\'t all added: %s Press the button to try again.', 'purrfect-match' ), $why );
 		}
@@ -1104,7 +1115,15 @@ class Purrfect_Match_Pawlytics_Sync {
 			return $stop ? $stop : self::result( 'scheduled', '' );
 		}
 		if ( ! empty( $get['pm_bring_back'] ) ) {
-			delete_option( self::DELETED_OPTION ); // The full sync below creates them again.
+			$deleted = self::deleted_ids();
+			delete_option( self::DELETED_OPTION ); // The full sync below creates the listed ones again.
+			$result = self::run();
+			// The rest stay deleted: "Add recent adoptions" must not publish them.
+			$rest = array_diff( $deleted, array_map( 'strval', array_keys( self::existing() ) ) );
+			if ( $rest ) {
+				update_option( self::DELETED_OPTION, array_values( $rest ), false );
+			}
+			return $result;
 		}
 		return self::run();
 	}
