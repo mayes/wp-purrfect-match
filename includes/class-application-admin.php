@@ -94,10 +94,11 @@ class Purrfect_Match_Application_Admin {
 	 * @return array
 	 */
 	public static function types() {
-		return array(
-			Purrfect_Match_Questions::TYPE_ADOPTION => __( 'Adoption', 'purrfect-match' ),
-			Purrfect_Match_Questions::TYPE_FOSTER   => __( 'Foster', 'purrfect-match' ),
-		);
+		$labels = array();
+		foreach ( Purrfect_Match_Application_Types::all() as $type ) {
+			$labels[ $type ] = Purrfect_Match_Application_Types::get( $type )['label'];
+		}
+		return $labels;
 	}
 
 	/**
@@ -235,8 +236,9 @@ class Purrfect_Match_Application_Admin {
 			}
 			$links[] = $link;
 		}
-		// A foster application may name no Pet: say so rather than leave a blank.
-		if ( ! $links && Purrfect_Match_Questions::TYPE_ADOPTION === (string) get_post_meta( $post_id, Purrfect_Match_Applications::META_TYPE, true ) ) {
+		// Some types may name no Pet: say so rather than leave a blank.
+		$type = Purrfect_Match_Application_Types::get( (string) get_post_meta( $post_id, Purrfect_Match_Applications::META_TYPE, true ) );
+		if ( ! $links && $type && $type['shortlist'] ) {
 			return;
 		}
 		echo $links ? implode( ', ', $links ) : '<span aria-hidden="true">—</span><span class="screen-reader-text">' . esc_html__( 'No pet named', 'purrfect-match' ) . '</span>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- each link escaped above.

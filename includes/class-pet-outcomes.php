@@ -19,11 +19,11 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 class Purrfect_Match_Pet_Outcomes {
 
-	const META_OUTCOME  = '_pm_pl_outcome';      // adopted | died | other | unknown | removed.
-	const META_DECISION = '_pm_pl_decision';     // What Pawlytics said, for staff, while a decision is needed.
-	const META_HELD     = '_pm_pl_success_held'; // '1': the story of a Pet that stopped being adopted is held back as a draft.
-	const META_LEFT     = '_pm_pl_left_adopted'; // '1': was adopted, then left that status; settled when it is listed again.
-	const META_HISTORY  = '_pm_pl_history';      // List of { event, time } for staff.
+	const META_OUTCOME  = Purrfect_Match_Pets::PREFIX . 'outcome';      // adopted | died | other | unknown | removed.
+	const META_DECISION = Purrfect_Match_Pets::PREFIX . 'decision';     // What Pawlytics said, for staff, while a decision is needed.
+	const META_HELD     = Purrfect_Match_Pets::PREFIX . 'success_held'; // '1': the story of a Pet that stopped being adopted is held back as a draft.
+	const META_LEFT     = Purrfect_Match_Pets::PREFIX . 'left_adopted'; // '1': was adopted, then left that status; settled when it is listed again.
+	const META_HISTORY  = Purrfect_Match_Pets::PREFIX . 'history';      // List of { event, time } for staff.
 	const DIED_OPTION   = 'purrfect_match_died_pets';
 	const QUERY_VAR     = 'pm_decision';
 
@@ -59,11 +59,11 @@ class Purrfect_Match_Pet_Outcomes {
 	 * @return void
 	 */
 	public function hooks() {
-		add_filter( 'views_edit-' . Purrfect_Match_Pawlytics_Sync::POST_TYPE, array( $this, 'add_view' ) );
+		add_filter( 'views_edit-' . Purrfect_Match_Pets::POST_TYPE, array( $this, 'add_view' ) );
 		add_action( 'pre_get_posts', array( $this, 'filter_list' ) );
 		add_action( 'admin_notices', array( $this, 'notice' ) );
 		add_action( 'transition_post_status', array( $this, 'clear_decision' ), 10, 3 );
-		add_action( 'add_meta_boxes_' . Purrfect_Match_Pawlytics_Sync::POST_TYPE, array( $this, 'add_meta_boxes' ) );
+		add_action( 'add_meta_boxes_' . Purrfect_Match_Pets::POST_TYPE, array( $this, 'add_meta_boxes' ) );
 	}
 
 	/**
@@ -118,7 +118,7 @@ class Purrfect_Match_Pet_Outcomes {
 			return false;
 		}
 		wp_update_post( wp_slash( array( 'ID' => $post_id, 'post_status' => 'draft' ) ) );
-		update_post_meta( $post_id, '_pm_pl_unpublished', 'removed' );
+		update_post_meta( $post_id, Purrfect_Match_Pets::key( 'unpublished' ), 'removed' );
 		return true;
 	}
 
@@ -156,15 +156,15 @@ class Purrfect_Match_Pet_Outcomes {
 
 		if ( 'adopted' === $outcome ) {
 			// The page stays as a Success story; one that an earlier unknown outcome took down comes back.
-			if ( 'draft' === $post->post_status && 'removed' === get_post_meta( $post_id, '_pm_pl_unpublished', true ) ) {
+			if ( 'draft' === $post->post_status && 'removed' === Purrfect_Match_Pets::text( $post_id, 'unpublished' ) ) {
 				wp_update_post( wp_slash( array( 'ID' => $post_id, 'post_status' => 'publish' ) ) );
-				delete_post_meta( $post_id, '_pm_pl_unpublished' );
+				delete_post_meta( $post_id, Purrfect_Match_Pets::key( 'unpublished' ) );
 			}
 			return false;
 		}
 		if ( 'died' === $outcome ) {
 			$ids   = self::died_ids();
-			$pl_id = (string) get_post_meta( $post_id, '_pm_pl_id', true );
+			$pl_id = Purrfect_Match_Pets::text( $post_id, 'id' );
 			if ( '' !== $pl_id && ! in_array( $pl_id, $ids, true ) ) {
 				$ids[] = $pl_id;
 				update_option( self::DIED_OPTION, $ids, false );
@@ -202,7 +202,7 @@ class Purrfect_Match_Pet_Outcomes {
 		delete_post_meta( $post_id, self::META_DECISION );
 		delete_post_meta( $post_id, self::META_LEFT );
 		self::forget_died( $post_id );
-		if ( $returned && in_array( (string) get_post_meta( $post_id, '_pm_pl_id', true ), Purrfect_Match_Applications::pending_pet_ids(), true ) ) {
+		if ( $returned && in_array( Purrfect_Match_Pets::text( $post_id, 'id' ), Purrfect_Match_Applications::pending_pet_ids(), true ) ) {
 			// The Application approved for that adoption no longer holds the Pet.
 			( new Purrfect_Match_Applications() )->refresh_pending();
 		}
@@ -234,7 +234,7 @@ class Purrfect_Match_Pet_Outcomes {
 	 * @return void
 	 */
 	protected static function forget_died( $post_id ) {
-		$pl_id = (string) get_post_meta( $post_id, '_pm_pl_id', true );
+		$pl_id = Purrfect_Match_Pets::text( $post_id, 'id' );
 		$ids   = self::died_ids();
 		if ( '' !== $pl_id && in_array( $pl_id, $ids, true ) ) {
 			update_option( self::DIED_OPTION, array_values( array_diff( $ids, array( $pl_id ) ) ), false );
@@ -252,7 +252,7 @@ class Purrfect_Match_Pet_Outcomes {
 		return count(
 			get_posts(
 				array(
-					'post_type'      => Purrfect_Match_Pawlytics_Sync::POST_TYPE,
+					'post_type'      => Purrfect_Match_Pets::POST_TYPE,
 					'post_status'    => 'any',
 					'posts_per_page' => -1,
 					'fields'         => 'ids',
@@ -272,7 +272,7 @@ class Purrfect_Match_Pet_Outcomes {
 	public function add_view( $views ) {
 		$count = self::decision_count();
 		if ( $count > 0 ) {
-			$url = add_query_arg( array( 'post_type' => Purrfect_Match_Pawlytics_Sync::POST_TYPE, self::QUERY_VAR => 1 ), admin_url( 'edit.php' ) );
+			$url = add_query_arg( array( 'post_type' => Purrfect_Match_Pets::POST_TYPE, self::QUERY_VAR => 1 ), admin_url( 'edit.php' ) );
 			/* translators: %d: how many Pets need a decision. */
 			$views['pm_decision'] = '<a href="' . esc_url( $url ) . '">' . esc_html( sprintf( __( 'Needs a decision (%d)', 'purrfect-match' ), $count ) ) . '</a>';
 		}
@@ -286,7 +286,7 @@ class Purrfect_Match_Pet_Outcomes {
 	 * @return void
 	 */
 	public function filter_list( $query ) {
-		if ( ! is_admin() || ! $query->is_main_query() || Purrfect_Match_Pawlytics_Sync::POST_TYPE !== $query->get( 'post_type' ) || empty( $_GET[ self::QUERY_VAR ] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- a read-only list filter.
+		if ( ! is_admin() || ! $query->is_main_query() || Purrfect_Match_Pets::POST_TYPE !== $query->get( 'post_type' ) || empty( $_GET[ self::QUERY_VAR ] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- a read-only list filter.
 			return;
 		}
 		$query->set( 'meta_query', array( array( 'key' => self::META_DECISION, 'compare' => 'EXISTS' ) ) ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- an admin-only list.
@@ -299,7 +299,7 @@ class Purrfect_Match_Pet_Outcomes {
 	 */
 	public function notice() {
 		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
-		if ( ! $screen || 'edit-' . Purrfect_Match_Pawlytics_Sync::POST_TYPE !== $screen->id || ! current_user_can( 'edit_pages' ) ) {
+		if ( ! $screen || 'edit-' . Purrfect_Match_Pets::POST_TYPE !== $screen->id || ! current_user_can( 'edit_pages' ) ) {
 			return;
 		}
 		$count = self::decision_count();
@@ -316,7 +316,7 @@ class Purrfect_Match_Pet_Outcomes {
 	 * @return void
 	 */
 	public function add_meta_boxes() {
-		add_meta_box( 'pm_pet_history', __( 'Pawlytics outcome and history', 'purrfect-match' ), array( $this, 'render_history' ), Purrfect_Match_Pawlytics_Sync::POST_TYPE, 'side', 'default' );
+		add_meta_box( 'pm_pet_history', __( 'Pawlytics outcome and history', 'purrfect-match' ), array( $this, 'render_history' ), Purrfect_Match_Pets::POST_TYPE, 'side', 'default' );
 	}
 
 	/**
@@ -366,7 +366,7 @@ class Purrfect_Match_Pet_Outcomes {
 	 * @return void
 	 */
 	public function clear_decision( $new, $old, $post ) {
-		if ( $new === $old || ! is_object( $post ) || Purrfect_Match_Pawlytics_Sync::POST_TYPE !== $post->post_type ) {
+		if ( $new === $old || ! is_object( $post ) || Purrfect_Match_Pets::POST_TYPE !== $post->post_type ) {
 			return;
 		}
 		if ( in_array( $new, array( 'publish', 'private', 'future', 'trash' ), true ) ) {

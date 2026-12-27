@@ -19,7 +19,6 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 class Purrfect_Match_Pawlytics_Sync {
 
-	const POST_TYPE     = 'pm_pet';
 	const RESULT_OPTION = 'purrfect_match_pawlytics_sync';
 	const FLUSHED_OPTION = 'purrfect_match_pet_rewrite';
 	const LOCK          = 'pm_pawlytics_sync_lock';
@@ -134,7 +133,7 @@ class Purrfect_Match_Pawlytics_Sync {
 			return;
 		}
 		register_post_type(
-			self::POST_TYPE,
+			Purrfect_Match_Pets::POST_TYPE,
 			array(
 				'labels'       => array(
 					'name'          => __( 'Pets', 'purrfect-match' ),
@@ -599,8 +598,8 @@ class Purrfect_Match_Pawlytics_Sync {
 		$known = array();
 		foreach ( self::existing() as $pl => $post_id ) {
 			$known[ $pl ] = $pl;
-			$alt          = get_post_meta( $post_id, '_pm_pl_alt_id', true );
-			if ( is_string( $alt ) && '' !== $alt ) {
+			$alt          = Purrfect_Match_Pets::text( $post_id, 'alt_id' );
+			if ( '' !== $alt ) {
 				$known[ $alt ] = $pl;
 			}
 		}
@@ -660,7 +659,7 @@ class Purrfect_Match_Pawlytics_Sync {
 	protected static function existing() {
 		$ids = get_posts(
 			array(
-				'post_type'      => self::POST_TYPE,
+				'post_type'      => Purrfect_Match_Pets::POST_TYPE,
 				'post_status'    => array( 'publish', 'draft', 'pending', 'private', 'future', 'trash' ),
 				'posts_per_page' => -1,
 				'fields'         => 'ids',
@@ -669,8 +668,8 @@ class Purrfect_Match_Pawlytics_Sync {
 		);
 		$map = array();
 		foreach ( $ids as $post_id ) {
-			$pl = get_post_meta( $post_id, '_pm_pl_id', true );
-			if ( is_string( $pl ) && '' !== $pl ) {
+			$pl = Purrfect_Match_Pets::text( $post_id, 'id' );
+			if ( '' !== $pl ) {
 				$map[ $pl ] = (int) $post_id;
 			}
 		}
@@ -695,10 +694,10 @@ class Purrfect_Match_Pawlytics_Sync {
 	 * @return void
 	 */
 	public function remember_deleted( $post_id ) {
-		if ( self::POST_TYPE !== get_post_type( $post_id ) ) {
+		if ( Purrfect_Match_Pets::POST_TYPE !== get_post_type( $post_id ) ) {
 			return;
 		}
-		$pl_id = (string) get_post_meta( $post_id, '_pm_pl_id', true );
+		$pl_id = Purrfect_Match_Pets::text( $post_id, 'id' );
 		$ids   = self::deleted_ids();
 		if ( '' !== $pl_id && ! in_array( $pl_id, $ids, true ) ) {
 			$ids[] = $pl_id;
@@ -849,7 +848,7 @@ class Purrfect_Match_Pawlytics_Sync {
 			} elseif ( null === $value ) {
 				$value = '';
 			}
-			$meta[ '_pm_pl_' . $field ] = $value;
+			$meta[ Purrfect_Match_Pets::key( $field ) ] = $value;
 		}
 		return $meta;
 	}
@@ -881,7 +880,7 @@ class Purrfect_Match_Pawlytics_Sync {
 	/**
 	 * A name as a post title: escaped, so it is the same after WordPress's
 	 * filtering (kses) as before, and no theme can print it as markup.
-	 * Read it back with Purrfect_Match_Pet_Pages::title().
+	 * Read it back with Purrfect_Match_Pets::name().
 	 *
 	 * @param string $name Plain text.
 	 * @return string
@@ -901,7 +900,7 @@ class Purrfect_Match_Pawlytics_Sync {
 		$post_id = wp_insert_post(
 			wp_slash(
 				array(
-					'post_type'    => self::POST_TYPE,
+					'post_type'    => Purrfect_Match_Pets::POST_TYPE,
 					'post_status'  => 'publish',
 					'post_title'   => self::title_html( $pet['name'] ),
 					'post_content' => self::story_html( $pet['story'] ),
@@ -915,8 +914,7 @@ class Purrfect_Match_Pawlytics_Sync {
 		foreach ( self::meta_for( $pet ) as $key => $value ) {
 			update_post_meta( $post_id, $key, wp_slash( $value ) );
 		}
-		$stored = get_post( $post_id );
-		update_post_meta( $post_id, '_pm_pl_content_hash', md5( $stored ? $stored->post_content : '' ) );
+		Purrfect_Match_Pets::story_is_from_source( $post_id );
 		return (int) $post_id;
 	}
 
@@ -940,24 +938,22 @@ class Purrfect_Match_Pawlytics_Sync {
 		if ( $post->post_title !== self::title_html( $pet['name'] ) ) {
 			$fields['post_title'] = self::title_html( $pet['name'] );
 		}
-		$unpublished = get_post_meta( $post_id, '_pm_pl_unpublished', true );
+		$unpublished = Purrfect_Match_Pets::text( $post_id, 'unpublished' );
 		if ( 'draft' === $post->post_status && 'removed' === $unpublished ) {
 			$fields['post_status'] = 'publish';
 		}
-		$hash = get_post_meta( $post_id, '_pm_pl_content_hash', true );
-		if ( md5( $post->post_content ) === $hash && $post->post_content !== self::story_html( $pet['story'] ) ) {
+		if ( Purrfect_Match_Pets::has_source_story( $post ) && $post->post_content !== self::story_html( $pet['story'] ) ) {
 			$fields['post_content'] = self::story_html( $pet['story'] );
 		}
 		if ( count( $fields ) > 1 ) {
 			wp_update_post( wp_slash( $fields ) );
 			$changed = true;
 			if ( isset( $fields['post_content'] ) ) {
-				$stored = get_post( $post_id );
-				update_post_meta( $post_id, '_pm_pl_content_hash', md5( $stored ? $stored->post_content : '' ) );
+				Purrfect_Match_Pets::story_is_from_source( $post_id );
 			}
 		}
 		if ( '' !== $unpublished ) {
-			delete_post_meta( $post_id, '_pm_pl_unpublished' );
+			delete_post_meta( $post_id, Purrfect_Match_Pets::key( 'unpublished' ) );
 		}
 		foreach ( self::meta_for( $pet ) as $key => $value ) {
 			if ( get_post_meta( $post_id, $key, true ) !== $value ) {

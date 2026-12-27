@@ -30,7 +30,7 @@ Shipped: `purrfect-match.php`, `uninstall.php`, `includes/` (shortcode, settings
 - CSS selectors live under `.pm-wrap`; host themes style bare elements, so widget states need wrapper-scoped rules. Size from `--pm-unit`, never `rem`.
 - Escape every value where it is rendered; **Shared cache** data is plain text (ADR 0004).
 - Petfinder blocks server-side and scripted requests: verify GraphQL changes against `tools/verify-newest-sort.mjs` fixtures, never by probing the live endpoint (ADRs 0001, 0003).
-- `preview/` pages are static copies of the widget markup; keep them in step with `templates/widget.php` and the JS-rendered card.
+- `preview/public.php` renders the real template and script with made-up pets; give a new visitor-facing state a view there. `preview/admin.html` is a static copy of the settings page.
 - Version bumps touch several files; follow CONTRIBUTING.md → Versioning.
 
 ## Workflow

@@ -31,20 +31,8 @@ class Purrfect_Match_Pet_Pages {
 		add_filter( 'the_content', array( $this, 'add_details' ) );
 		add_action( 'wp_head', array( $this, 'print_structured_data' ) );
 		add_action( 'wp_head', array( $this, 'print_share_image' ), 1 ); // Early: before a site-wide default from an SEO plugin.
-		add_action( 'add_meta_boxes_' . Purrfect_Match_Pawlytics_Sync::POST_TYPE, array( $this, 'add_feature_box' ) );
-		add_action( 'save_post_' . Purrfect_Match_Pawlytics_Sync::POST_TYPE, array( $this, 'save_feature' ) );
-	}
-
-	/**
-	 * A Pet post's title as plain text (titles are stored escaped, and staff
-	 * edits may hold entities): escape it again wherever it is printed.
-	 *
-	 * @param int|WP_Post $post Pet post or its id.
-	 * @return string
-	 */
-	public static function title( $post ) {
-		$post = is_object( $post ) ? $post : get_post( $post );
-		return $post ? html_entity_decode( (string) $post->post_title, ENT_QUOTES, 'UTF-8' ) : '';
+		add_action( 'add_meta_boxes_' . Purrfect_Match_Pets::POST_TYPE, array( $this, 'add_feature_box' ) );
+		add_action( 'save_post_' . Purrfect_Match_Pets::POST_TYPE, array( $this, 'save_feature' ) );
 	}
 
 	/**
@@ -55,7 +43,7 @@ class Purrfect_Match_Pet_Pages {
 	protected static function post_ids() {
 		$ids = get_posts(
 			array(
-				'post_type'      => Purrfect_Match_Pawlytics_Sync::POST_TYPE,
+				'post_type'      => Purrfect_Match_Pets::POST_TYPE,
 				'post_status'    => 'publish',
 				'posts_per_page' => -1,
 				'fields'         => 'ids',
@@ -186,11 +174,11 @@ class Purrfect_Match_Pet_Pages {
 	protected static function good_with( $post_id ) {
 		$out = array();
 		foreach ( array(
-			'_pm_pl_good_with_dogs'     => __( 'Dogs', 'purrfect-match' ),
-			'_pm_pl_good_with_cats'     => __( 'Cats', 'purrfect-match' ),
-			'_pm_pl_good_with_children' => __( 'Children', 'purrfect-match' ),
-		) as $key => $label ) {
-			if ( '0' !== (string) get_post_meta( $post_id, $key, true ) ) {
+			'good_with_dogs'     => __( 'Dogs', 'purrfect-match' ),
+			'good_with_cats'     => __( 'Cats', 'purrfect-match' ),
+			'good_with_children' => __( 'Children', 'purrfect-match' ),
+		) as $field => $label ) {
+			if ( false !== Purrfect_Match_Pets::flag( $post_id, $field ) ) {
 				$out[] = $label;
 			}
 		}
@@ -204,7 +192,7 @@ class Purrfect_Match_Pet_Pages {
 	 * @return string
 	 */
 	protected static function sex_label( $post_id ) {
-		$sex = (string) get_post_meta( $post_id, '_pm_pl_sex', true );
+		$sex = Purrfect_Match_Pets::text( $post_id, 'sex' );
 		if ( 'male' === $sex ) {
 			return __( 'Male', 'purrfect-match' );
 		}
@@ -289,7 +277,7 @@ class Purrfect_Match_Pet_Pages {
 		$cards = array();
 		foreach ( self::post_ids() as $post_id ) {
 			$post = get_post( $post_id );
-			if ( ! self::is_public( $post ) ) {
+			if ( ! Purrfect_Match_Pets::is_public( $post ) ) {
 				continue;
 			}
 			// A Success story or a memorial is never a Card. The outcome decides, not
@@ -298,32 +286,22 @@ class Purrfect_Match_Pet_Pages {
 				continue;
 			}
 			// Only Pets that can be adopted are Cards (adopted Pets keep their page as a Success story).
-			if ( ! in_array( (string) get_post_meta( $post_id, '_pm_pl_status', true ), array( 'adoptable', 'in-foster' ), true ) ) {
+			if ( ! in_array( Purrfect_Match_Pets::text( $post_id, 'status' ), array( 'adoptable', 'in-foster' ), true ) ) {
 				continue;
 			}
-			$species = (string) get_post_meta( $post_id, '_pm_pl_species', true );
+			$species = Purrfect_Match_Pets::text( $post_id, 'species' );
 			if ( ! self::is_type( $species, $type ) ) {
 				continue;
 			}
-			$breeds = get_post_meta( $post_id, '_pm_pl_breed', true );
-			$breed  = is_array( $breeds ) && $breeds ? (string) reset( $breeds ) : '';
-			if ( '' !== $breed && '1' === get_post_meta( $post_id, '_pm_pl_mixed', true ) ) {
+			$breed = Purrfect_Match_Pets::breed( $post_id );
+			if ( '' !== $breed && Purrfect_Match_Pets::flag( $post_id, 'mixed' ) ) {
 				$breed = str_replace( '{breed}', $breed, $mix );
 			}
-			$images = get_post_meta( $post_id, '_pm_pl_images', true );
-			$first  = is_array( $images ) && $images && is_array( reset( $images ) ) ? reset( $images ) : array();
-			$photo  = '';
-			foreach ( array( 'url_640', 'url_1080', 'url_256' ) as $size ) {
-				if ( ! empty( $first[ $size ] ) ) {
-					$photo = (string) $first[ $size ];
-					break;
-				}
-			}
-			$birth   = (string) get_post_meta( $post_id, '_pm_pl_birth', true );
-			$since   = (string) get_post_meta( $post_id, '_pm_pl_since', true );
+			$birth   = Purrfect_Match_Pets::text( $post_id, 'birth' );
+			$since   = Purrfect_Match_Pets::text( $post_id, 'since' );
 			$card    = array(
-				'id'       => (string) get_post_meta( $post_id, '_pm_pl_id', true ),
-				'name'     => self::title( $post ),
+				'id'       => Purrfect_Match_Pets::text( $post_id, 'id' ),
+				'name'     => Purrfect_Match_Pets::name( $post ),
 				'breed'    => $breed,
 				'size'     => '',
 				'age'      => self::age_group( $birth, $now ),
@@ -331,7 +309,7 @@ class Purrfect_Match_Pet_Pages {
 				'city'     => '',
 				'state'    => '',
 				'bio'      => self::card_story( $post->post_content ),
-				'photo'    => $photo,
+				'photo'    => Purrfect_Match_Pets::card_photo( $post_id ),
 				'url'      => (string) get_permalink( $post_id ),
 				'internal' => true,
 				'sex'      => self::sex_label( $post_id ),
@@ -341,7 +319,7 @@ class Purrfect_Match_Pet_Pages {
 				'card'   => $card,
 				// When it came in; else when its page was made.
 				'date'   => '' !== $since ? $since : substr( (string) $post->post_date_gmt, 0, 10 ),
-				'foster' => '1' === (string) get_post_meta( $post_id, '_pm_pl_needs_foster', true ),
+				'foster' => true === Purrfect_Match_Pets::flag( $post_id, 'needs_foster' ),
 				'staff'  => '1' === (string) get_post_meta( $post_id, self::FEATURED_META, true ),
 			);
 		}
@@ -440,7 +418,7 @@ class Purrfect_Match_Pet_Pages {
 	 * @return void
 	 */
 	public function add_feature_box() {
-		add_meta_box( 'pm_pet_feature', __( 'Featured Pets', 'purrfect-match' ), array( $this, 'render_feature_box' ), Purrfect_Match_Pawlytics_Sync::POST_TYPE, 'side', 'default' );
+		add_meta_box( 'pm_pet_feature', __( 'Featured Pets', 'purrfect-match' ), array( $this, 'render_feature_box' ), Purrfect_Match_Pets::POST_TYPE, 'side', 'default' );
 	}
 
 	/**
@@ -485,8 +463,8 @@ class Purrfect_Match_Pet_Pages {
 		$html = '';
 		foreach ( self::post_ids() as $post_id ) {
 			$post = get_post( $post_id );
-			if ( self::is_public( $post ) && 'died' !== (string) get_post_meta( $post_id, Purrfect_Match_Pet_Outcomes::META_OUTCOME, true ) ) {
-				$html .= '<li><a href="' . esc_url( (string) get_permalink( $post_id ) ) . '">' . esc_html( self::title( $post ) ) . '</a></li>';
+			if ( Purrfect_Match_Pets::is_public( $post ) && 'died' !== (string) get_post_meta( $post_id, Purrfect_Match_Pet_Outcomes::META_OUTCOME, true ) ) {
+				$html .= '<li><a href="' . esc_url( (string) get_permalink( $post_id ) ) . '">' . esc_html( Purrfect_Match_Pets::name( $post ) ) . '</a></li>';
 			}
 		}
 		return '' === $html ? '' : '<ul class="pm-pet-index" data-pm-index>' . $html . '</ul>';
@@ -503,7 +481,7 @@ class Purrfect_Match_Pet_Pages {
 	 */
 	public function stop_shortcodes( $content ) {
 		$post = get_post( get_the_ID() );
-		if ( ! $post || Purrfect_Match_Pawlytics_Sync::POST_TYPE !== $post->post_type || md5( $post->post_content ) !== (string) get_post_meta( $post->ID, '_pm_pl_content_hash', true ) ) {
+		if ( ! $post || Purrfect_Match_Pets::POST_TYPE !== $post->post_type || ! Purrfect_Match_Pets::has_source_story( $post ) ) {
 			return $content;
 		}
 		return Purrfect_Match_Pawlytics_Sync::no_shortcodes( $content );
@@ -516,7 +494,7 @@ class Purrfect_Match_Pet_Pages {
 	 * @return string
 	 */
 	public function add_details( $content ) {
-		if ( ! is_singular( Purrfect_Match_Pawlytics_Sync::POST_TYPE ) || ! in_the_loop() || ! is_main_query() ) {
+		if ( ! is_singular( Purrfect_Match_Pets::POST_TYPE ) || ! in_the_loop() || ! is_main_query() ) {
 			return $content;
 		}
 		if ( post_password_required( (int) get_the_ID() ) ) {
@@ -535,7 +513,7 @@ class Purrfect_Match_Pet_Pages {
 	 */
 	public static function panel_html( $post_id ) {
 		$rows = array();
-		$age  = self::age_text( (string) get_post_meta( $post_id, '_pm_pl_birth', true ) );
+		$age  = self::age_text( Purrfect_Match_Pets::text( $post_id, 'birth' ) );
 		if ( '' !== $age ) {
 			$rows[ __( 'Age', 'purrfect-match' ) ] = $age;
 		}
@@ -544,23 +522,21 @@ class Purrfect_Match_Pet_Pages {
 			$rows[ __( 'Sex', 'purrfect-match' ) ] = $sex;
 		}
 		$flags = array(
-			'_pm_pl_good_with_dogs'     => __( 'Good with dogs', 'purrfect-match' ),
-			'_pm_pl_good_with_cats'     => __( 'Good with cats', 'purrfect-match' ),
-			'_pm_pl_good_with_children' => __( 'Good with children', 'purrfect-match' ),
-			'_pm_pl_housetrained'       => __( 'House-trained', 'purrfect-match' ),
+			'good_with_dogs'     => __( 'Good with dogs', 'purrfect-match' ),
+			'good_with_cats'     => __( 'Good with cats', 'purrfect-match' ),
+			'good_with_children' => __( 'Good with children', 'purrfect-match' ),
+			'housetrained'       => __( 'House-trained', 'purrfect-match' ),
 		);
-		foreach ( $flags as $key => $label ) {
-			$value = (string) get_post_meta( $post_id, $key, true );
-			if ( '1' === $value ) {
-				$rows[ $label ] = __( 'Yes', 'purrfect-match' );
-			} elseif ( '0' === $value ) {
-				$rows[ $label ] = __( 'No', 'purrfect-match' );
+		foreach ( $flags as $field => $label ) {
+			$value = Purrfect_Match_Pets::flag( $post_id, $field );
+			if ( null !== $value ) {
+				$rows[ $label ] = $value ? __( 'Yes', 'purrfect-match' ) : __( 'No', 'purrfect-match' );
 			}
 		}
 
 		Purrfect_Match::instance()->enqueue_style();
 		$html    = '<div class="pm-wrap pm-pet-panel" style="' . esc_attr( Purrfect_Match_Settings::brand_style() ) . '">' . self::gallery_html( $post_id );
-		$pl      = (string) get_post_meta( $post_id, '_pm_pl_id', true );
+		$pl      = Purrfect_Match_Pets::text( $post_id, 'id' );
 		$outcome = (string) get_post_meta( $post_id, Purrfect_Match_Pet_Outcomes::META_OUTCOME, true );
 		// A Success story (adopted) or a memorial staff chose to publish (died): no Apply, no badge but its own.
 		if ( self::is_settled( $post_id ) ) {
@@ -585,7 +561,7 @@ class Purrfect_Match_Pet_Pages {
 		if ( ! $locked && ( null === $mode || Purrfect_Match_Settings::FORM_MODE_LINK === $mode ) && '' !== (string) $opts['adoption_form_url'] && '' !== $pl ) {
 			$apply = add_query_arg(
 				array(
-					'pet'    => self::title( $post_id ),
+					'pet'    => Purrfect_Match_Pets::name( $post_id ),
 					'pet_id' => $pl,
 				),
 				$opts['adoption_form_url']
@@ -631,26 +607,11 @@ class Purrfect_Match_Pet_Pages {
 	 * @return string HTML ('' with no photos).
 	 */
 	public static function gallery_html( $post_id ) {
-		$photos = get_post_meta( $post_id, '_pm_pl_images', true );
-		$name   = self::title( $post_id );
-		$items  = array();
-		foreach ( is_array( $photos ) ? $photos : array() as $photo ) {
-			if ( ! is_array( $photo ) ) {
-				continue;
-			}
-			$sizes = array();
-			foreach ( array( 'url_256' => 256, 'url_640' => 640, 'url_1080' => 1080 ) as $key => $width ) {
-				if ( ! empty( $photo[ $key ] ) && 1 === preg_match( '#^https?://#i', (string) $photo[ $key ] ) ) {
-					$sizes[ $width ] = (string) $photo[ $key ];
-				}
-			}
-			if ( $sizes ) {
-				$items[] = $sizes;
-			}
-		}
+		$items = Purrfect_Match_Pets::photos( $post_id );
 		if ( ! $items ) {
 			return '';
 		}
+		$name  = Purrfect_Match_Pets::name( $post_id );
 		$total = count( $items );
 		$html  = '<ul class="pm-gallery" aria-label="' . esc_attr( sprintf( /* translators: %s: pet name. */ __( 'Photos of %s', 'purrfect-match' ), $name ) ) . '">';
 		foreach ( $items as $i => $sizes ) {
@@ -676,27 +637,11 @@ class Purrfect_Match_Pet_Pages {
 	 * @return string[]
 	 */
 	protected static function photo_urls( $post_id ) {
-		$urls   = array();
-		$photos = get_post_meta( $post_id, '_pm_pl_images', true );
-		foreach ( is_array( $photos ) ? $photos : array() as $photo ) {
-			foreach ( array( 'url_1080', 'url_640', 'url_256' ) as $size ) {
-				if ( is_array( $photo ) && ! empty( $photo[ $size ] ) && 1 === preg_match( '#^https?://#i', (string) $photo[ $size ] ) ) {
-					$urls[] = esc_url_raw( (string) $photo[ $size ] );
-					break;
-				}
-			}
+		$urls = array();
+		foreach ( Purrfect_Match_Pets::photos( $post_id ) as $sizes ) {
+			$urls[] = esc_url_raw( end( $sizes ) ); // Sizes run small to large.
 		}
 		return $urls;
-	}
-
-	/**
-	 * Whether anyone can read this Pet page: published, with no password.
-	 *
-	 * @param object|null $post Post.
-	 * @return bool
-	 */
-	protected static function is_public( $post ) {
-		return $post && Purrfect_Match_Pawlytics_Sync::POST_TYPE === $post->post_type && 'publish' === $post->post_status && '' === (string) $post->post_password;
 	}
 
 	/**
@@ -706,7 +651,7 @@ class Purrfect_Match_Pet_Pages {
 	 */
 	protected static function describes_page() {
 		$options = Purrfect_Match_Settings::get_options();
-		return ! empty( $options['seo'] ) && is_singular( Purrfect_Match_Pawlytics_Sync::POST_TYPE );
+		return ! empty( $options['seo'] ) && is_singular( Purrfect_Match_Pets::POST_TYPE );
 	}
 
 	/**
@@ -721,12 +666,12 @@ class Purrfect_Match_Pet_Pages {
 			return;
 		}
 		$post   = get_post( (int) get_the_ID() );
-		$photos = self::is_public( $post ) ? self::photo_urls( $post->ID ) : array();
+		$photos = Purrfect_Match_Pets::is_public( $post ) ? self::photo_urls( $post->ID ) : array();
 		if ( ! $photos ) {
 			return;
 		}
 		/* translators: %s: pet name. */
-		$alt = sprintf( __( 'Photo of %s', 'purrfect-match' ), self::title( $post ) );
+		$alt = sprintf( __( 'Photo of %s', 'purrfect-match' ), Purrfect_Match_Pets::name( $post ) );
 		echo '<meta property="og:image" content="' . esc_url( $photos[0] ) . '" />' . "\n"
 			. '<meta property="og:image:alt" content="' . esc_attr( $alt ) . '" />' . "\n"
 			. '<meta name="twitter:card" content="summary_large_image" />' . "\n";
@@ -742,11 +687,11 @@ class Purrfect_Match_Pet_Pages {
 	 */
 	public static function structured_data( $post_id ) {
 		$post = get_post( $post_id );
-		if ( ! self::is_public( $post ) ) {
+		if ( ! Purrfect_Match_Pets::is_public( $post ) ) {
 			return null; // Not public: unpublished, or behind a password.
 		}
 		$url   = (string) get_permalink( $post_id );
-		$name  = Purrfect_Match_REST::clean_text( self::title( $post ), 200 ); // Plain text, as on the Card.
+		$name  = Purrfect_Match_REST::clean_text( Purrfect_Match_Pets::name( $post ), 200 ); // Plain text, as on the Card.
 		$story = self::plain_story( '' !== trim( (string) $post->post_excerpt ) ? $post->post_excerpt : $post->post_content );
 		$story = Purrfect_Match_REST::clean_text( $story, 300 );
 
@@ -754,7 +699,7 @@ class Purrfect_Match_Pet_Pages {
 			'@type' => 'Thing',
 			'name'  => $name,
 		);
-		$identifier = (string) get_post_meta( $post_id, '_pm_pl_id', true );
+		$identifier = Purrfect_Match_Pets::text( $post_id, 'id' );
 		if ( '' !== $identifier ) {
 			$thing['identifier'] = $identifier;
 		}
@@ -766,7 +711,7 @@ class Purrfect_Match_Pet_Pages {
 			'cat' => 'https://www.wikidata.org/wiki/Q146',
 			'dog' => 'https://www.wikidata.org/wiki/Q144',
 		);
-		$kind    = (string) get_post_meta( $post_id, '_pm_pl_species', true );
+		$kind    = Purrfect_Match_Pets::text( $post_id, 'species' );
 		if ( isset( $species[ $kind ] ) ) {
 			$thing['additionalType'] = $species[ $kind ];
 		}
@@ -849,11 +794,11 @@ class Purrfect_Match_Pet_Pages {
 	public static function post_for( $pawlytics_id, $status = 'publish' ) {
 		$ids = get_posts(
 			array(
-				'post_type'      => Purrfect_Match_Pawlytics_Sync::POST_TYPE,
+				'post_type'      => Purrfect_Match_Pets::POST_TYPE,
 				'post_status'    => $status,
 				'posts_per_page' => 1,
 				'fields'         => 'ids',
-				'meta_query'     => array( array( 'key' => '_pm_pl_id', 'value' => (string) $pawlytics_id, 'compare' => '=' ) ),
+				'meta_query'     => array( array( 'key' => Purrfect_Match_Pets::key( 'id' ), 'value' => (string) $pawlytics_id, 'compare' => '=' ) ),
 			)
 		);
 		return $ids ? (int) $ids[0] : 0;

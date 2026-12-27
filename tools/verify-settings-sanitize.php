@@ -16,6 +16,7 @@ if ( 'cli' !== PHP_SAPI ) {
 require __DIR__ . '/report.php';
 require __DIR__ . '/wp-stubs.php';
 require dirname( __DIR__ ) . '/includes/class-settings.php';
+require dirname( __DIR__ ) . '/includes/class-application-types.php';
 require dirname( __DIR__ ) . '/includes/class-questions.php'; // Saving question wording reads the default question set.
 require dirname( __DIR__ ) . '/includes/class-rest.php';      // …and cleans it with the shared plain-text cleaner.
 

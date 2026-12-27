@@ -42,10 +42,11 @@ php tools/verify-pawlytics.php
 
 CI runs these on every pull request and push to `main`; see `.github/workflows/checks.yml` for the exact steps.
 
-For visual changes, check the static review pages in `preview/` (serve the repo
-with `php -S 127.0.0.1:8765` and open `/preview/public.php?state=ready`, or
-`loading`, `empty`, `error`, `story`), and keep their markup in step with what
-`templates/widget.php` and `assets/js/purrfect-match.js` render.
+For visual changes, serve the repo with `php -S 127.0.0.1:8765` and open
+`/preview/public.php?state=ready` (or `loading`, `empty`, `error`, `story`; the
+top of the file lists every view). It renders the plugin's own template and
+script, so there is no copy to keep in step. `preview/admin.html` is still a
+static copy of the settings page.
 
 ### Building a release ZIP
 
@@ -65,7 +66,6 @@ Bump the version in lockstep in:
 - `readme.txt` — `Stable tag:`
 - `README.md` — version badge URL and alt text
 - `preview/admin.html` — the `pm-ver` label (`vX.Y.Z`)
-- `preview/public.php` — the `Purrfect Match X.Y.Z` label
 
 …and add matching `== Changelog ==` and `== Upgrade Notice ==` entries in
 `readme.txt`. Check with `php tools/verify-shortcode-sort.php --docs`, and see

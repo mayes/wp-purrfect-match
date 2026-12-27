@@ -552,6 +552,17 @@ if ( ! function_exists( 'wp_kses_post' ) ) {
 		return (string) $html;
 	}
 }
+if ( ! function_exists( 'add_settings_field' ) ) {
+	// $GLOBALS['pm_wp']['settings_fields']: the ids on the settings screen, in order.
+	function add_settings_field( $id ) {
+		$GLOBALS['pm_wp']['settings_fields'][] = $id;
+	}
+	function add_settings_section() {}
+	function register_setting() {}
+	function sanitize_html_class( $text ) {
+		return preg_replace( '/[^A-Za-z0-9_-]/', '', $text );
+	}
+}
 if ( ! function_exists( 'register_deactivation_hook' ) ) {
 	function register_deactivation_hook( $file, $callback ) {
 		$GLOBALS['pm_wp']['deactivate'] = $callback;

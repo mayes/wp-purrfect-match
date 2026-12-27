@@ -634,7 +634,7 @@ class Purrfect_Match_Applications {
 
 	/**
 	 * The submitted Pets as plain-text snapshots of { id, name }: 1..cap for
-	 * an Adoption, 0 or 1 for a Foster (a general offer names none).
+	 * a type that uses the Shortlist, 0 or 1 for the rest.
 	 *
 	 * @param string $type   Application type.
 	 * @param mixed  $pets   Raw Pets.
@@ -643,9 +643,10 @@ class Purrfect_Match_Applications {
 	 */
 	protected function clean_pets( $type, $pets, array &$errors ) {
 		$options  = Purrfect_Match_Settings::get_options();
-		$adoption = Purrfect_Match_Questions::TYPE_ADOPTION === $type;
-		$cap      = $adoption ? max( 1, (int) $options['shortlist_cap'] ) : 1;
-		$out     = array();
+		$rules     = Purrfect_Match_Application_Types::get( $type );
+		$shortlist = $rules['shortlist'];
+		$cap       = $shortlist ? max( 1, (int) $options['shortlist_cap'] ) : 1;
+		$out       = array();
 		if ( is_array( $pets ) ) {
 			foreach ( $pets as $pet ) {
 				$id   = is_array( $pet ) && isset( $pet['id'] ) && is_scalar( $pet['id'] ) ? Purrfect_Match_REST::clean_text( $pet['id'], 100 ) : '';
@@ -658,7 +659,7 @@ class Purrfect_Match_Applications {
 			}
 		}
 		// The pending lock guards adoptions; anyone may still offer to foster.
-		if ( $adoption && ! empty( $options['pending_locked'] ) ) {
+		if ( $shortlist && ! empty( $options['pending_locked'] ) ) {
 			$pending = self::pending_pet_ids();
 			foreach ( $out as $pet ) {
 				if ( in_array( $pet['id'], $pending, true ) ) {
@@ -670,12 +671,12 @@ class Purrfect_Match_Applications {
 		}
 		// Something was sent but none of it reads as a Pet: never save it as "no pet".
 		$sent = null !== $pets && '' !== $pets && array() !== $pets;
-		if ( ! $out && $adoption ) {
+		if ( ! $out && $shortlist ) {
 			$errors['pets'] = __( 'Choose at least one pet to apply for.', 'purrfect-match' );
 		} elseif ( ! $out && $sent ) {
 			$errors['pets'] = __( 'We couldn\'t read the pet you chose. Please choose it again.', 'purrfect-match' );
-		} elseif ( ! $adoption && count( $out ) > $cap ) {
-			$errors['pets'] = __( 'A foster application can name one pet at most.', 'purrfect-match' );
+		} elseif ( ! $shortlist && count( $out ) > $cap ) {
+			$errors['pets'] = $rules['too_many'];
 		} elseif ( count( $out ) > $cap ) {
 			/* translators: %d: most pets one application may include. */
 			$errors['pets'] = sprintf( __( 'One application can include up to %d pets.', 'purrfect-match' ), $cap );

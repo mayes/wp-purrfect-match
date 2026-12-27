@@ -23,7 +23,7 @@ class Purrfect_Match_Success_Stories {
 	const NONCE       = 'pm_success_nonce';
 	const SHORTCODE   = 'purrfect_match_adopted';
 	const MAX_LENGTH  = 2000;
-	const META_ADOPTED_ON = '_pm_pl_adopted_on'; // From the sync: Pawlytics' latest adoption event date.
+	const META_ADOPTED_ON = Purrfect_Match_Pets::PREFIX . 'adopted_on'; // From the sync: Pawlytics' latest adoption event date.
 
 	/**
 	 * Entries already read in this request, by outcome and limit.
@@ -38,8 +38,8 @@ class Purrfect_Match_Success_Stories {
 	 * @return void
 	 */
 	public function hooks() {
-		add_action( 'add_meta_boxes_' . Purrfect_Match_Pawlytics_Sync::POST_TYPE, array( $this, 'add_box' ) );
-		add_action( 'save_post_' . Purrfect_Match_Pawlytics_Sync::POST_TYPE, array( $this, 'save' ) );
+		add_action( 'add_meta_boxes_' . Purrfect_Match_Pets::POST_TYPE, array( $this, 'add_box' ) );
+		add_action( 'save_post_' . Purrfect_Match_Pets::POST_TYPE, array( $this, 'save' ) );
 		add_shortcode( self::SHORTCODE, array( $this, 'render_shortcode' ) );
 	}
 
@@ -109,7 +109,7 @@ class Purrfect_Match_Success_Stories {
 		// The database picks and sorts them, so a Pet page showing four reads four.
 		$ids = get_posts(
 			array(
-				'post_type'      => Purrfect_Match_Pawlytics_Sync::POST_TYPE,
+				'post_type'      => Purrfect_Match_Pets::POST_TYPE,
 				'post_status'    => 'publish',
 				'posts_per_page' => $limit,
 				'fields'         => 'ids',
@@ -129,20 +129,11 @@ class Purrfect_Match_Success_Stories {
 			if ( ! $post ) {
 				continue;
 			}
-			$images = get_post_meta( $post_id, '_pm_pl_images', true );
-			$first  = is_array( $images ) && $images && is_array( reset( $images ) ) ? reset( $images ) : array();
-			$photo  = '';
-			foreach ( array( 'url_640', 'url_1080', 'url_256' ) as $size ) {
-				if ( ! empty( $first[ $size ] ) && 1 === preg_match( '#^https?://#i', (string) $first[ $size ] ) ) {
-					$photo = (string) $first[ $size ];
-					break;
-				}
-			}
 			$out[] = array(
 				'id'    => (int) $post_id,
-				'name'  => Purrfect_Match_Pet_Pages::title( $post ),
+				'name'  => Purrfect_Match_Pets::name( $post ),
 				'url'   => (string) get_permalink( $post_id ),
-				'photo' => $photo,
+				'photo' => Purrfect_Match_Pets::card_photo( $post_id ),
 			);
 		}
 		self::$cache[ $key ] = $out;
@@ -213,7 +204,7 @@ class Purrfect_Match_Success_Stories {
 	 * @return void
 	 */
 	public function add_box() {
-		add_meta_box( 'pm_success_story', __( 'Success story', 'purrfect-match' ), array( $this, 'render_box' ), Purrfect_Match_Pawlytics_Sync::POST_TYPE, 'normal', 'default' );
+		add_meta_box( 'pm_success_story', __( 'Success story', 'purrfect-match' ), array( $this, 'render_box' ), Purrfect_Match_Pets::POST_TYPE, 'normal', 'default' );
 	}
 
 	/**

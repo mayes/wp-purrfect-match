@@ -150,6 +150,28 @@ pm_apps_true( 1 === preg_match( '#<p class="pm-paused" role="note">We are full u
 list( $second_html ) = pm_apps_render();
 pm_apps_same( 1, substr_count( $second_html, 'class="pm-paused"' ), 'a second Widget on the page must show its own paused message once' );
 
+/* ---- Application types: each fully defined in one place (audit finding 26) --- */
+
+$settings->register_settings();
+foreach ( Purrfect_Match_Application_Types::all() as $one_type ) {
+	$definition = Purrfect_Match_Application_Types::get( $one_type );
+	foreach ( array( 'label', 'form_name', 'apply', 'paused_setting', 'paused' ) as $part ) {
+		pm_apps_true( is_string( $definition[ $part ] ) && '' !== $definition[ $part ], $one_type . ' has its ' . $part );
+	}
+	pm_apps_true( $definition['shortlist'] || '' !== $definition['too_many'], $one_type . ' says so when it names too many Pets' );
+	foreach ( array( 'subject', 'staff', 'thanks' ) as $part ) {
+		pm_apps_true( false !== strpos( $definition['emails'][ $part ], '%2$s' ), $one_type . ' has its ' . $part . ' sentence' );
+		pm_apps_true( $definition['shortlist'] || is_string( $definition['emails'][ $part . '_no_pet' ] ), $one_type . ' can name no Pet, so it has a ' . $part . ' sentence without one' );
+	}
+	pm_apps_true( count( Purrfect_Match_Questions::defaults( $one_type ) ) > 1, $one_type . ' has its questions' );
+	pm_apps_same( array(), array_diff_key( Purrfect_Match_Application_Types::settings_fields( $one_type ), Purrfect_Match_Settings::defaults() ), 'every setting ' . $one_type . ' shows has a default' );
+	foreach ( array_keys( Purrfect_Match_Application_Types::settings_fields( $one_type ) ) as $field_key ) {
+		pm_apps_same( 1, count( array_keys( $GLOBALS['pm_wp']['settings_fields'], 'pm_' . $field_key, true ) ), $field_key . ' is on the settings screen, once' );
+	}
+	pm_apps_same( array(), array_diff_key( Purrfect_Match_Application_Types::setting_defaults( $one_type ), $settings->sanitize( array() ) ), 'and every one it has is saved' );
+}
+pm_apps_same( null, Purrfect_Match_Application_Types::get( 'volunteer' ), 'an unknown type has no definition' );
+
 /* ---- Question wording in settings (ticket 09) -------------------------- */
 
 $wording = $settings->sanitize(
@@ -328,7 +350,7 @@ $applications->register_post_type();
 $type_args = $GLOBALS['pm_wp']['post_types'][ Purrfect_Match_Applications::POST_TYPE ];
 pm_apps_true( false === $type_args['public'] && false === $type_args['publicly_queryable'] && false === $type_args['show_in_rest'] && true === $type_args['exclude_from_search'], 'Applications must be private: not public, not queryable, not in the REST API' );
 pm_apps_same( false, $type_args['can_export'], 'nor in WordPress\'s own export, which skips the review capability' );
-pm_apps_true( 'pm_pet' !== Purrfect_Match_Application_Admin::PET_VAR && Purrfect_Match_Pawlytics_Sync::POST_TYPE !== Purrfect_Match_Application_Admin::PET_VAR, 'the list\'s Pet filter must not share the Pet page query variable' );
+pm_apps_true( 'pm_pet' !== Purrfect_Match_Application_Admin::PET_VAR && Purrfect_Match_Pets::POST_TYPE !== Purrfect_Match_Application_Admin::PET_VAR, 'the list\'s Pet filter must not share the Pet page query variable' );
 
 // The Widget gets what the form needs, and nothing about anyone.
 list( $html, $config ) = pm_apps_render();
@@ -1579,6 +1601,7 @@ pm_apps_true( isset( $GLOBALS['pm_wp']['shortcodes']['purrfect_match_form'] ), '
 pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => 'builtin', 'foster_form_mode' => 'builtin' ) );
 foreach ( array( 'foster' => 'Foster application', 'adoption' => 'Adoption application' ) as $kind_type => $kind ) {
 	$kind_html = Purrfect_Match::instance()->render_form_shortcode( array( 'type' => $kind_type ) );
+	pm_apps_same( 'adoption' === $kind_type, ! empty( pm_apps_form( array( 'type' => $kind_type ) )[1]['shortlist'] ), 'the ' . $kind . ' form knows whether it is for the Shortlist' );
 	pm_apps_true( false !== strpos( html_entity_decode( $kind_html, ENT_QUOTES, 'UTF-8' ), '"applyKind":"' . $kind . '"' ), 'a standalone form can say it is the ' . $kind );
 }
 $admin_css = file_get_contents( dirname( __DIR__ ) . '/assets/css/admin.css' );

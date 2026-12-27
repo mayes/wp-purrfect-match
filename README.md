@@ -220,7 +220,7 @@ This is a standard WordPress plugin with **no build step**: edit the PHP, CSS an
 | `php tools/verify-pawlytics.php` | Pawlytics source |
 | `bash bin/build.sh` | Build the release ZIP |
 
-`preview/` holds static design-review pages. Run `php -S 127.0.0.1:8765` from the repo root, then open `/preview/public.php?state=ready`. The states are `ready`, `loading`, `empty`, `error` and `story`.
+`preview/public.php` shows the real template, styles and script with made-up pets; `preview/admin.html` is a static copy of the settings page. Run `php -S 127.0.0.1:8765` from the repo root, then open `/preview/public.php?state=ready`; the top of that file lists every view. The states are `ready`, `loading`, `empty`, `error` and `story`.
 
 ## ✦ Building a release ZIP
 
@@ -237,7 +237,9 @@ purrfect-match.php                 Plugin bootstrap: constants, includes, init.
 includes/class-settings.php        Options, defaults, and the Settings screen.
 includes/class-purrfect-match.php  Assets, shortcode, and per-instance config.
 includes/class-rest.php            Optional shared-cache REST endpoint.
+includes/class-pets.php            What is stored about a Pet, and how to read it.
 includes/class-questions.php       The adoption and foster question sets.
+includes/class-application-types.php  Everything else that differs between adoption and foster.
 includes/class-applications.php    Taking and storing applications.
 includes/class-application-*.php   Staff review, emails, CSV export, privacy tools.
 includes/class-pawlytics.php       Pawlytics connection and API key.
@@ -260,7 +262,7 @@ readme.txt                         WordPress.org-style readme and changelog.
 Development only (not in the release ZIP):
 bin/build.sh                       Builds dist/purrfect-match.zip.
 tools/                             Verification scripts and a GraphQL playground.
-preview/                           Static design-review pages and screenshots.
+preview/                           Design-review pages and screenshots.
 examples/example-rescue.md         A complete real-world configuration.
 GATES.md                           Quality-gate audit record for 1.8.0.
 CLAUDE.md, docs/agents/, .agents/  Agent workflow and skills setup.

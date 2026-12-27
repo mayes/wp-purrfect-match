@@ -46,7 +46,7 @@ class Purrfect_Match_Settings {
 	 * @return array
 	 */
 	public static function defaults() {
-		return array(
+		$defaults = array(
 			// Listing source / query.
 			'listing_source'      => 'petfinder',
 			'pawlytics_key'       => '',
@@ -58,7 +58,6 @@ class Purrfect_Match_Settings {
 			'per_page'            => 24,
 			'columns'             => 3,
 			'hide_breed'          => 0,
-			'adoption_form_url'   => '',
 
 			// Presentation / copy (translated until the site saves its own).
 			'title'               => __( 'Find your purr-fect match', 'purrfect-match' ),
@@ -83,29 +82,22 @@ class Purrfect_Match_Settings {
 
 			// Applications module (off by default; see ADR 0007).
 			'applications'                => 0,
-			'adoption_form_mode'          => self::FORM_MODE_LINK,
 			'shortlist_cap'               => 3,
-			'applications_paused_message' => __( 'Applications are paused right now. Please check back soon.', 'purrfect-match' ),
-			'adoption_recipients'         => '',
 			'application_retention_days'  => 180,
-			'adoption_wording'            => array(),
 			'pending_locked'              => 0,
-			'adoption_prefill_param'      => '',
 			'listing_page'                => 0,
 			'visitor_address'             => '',
-			// Foster: the same settings as Adoption, for its own form.
-			'foster_form_mode'            => self::FORM_MODE_LINK,
-			'foster_form_url'             => '',
-			'foster_prefill_param'        => '',
-			'foster_paused_message'       => __( 'Foster applications are paused right now. Please check back soon.', 'purrfect-match' ),
-			'foster_recipients'           => '',
-			'foster_wording'              => array(),
 
 			// Endpoints (advanced — rarely changed).
 			'api_base'      => 'https://psl.petfinder.com/graphql',
 			's3_url'        => 'https://dbw3zep4prcju.cloudfront.net/',
 			'petfinder_url' => 'https://www.petfinder.com/',
 		);
+		// Each Application type's own settings.
+		foreach ( self::application_types() as $type ) {
+			$defaults += Purrfect_Match_Application_Types::setting_defaults( $type );
+		}
+		return $defaults;
 	}
 
 	/**
@@ -228,7 +220,7 @@ class Purrfect_Match_Settings {
 	 * @return string[]
 	 */
 	public static function application_types() {
-		return array( Purrfect_Match_Questions::TYPE_ADOPTION, Purrfect_Match_Questions::TYPE_FOSTER );
+		return Purrfect_Match_Application_Types::all();
 	}
 
 	/**
@@ -793,25 +785,25 @@ class Purrfect_Match_Settings {
 			self::PAGE
 		);
 
+		// Adoption's own settings sit among the module's; each other type's follow together.
+		$adoption            = Purrfect_Match_Application_Types::settings_fields( Purrfect_Match_Questions::TYPE_ADOPTION );
 		$applications_fields = array(
 			'applications'                => array( __( 'Applications', 'purrfect-match' ), 'checkbox', __( 'Control how visitors apply for pets. Off by default; with it off, the widget works exactly as before. Tick to see the settings.', 'purrfect-match' ) ),
-			'adoption_form_mode'          => array( __( 'Adoption form', 'purrfect-match' ), 'form_mode', __( 'Off pauses applications and shows your message. Link sends visitors to your Adoption form URL. Built-in opens a step-by-step application in the Widget and keeps each one as a private Application on this site.', 'purrfect-match' ) ),
+			'adoption_form_mode'          => $adoption['adoption_form_mode'],
 			'listing_page'                => array( __( 'Listing page', 'purrfect-match' ), 'page', __( 'Pawlytics with the Built-in Adoption form only. The page with your main [purrfect_match] list. "Apply to adopt" on a pet\'s own page opens the form there, with that pet picked. Without it, those pages have no Apply button.', 'purrfect-match' ) ),
 			'shortlist_cap'               => array( __( 'Pets per adoption application', 'purrfect-match' ), 'number', __( 'The most pets one adoption application can include. A foster application names one pet at most.', 'purrfect-match' ) ),
-			'applications_paused_message' => array( __( 'Adoption paused message', 'purrfect-match' ), 'text', __( 'Shown instead of Apply while the Adoption form is Off.', 'purrfect-match' ) ),
-			'adoption_prefill_param'      => array( __( 'Hosted form prefill field', 'purrfect-match' ), 'text', __( 'Link mode only. The query parameter your form uses to prefill a field, e.g. prefill_Pets for an Airtable field named Pets, or entry.1234567 for Google Forms. Apply then fills it with the selected pets, as "Name (ID 123), …". Leave empty to open the form unprefilled.', 'purrfect-match' ) ),
+			'applications_paused_message' => $adoption['applications_paused_message'],
+			'adoption_prefill_param'      => $adoption['adoption_prefill_param'],
 			'pending_locked'              => array( __( 'Adoption pending', 'purrfect-match' ), 'checkbox', __( 'Pets with an approved adoption application show "Adoption pending". Tick to also stop visitors selecting them; otherwise they can still apply (as a backup).', 'purrfect-match' ) ),
-			'adoption_wording'            => array( __( 'Adoption questions', 'purrfect-match' ), 'wording', __( 'Change how each question in the built-in Adoption form is worded. Leave a box empty to keep the default (shown in grey). Questions and choices themselves can\'t be added or removed.', 'purrfect-match' ) ),
+			'adoption_wording'            => $adoption['adoption_wording'],
 			'application_retention_days'  => array( __( 'Keep closed applications for (days)', 'purrfect-match' ), 'number', __( 'Approved, declined and withdrawn applications are deleted automatically this many days after they were closed (30 to 3650).', 'purrfect-match' ) ),
-			'adoption_recipients'         => array( __( 'Email new Adoption applications to', 'purrfect-match' ), 'text', __( 'Up to 5 addresses, separated by commas. Empty: the site admin email. Emails name the applicant and pets and link here; the answers stay on this site.', 'purrfect-match' ) ),
+			'adoption_recipients'         => $adoption['adoption_recipients'],
 			'visitor_address'             => array( __( 'Site is behind a proxy', 'purrfect-match' ), 'address', __( 'Built-in forms take 10 applications an hour from one address. Behind Cloudflare or another proxy, every visitor can look like the same address, so one busy hour blocks everyone. Choose your proxy only if you use one: otherwise a visitor could fake an address to get past the limit.', 'purrfect-match' ) ),
-			'foster_form_mode'            => array( __( 'Foster form', 'purrfect-match' ), 'form_mode', __( 'Off pauses foster applications and shows the Foster paused message. Link sends visitors to your Foster form URL. Built-in shows a step-by-step application on this site and keeps each one as a private Application. A foster application can name one pet, or none.', 'purrfect-match' ) ),
-			'foster_form_url'             => array( __( 'Foster form URL', 'purrfect-match' ), 'url', __( 'Link mode only. Your hosted foster form, opened with ?pet=Name&pet_id=… when a visitor offers to foster a particular pet.', 'purrfect-match' ) ),
-			'foster_prefill_param'        => array( __( 'Foster form prefill field', 'purrfect-match' ), 'text', __( 'Link mode only. As the Adoption prefill field, for your foster form. Leave empty to open the form unprefilled.', 'purrfect-match' ) ),
-			'foster_paused_message'       => array( __( 'Foster paused message', 'purrfect-match' ), 'text', __( 'Shown instead of the foster form while the Foster form is Off.', 'purrfect-match' ) ),
-			'foster_wording'              => array( __( 'Foster questions', 'purrfect-match' ), 'wording', __( 'Change how each question in the built-in Foster form is worded. Leave a box empty to keep the default (shown in grey). Questions and choices themselves can\'t be added or removed.', 'purrfect-match' ) ),
-			'foster_recipients'           => array( __( 'Email new Foster applications to', 'purrfect-match' ), 'text', __( 'Up to 5 addresses, separated by commas. Empty: the site admin email.', 'purrfect-match' ) ),
 		);
+
+		foreach ( self::application_types() as $type ) {
+			$applications_fields += Purrfect_Match_Application_Types::settings_fields( $type );
+		}
 
 		$this->add_fields( 'pm_section_applications', $applications_fields );
 
@@ -1160,30 +1152,14 @@ class Purrfect_Match_Settings {
 		// Applications module.
 		$out['applications']                = empty( $input['applications'] ) ? 0 : 1;
 		$out['pending_locked']              = empty( $input['pending_locked'] ) ? 0 : 1;
-		$prefill                            = isset( $input['adoption_prefill_param'] ) && is_scalar( $input['adoption_prefill_param'] ) ? sanitize_text_field( (string) $input['adoption_prefill_param'] ) : '';
-		$out['adoption_prefill_param']      = trim( mb_substr( $prefill, 0, 100 ) ); // Cut, then trim; encoded where used.
 		$address                            = isset( $input['visitor_address'] ) && is_scalar( $input['visitor_address'] ) ? (string) $input['visitor_address'] : '';
 		$out['visitor_address']             = array_key_exists( $address, self::ADDRESS_HEADERS ) ? $address : '';
 		$out['listing_page']                = isset( $input['listing_page'] ) && is_scalar( $input['listing_page'] ) ? absint( $input['listing_page'] ) : 0;
-		$mode                               = isset( $input['adoption_form_mode'] ) && is_scalar( $input['adoption_form_mode'] ) ? (string) $input['adoption_form_mode'] : '';
-		$out['adoption_form_mode']          = in_array( $mode, self::form_modes(), true ) ? $mode : $defaults['adoption_form_mode'];
 		$out['shortlist_cap']               = isset( $input['shortlist_cap'] ) ? max( 1, min( self::SHORTLIST_CAP_MAX, absint( $input['shortlist_cap'] ) ) ) : $defaults['shortlist_cap'];
-		$paused                             = isset( $input['applications_paused_message'] ) ? sanitize_text_field( $input['applications_paused_message'] ) : '';
-		$out['applications_paused_message'] = '' !== $paused ? $paused : $defaults['applications_paused_message'];
 		$out['application_retention_days']  = isset( $input['application_retention_days'] ) ? max( self::RETENTION_MIN, min( self::RETENTION_MAX, absint( $input['application_retention_days'] ) ) ) : $defaults['application_retention_days'];
-		$out['adoption_wording']            = self::sanitize_wording( Purrfect_Match_Questions::TYPE_ADOPTION, isset( $input['adoption_wording'] ) ? $input['adoption_wording'] : array() );
-		$out['adoption_recipients']         = implode( ', ', self::parse_recipients( isset( $input['adoption_recipients'] ) ? $input['adoption_recipients'] : '' ) );
-
-		// Foster: each setting cleaned exactly as its Adoption counterpart.
-		$prefill                      = isset( $input['foster_prefill_param'] ) && is_scalar( $input['foster_prefill_param'] ) ? sanitize_text_field( (string) $input['foster_prefill_param'] ) : '';
-		$out['foster_prefill_param']  = trim( mb_substr( $prefill, 0, 100 ) );
-		$mode                         = isset( $input['foster_form_mode'] ) && is_scalar( $input['foster_form_mode'] ) ? (string) $input['foster_form_mode'] : '';
-		$out['foster_form_mode']      = in_array( $mode, self::form_modes(), true ) ? $mode : $defaults['foster_form_mode'];
-		$out['foster_form_url']       = esc_url_raw( isset( $input['foster_form_url'] ) && is_scalar( $input['foster_form_url'] ) ? (string) $input['foster_form_url'] : $defaults['foster_form_url'] );
-		$paused                       = isset( $input['foster_paused_message'] ) ? sanitize_text_field( $input['foster_paused_message'] ) : '';
-		$out['foster_paused_message'] = '' !== $paused ? $paused : $defaults['foster_paused_message'];
-		$out['foster_wording']        = self::sanitize_wording( Purrfect_Match_Questions::TYPE_FOSTER, isset( $input['foster_wording'] ) ? $input['foster_wording'] : array() );
-		$out['foster_recipients']     = implode( ', ', self::parse_recipients( isset( $input['foster_recipients'] ) ? $input['foster_recipients'] : '' ) );
+		foreach ( self::application_types() as $type ) {
+			$out += Purrfect_Match_Application_Types::sanitize_settings( $type, $input );
+		}
 
 		// Cache lifetime (minutes).
 		$cache_minutes        = isset( $input['cache_minutes'] ) ? absint( $input['cache_minutes'] ) : $defaults['cache_minutes'];
@@ -1201,7 +1177,6 @@ class Purrfect_Match_Settings {
 
 		// URLs.
 		$out['org_website']          = esc_url_raw( isset( $input['org_website'] ) ? $input['org_website'] : $defaults['org_website'] );
-		$out['adoption_form_url']    = esc_url_raw( isset( $input['adoption_form_url'] ) ? $input['adoption_form_url'] : $defaults['adoption_form_url'] );
 		$out['adoptapet_url']        = esc_url_raw( isset( $input['adoptapet_url'] ) ? $input['adoptapet_url'] : $defaults['adoptapet_url'] );
 		$out['petfinder_member_url'] = esc_url_raw( isset( $input['petfinder_member_url'] ) ? $input['petfinder_member_url'] : $defaults['petfinder_member_url'] );
 		$out['api_base']             = esc_url_raw( isset( $input['api_base'] ) ? $input['api_base'] : $defaults['api_base'] );
