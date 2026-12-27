@@ -438,7 +438,7 @@
 	margin: 0;
 	padding-block: calc(var(--pm-unit) * .65);
 	padding-inline: calc(var(--pm-unit) * .8) calc(var(--pm-unit) * 2.35);
-	border: 1px solid var(--pm-line);
+	border: 1px solid var(--pm-subtle);
 	border-radius: calc(var(--pm-unit) * .7);
 	background-color: #fff;
 	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235c574f' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important;
@@ -453,7 +453,7 @@
 }
 
 /* Theme select:focus / :hover styles must not repaint the filter. */
-.pm-wrap .pm-select:focus { border-color: var(--pm-line); }
+.pm-wrap .pm-select:focus { border-color: var(--pm-subtle); }
 .pm-wrap .pm-select:hover { border-color: rgba(var(--pm-brand-rgb), .55); }
 .pm-wrap .pm-select:is(:hover, :focus) { background-color: #fff; color: var(--pm-ink); box-shadow: none; }
 [dir="rtl"] .pm-wrap .pm-select,
@@ -1056,7 +1056,6 @@
 	.pm-wrap.pm-filters-fold .pm-controls-head > div:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
 	.pm-wrap.pm-filters-folded .pm-meta { margin-top: calc(var(--pm-unit) * .4); padding-top: 0; border-top: 0; }
 	.pm-wrap .pm-banner-row { grid-template-columns: minmax(0, 1fr); }
-	.pm-wrap .pm-banner-intro { position: relative; z-index: 1; }
 	.pm-wrap .pm-eyebrow { margin-bottom: calc(var(--pm-unit) * .55); }
 	.pm-wrap .pm-hero-mark { display: none; }
 	.pm-wrap .pm-title { max-width: 13ch; font-size: clamp(calc(var(--pm-unit) * 2), 10.5cqi, calc(var(--pm-unit) * 2.65)); }
@@ -1247,7 +1246,7 @@
 	line-height: 1.4;
 }
 .pm-wrap.pm-wrap textarea.pm-input { min-height: calc(var(--pm-unit) * 6); resize: vertical; }
-.pm-wrap .pm-apply-form .pm-select { border-color: var(--pm-subtle); font-size: var(--pm-unit); }
+.pm-wrap .pm-apply-form .pm-select { font-size: var(--pm-unit); }
 .pm-wrap .pm-apply-form [aria-invalid="true"] { border-color: var(--pm-danger); box-shadow: 0 0 0 1px var(--pm-danger); }
 .pm-wrap .pm-apply-error { margin: calc(var(--pm-unit) * .35) 0 0; color: var(--pm-danger); font-size: calc(var(--pm-unit) * .875); font-weight: 750; }
 .pm-wrap .pm-apply-alert {

@@ -18,7 +18,8 @@ const publicCode = css + js + template;
 const failures = [];
 const must = ( ok, why ) => ok || failures.push( why );
 
-// Names a site's own CSS or script may use.
+// Names a site's own CSS or script may use. (pm-paw, the paw beside each name,
+// was retired on purpose: see DESIGN.md, "Decoration says something or goes".)
 for ( const hook of [ 'data-pm-config', 'data-pm-grid', 'data-pm-filter', 'data-pm-count', 'data-pm-status', 'data-pm-chips', 'data-pm-more', 'data-pm-action' ] ) {
 	must( js.includes( hook ) && template.includes( hook ), `the hook ${ hook } is gone from the template or the script` );
 }
