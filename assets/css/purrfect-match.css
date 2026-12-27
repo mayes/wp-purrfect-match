@@ -1098,7 +1098,16 @@
 	.pm-wrap .pm-body { padding: calc(var(--pm-unit) * 1.45) calc(var(--pm-unit) * 1.5) calc(var(--pm-unit) * 1.3); }
 }
 
+.pm-wrap .pm-filter-toggle { display: none; }
+
 @container pm-widget (max-width: 35em) {
+	.pm-wrap .pm-filter-toggle { display: inline-flex; }
+	.pm-wrap .pm-filter-toggle[aria-expanded="true"] { border-color: var(--pm-ink); }
+	/* Not while one is in use: turning a phone must not take the focus away. */
+	.pm-wrap.pm-filters-folded .pm-filters:not(:focus-within) { display: none; }
+	/* The button names the section on screen; the heading stays for screen readers. */
+	.pm-wrap.pm-filters-fold .pm-controls-head > div:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+	.pm-wrap.pm-filters-folded .pm-meta { margin-top: calc(var(--pm-unit) * .4); padding-top: 0; border-top: 0; }
 	.pm-wrap .pm-banner-row { grid-template-columns: minmax(0, 1fr); }
 	.pm-wrap .pm-banner-intro { position: relative; z-index: 1; }
 	.pm-wrap .pm-eyebrow { margin-bottom: calc(var(--pm-unit) * .55); }
@@ -1119,6 +1128,7 @@
 	.pm-wrap .pm-controls-head > div:first-child { min-width: 0; }
 	.pm-wrap .pm-controls-hint { display: none; }
 	.pm-wrap .pm-actions { width: auto; flex: 0 1 auto; min-width: 0; justify-content: flex-end; }
+	.pm-wrap.pm-filters-fold .pm-actions { flex: 1 1 auto; justify-content: flex-start; }
 	.pm-wrap .pm-actions .pm-btn { flex: 0 0 auto; padding-inline: calc(var(--pm-unit) * .7); }
 	.pm-wrap .pm-controls { margin: calc(var(--pm-unit) * -1.8) calc(var(--pm-unit) * .55) 0; padding: calc(var(--pm-unit) * .82); }
 	.pm-wrap .pm-filters { grid-template-columns: minmax(0, 1fr); gap: calc(var(--pm-unit) * .45); margin-top: calc(var(--pm-unit) * .55); }
