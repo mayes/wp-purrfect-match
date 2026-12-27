@@ -15,11 +15,15 @@ This is a standard WordPress plugin with **no build step** — edit the PHP, CSS
 and JS directly and test in a WordPress install (drop the folder into
 `wp-content/plugins/`).
 
-- **PHP** follows the WordPress Coding Standards; every file guards against
-  direct access and escapes/sanitizes at the boundary.
+- **PHP** follows the WordPress Coding Standards (`bash tools/coding-standards/run.sh`
+  checks; it needs Composer); every file guards against direct access and
+  escapes/sanitizes at the boundary.
 - **JavaScript** is dependency-free and ES5-compatible (no framework, no
   transpile) so it runs anywhere WordPress does.
 - **CSS** is hand-written and uses the plugin's `.pm-` class namespace.
+
+[CODING_STANDARDS.md](CODING_STANDARDS.md) lists what reviewers look for beyond
+the automatic checks.
 
 Before opening a PR, lint what you changed and run the verifiers
 (PHP 7.0+ and Node 18+; see [tools/README.md](tools/README.md)):

@@ -1,0 +1,9 @@
+{
+	"description": "Development only: the checker behind tools/coding-standards/run.sh.",
+	"require": {
+		"wp-coding-standards/wpcs": "3.1.0"
+	},
+	"config": {
+		"allow-plugins": false
+	}
+}

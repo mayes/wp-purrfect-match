@@ -139,7 +139,8 @@ class Purrfect_Match_Application_Privacy {
 					),
 				)
 			);
-			$kept = 0;
+			$found = count( $ids );
+			$kept  = 0;
 			foreach ( $ids as $id ) {
 				// A delete WordPress refuses counts as kept, so the loop ends.
 				if ( self::closed_at( $id ) < $cutoff && wp_delete_post( $id, true ) ) {
@@ -149,10 +150,10 @@ class Purrfect_Match_Application_Privacy {
 				}
 			}
 			// Deleting shifts later pages up: only move on past kept ones.
-			if ( $kept === count( $ids ) ) {
+			if ( $found === $kept ) {
 				$page++;
 			}
-		} while ( count( $ids ) === self::BATCH );
+		} while ( self::BATCH === $found );
 		return $deleted;
 	}
 

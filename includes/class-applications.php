@@ -377,7 +377,7 @@ class Purrfect_Match_Applications {
 		}
 
 		// Sent again after a lost reply: the same form with the same answers
-		// is one Application, already saved. (Changed answers are a new one.)
+		// is one Application, already saved. Changed answers are a new one.
 		$repeat_key = $this->repeat_key( $request, $named );
 		$earlier    = '' !== $repeat_key ? get_transient( $repeat_key ) : false;
 		if ( is_array( $earlier ) ) {

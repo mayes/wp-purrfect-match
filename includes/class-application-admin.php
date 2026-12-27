@@ -477,7 +477,7 @@ class Purrfect_Match_Application_Admin {
 		if ( wp_is_post_autosave( $post_id ) || wp_is_post_revision( $post_id ) ) {
 			return;
 		}
-		$nonce = self::field( $_POST, 'pm_review_nonce' );
+		$nonce = self::field( $_POST, 'pm_review_nonce' ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- this is the nonce, checked next.
 		if ( '' === $nonce || ! wp_verify_nonce( $nonce, 'pm_review_' . $post_id ) || ! current_user_can( self::CAP ) ) {
 			return;
 		}

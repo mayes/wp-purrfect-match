@@ -20,7 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 class Purrfect_Match_Application_Export {
 
-	/** admin-post.php action. */
+	/** The admin-post.php action. */
 	const ACTION = 'pm_export_applications';
 
 	/** Nonce action for the list export (a single export uses "pm_export_<id>"). */

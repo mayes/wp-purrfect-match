@@ -361,8 +361,7 @@ class Purrfect_Match_Pet_Pages {
 	}
 
 	/**
-	 * Featured Pets: the pick first, filled up with the newest.
-	 *
+	 * Featured Pets: the pick first, filled up with the newest. By pick:
 	 *   newest:  most recently taken in.
 	 *   longest: waiting longest.
 	 *   foster:  needing a foster.
@@ -798,7 +797,7 @@ class Purrfect_Match_Pet_Pages {
 				'post_status'    => $status,
 				'posts_per_page' => 1,
 				'fields'         => 'ids',
-				'meta_query'     => array( array( 'key' => Purrfect_Match_Pets::key( 'id' ), 'value' => (string) $pawlytics_id, 'compare' => '=' ) ),
+				'meta_query'     => array( array( 'key' => Purrfect_Match_Pets::key( 'id' ), 'value' => (string) $pawlytics_id, 'compare' => '=' ) ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- one Pet, by its id.
 			)
 		);
 		return $ids ? (int) $ids[0] : 0;
