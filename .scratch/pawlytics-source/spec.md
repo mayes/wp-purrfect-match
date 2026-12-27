@@ -62,7 +62,7 @@ A site can choose Pawlytics as its **Listing source**. WordPress then reads the 
   - Read the change feed's starting cursor before the full read, so nothing that changes during the sync is missed.
   - Work a few pages per run, saving the cursor between runs.
   - On a 429, stop and reschedule using Retry-After.
-  - A scheduled run (cron) plus a "Sync now" button; settings show "last synced" and any error. Only adoptable, in-foster and recently adopted Pets are copied in full; others are tracked by id.
+  - A scheduled run (cron) plus a "Sync now" button; settings show "last synced" and any error. Only adoptable, in-foster and recently adopted Pets are copied in full; others are tracked by id. Pets adopted before the site used Pawlytics (the last 90 days) are added only when staff press "Add recent adoptions", because each gets a public page.
   - Pawlytics down: leave the last-synced posts as they are. Never fall back to Petfinder.
 - **Widget data path (ADR 0010).** With Pawlytics as the source, the server prints the Widget's data from Pet posts in the Card shape the Shared cache already uses, plus new fields (Good-with flags, Sex, real age, gallery, Pet page link). The Widget script only gains fields. WordPress also prints plain server-rendered links to every Pet page. Cards link to Pet pages instead of Petfinder. Applications' staff screens link a Pet to its Pet page instead of a Petfinder listing.
 - **Pet pages.** A `the_content` filter adds a details panel (good-with flags, sex, age, fee, gallery, Apply button, Adoption pending badge) so it works in classic and block themes without template files. Title, share image and meta description come from the post, so SEO plugins and share previews just work.

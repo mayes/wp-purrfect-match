@@ -115,7 +115,7 @@ A **Pet** named on an Approved Adoption **Application** (an approved Foster one 
 _Avoid_: Reserved, on hold, adopted
 
 **Sync**:
-The scheduled copy of a Pawlytics **Organization**'s allow-listed Pet fields into **Pet** posts. It is the only code that writes Pawlytics data, and it never touches fields staff edit.
+The scheduled copy of a Pawlytics **Organization**'s allow-listed Pet fields into **Pet** posts. It also adds recent adoptions when staff ask. It is the only code that writes Pawlytics data, and it never touches fields staff edit.
 _Avoid_: Import, refresh (a **Refresher** fills the **Shared cache** for Petfinder)
 
 **Site number**:

@@ -104,6 +104,8 @@ Extra shortcodes and attributes (Pawlytics only):
   this Pet** on the pet's screen); `limit` sets how many (default 4, at most 12).
 * `[purrfect_match_adopted]` — the Adopted gallery of Success stories (`limit`,
   `title`, `fallback`); `show="memorial"` lists only memorials staff publish.
+  It fills as pets are adopted. To start it off, press **Add recent adoptions**,
+  by Sync now: it publishes a page for each pet adopted in the last 90 days.
 * `[purrfect_match_org]` — your organization's details from Pawlytics (`show`
   picks fields: logo, name, about, mission, phone, email, website, address;
   `fallback`).
@@ -300,7 +302,8 @@ API key (in an Authorization header) and the query that request needs (a pet
 status, a page size and a paging cursor, or a change-feed cursor). It calls
 `/organization` (Test connection, and with each full sync), `/changes` (every
 15 minutes, and at the start of each full sync), `/pets` (each full sync: Sync
-now and daily; and for Site numbers, daily and after Sync now) and
+now and daily; for Site numbers, daily and after Sync now; and when you press
+Add recent adoptions) and
 `/pets/{id}` (for pets that changed or left the listing). No visitor data is
 sent. Pet photos load in visitors' browsers from the image links Pawlytics
 provides. Use of Pawlytics is subject to your agreement with Pawlytics (see
