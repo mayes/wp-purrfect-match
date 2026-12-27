@@ -16,7 +16,7 @@
  *                                        without unfiltered_html (tags stripped, a bare & saved as &amp;)
  *   $GLOBALS['pm_wp']['insert_fails']    true: wp_insert_post returns a WP_Error
  *   $GLOBALS['pm_wp']['meta_fails']      true: wp_insert_post saves the post but not its meta_input
- *   $GLOBALS['pm_wp']['transients']      transients (get/set/delete_transient)
+ *   $GLOBALS['pm_wp']['transients']      transients (get/set/delete_transient), and their lifetimes in ['transient_expiry']
  *   $GLOBALS['pm_wp']['meta'][ id ][ key ] list of values (get/add/update_post_meta)
  *   $GLOBALS['pm_wp']['meta_boxes']      meta boxes added, and removed ones as 'removed:<id>'
  *   $GLOBALS['pm_wp']['user']            current user: array( 'id' => int, 'name' => string )
@@ -51,9 +51,7 @@
  * Nonces: wp_nonce_field( $action ) prints "nonce:<action>", the only value
  * wp_verify_nonce( $value, $action ) accepts for that action.
  *
- * Older verifiers still carry their own stand-ins; moving them here is
- * `.scratch/backfill-2/issues/03-shared-wordpress-stand-ins.md`. Each stand-in
- * is guarded so a verifier that defines its own first still loads this file.
+ * Every PHP verifier uses this file; none defines a WordPress function itself.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -735,8 +733,9 @@ if ( ! function_exists( 'get_transient' ) ) {
 	}
 }
 if ( ! function_exists( 'set_transient' ) ) {
-	function set_transient( $name, $value ) {
-		$GLOBALS['pm_wp']['transients'][ $name ] = $value;
+	function set_transient( $name, $value, $expiration = 0 ) {
+		$GLOBALS['pm_wp']['transients'][ $name ]       = $value;
+		$GLOBALS['pm_wp']['transient_expiry'][ $name ] = $expiration;
 		return true;
 	}
 }

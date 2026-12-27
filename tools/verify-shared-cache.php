@@ -3,9 +3,7 @@
  * CLI checks for the Shared cache REST endpoint, driven through the callbacks
  * the route registers (read, write, permission), the way WordPress calls them.
  *
- * WordPress itself is not loaded: the functions the endpoint uses are stubbed
- * below with minimal stand-ins (an in-memory stub of the transients API, a
- * settable capability, a URL cleaner that keeps only http/https links).
+ * WordPress itself is not loaded: tools/wp-stubs.php stands in for it.
  * Covers the endpoint's own capability check; the REST nonce for cookie logins
  * is enforced by WordPress core before the endpoint runs.
  *
@@ -16,36 +14,8 @@ if ( 'cli' !== PHP_SAPI ) {
 	exit( 2 );
 }
 
-define( 'ABSPATH', __DIR__ . DIRECTORY_SEPARATOR );
-define( 'MINUTE_IN_SECONDS', 60 );
-
-/* ---- WordPress stand-ins -------------------------------------------- */
-
-$GLOBALS['pm_test'] = array(
-	'transients' => array(),
-	'expiry'     => array(),
-	'caps'       => array(),
-	'options'    => array(),
-	'routes'     => array(),
-);
-
-class WP_REST_Response {
-	public $data;
-	public $status;
-	public function __construct( $data = null, $status = 200 ) {
-		$this->data   = $data;
-		$this->status = $status;
-	}
-}
-
-class WP_Error {
-	public $code;
-	public $data;
-	public function __construct( $code = '', $message = '', $data = array() ) {
-		$this->code = $code;
-		$this->data = $data;
-	}
-}
+require __DIR__ . '/report.php';
+require __DIR__ . '/wp-stubs.php';
 
 class PM_Test_Request {
 	private $params;
@@ -57,62 +27,6 @@ class PM_Test_Request {
 	}
 }
 
-function add_action() {}
-function __return_true() {
-	return true;
-}
-function __( $text ) {
-	return $text;
-}
-function register_rest_route( $namespace, $route, $handlers ) {
-	$GLOBALS['pm_test']['routes'][ $namespace . $route ] = $handlers;
-}
-function current_user_can( $cap ) {
-	return in_array( $cap, $GLOBALS['pm_test']['caps'], true );
-}
-function get_transient( $name ) {
-	return array_key_exists( $name, $GLOBALS['pm_test']['transients'] ) ? $GLOBALS['pm_test']['transients'][ $name ] : false;
-}
-function set_transient( $name, $value, $expiration ) {
-	$GLOBALS['pm_test']['transients'][ $name ] = $value;
-	$GLOBALS['pm_test']['expiry'][ $name ]     = $expiration;
-	return true;
-}
-function get_option( $name, $default = false ) {
-	return array_key_exists( $name, $GLOBALS['pm_test']['options'] ) ? $GLOBALS['pm_test']['options'][ $name ] : $default;
-}
-function get_current_blog_id() {
-	return 1;
-}
-function wp_parse_args( $args, $defaults ) {
-	return array_merge( $defaults, (array) $args );
-}
-function absint( $value ) {
-	return abs( (int) $value );
-}
-// Like WordPress, a lone "<" (not starting a tag) becomes "&lt;", then tags are
-// stripped. The endpoint must not use these for Pet text (ADR 0004); the
-// stand-ins exist so the pre-1.8.2 behaviour fails an assertion, not a fatal.
-function pm_stub_html_clean( $value ) {
-	return strip_tags( preg_replace( '#<(?![a-zA-Z/!?])#', '&lt;', (string) $value ) );
-}
-function sanitize_text_field( $value ) {
-	return trim( preg_replace( '/[\r\n\t ]+/', ' ', pm_stub_html_clean( $value ) ) );
-}
-function sanitize_textarea_field( $value ) {
-	return trim( pm_stub_html_clean( $value ) );
-}
-function wp_check_invalid_utf8( $value ) {
-	return ( '' === $value || preg_match( '//u', $value ) ) ? $value : '';
-}
-function esc_url_raw( $url ) {
-	$url = trim( (string) $url );
-	return preg_match( '#^https?://#i', $url ) ? $url : '';
-}
-function trailingslashit( $value ) {
-	return rtrim( $value, '/\\' ) . '/';
-}
-
 require dirname( __DIR__ ) . '/includes/class-settings.php';
 require dirname( __DIR__ ) . '/includes/class-rest.php';
 require dirname( __DIR__ ) . '/includes/class-questions.php'; // Settings saves read the default question set.
@@ -120,8 +34,7 @@ require dirname( __DIR__ ) . '/includes/class-questions.php'; // Settings saves 
 /* ---- helpers --------------------------------------------------------- */
 
 function pm_cache_fail( $message ) {
-	fwrite( STDERR, 'SHARED CACHE FAILURE: ' . $message . "\n" );
-	exit( 1 );
+	pm_report_failure( 'SHARED CACHE', $message );
 }
 
 function pm_cache_assert( $condition, $message ) {
@@ -139,7 +52,7 @@ function pm_cache_same( $expected, $actual, $message ) {
 /** Save settings through the real sanitize callback, as the settings page does. */
 function pm_cache_save_settings( array $submitted ) {
 	$settings = new Purrfect_Match_Settings();
-	$GLOBALS['pm_test']['options'][ Purrfect_Match_Settings::OPTION ] = $settings->sanitize( $submitted );
+	$GLOBALS['pm_wp']['options'][ Purrfect_Match_Settings::OPTION ] = $settings->sanitize( $submitted );
 }
 
 /** Turn the Shared cache setting on or off (Cache lifetime 30 minutes). */
@@ -153,9 +66,9 @@ function pm_cache_set_shared( $on ) {
 }
 
 function pm_cache_reset( array $caps ) {
-	$GLOBALS['pm_test']['transients'] = array();
-	$GLOBALS['pm_test']['expiry']     = array();
-	$GLOBALS['pm_test']['caps']       = $caps;
+	$GLOBALS['pm_wp']['transients'] = array();
+	$GLOBALS['pm_wp']['transient_expiry']     = array();
+	$GLOBALS['pm_wp']['caps']       = $caps;
 	pm_cache_set_shared( true );
 }
 
@@ -163,7 +76,7 @@ function pm_cache_reset( array $caps ) {
 
 $endpoint = new Purrfect_Match_REST();
 $endpoint->register_routes();
-$route = $GLOBALS['pm_test']['routes'][ Purrfect_Match_REST::NS . '/pets' ];
+$route = $GLOBALS['pm_wp']['routes'][ Purrfect_Match_REST::NS . '/pets' ];
 pm_cache_assert( is_array( $route ) && 2 === count( $route ), 'the pets route must register a read and a write handler' );
 $read  = null;
 $write = null;
@@ -212,7 +125,7 @@ foreach ( array( array( '', array() ), array( $key, 'not a list' ), array( $key,
 	$result = pm_cache_put( $write, $bad[0], $bad[1] );
 	pm_cache_assert( $result instanceof WP_Error && 400 === $result->data['status'], 'a malformed write must be rejected with 400' );
 }
-pm_cache_same( array(), $GLOBALS['pm_test']['transients'], 'a rejected write must store nothing' );
+pm_cache_same( array(), $GLOBALS['pm_wp']['transients'], 'a rejected write must store nothing' );
 
 /* Round trip: plain text survives exactly; unsafe parts are removed. */
 $pets = array(
@@ -285,7 +198,7 @@ pm_cache_same( 100, mb_strlen( $capped['cats'][0]['state'] ), 'the state must be
 /* At most 1000 Pets per entry; lifetime follows the Cache lifetime setting. */
 pm_cache_put( $write, $key, array_fill( 0, 1005, array( 'id' => 'x' ) ) );
 pm_cache_same( 1000, count( pm_cache_get( $read, $key )['cats'] ), 'an entry must hold at most 1000 Pets' );
-pm_cache_same( array( 30 * 60 ), array_values( $GLOBALS['pm_test']['expiry'] ), 'the entry must live for the Cache lifetime setting' );
+pm_cache_same( array( 30 * 60 ), array_values( $GLOBALS['pm_wp']['transient_expiry'] ), 'the entry must live for the Cache lifetime setting' );
 
 /* Different keys are stored separately. */
 pm_cache_put( $write, $key . '|other', array( array( 'id' => 'other' ) ) );
@@ -301,4 +214,4 @@ pm_cache_same( array( 'cats' => null ), pm_cache_get( $read, $key ), 'with the S
 pm_cache_set_shared( true );
 pm_cache_assert( pm_cache_allowed( $write ), 'turning the Shared cache back on must restore Refresher writes' );
 
-echo "SHARED CACHE VERIFICATION PASSED\n";
+pm_report_end( 'SHARED CACHE VERIFICATION PASSED' );

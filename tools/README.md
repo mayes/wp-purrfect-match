@@ -6,6 +6,9 @@ pull request (`.github/workflows/checks.yml`).
 
 ## Verifiers
 
+The PHP verifiers share their WordPress stand-ins (`wp-stubs.php`) and report every
+failure, not only the first (`report.php`).
+
 Run these from the repository root before committing (PHP 7.0+ with the mbstring and zip extensions, and Node 18+):
 
 | Command | Checks |

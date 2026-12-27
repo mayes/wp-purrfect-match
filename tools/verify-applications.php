@@ -10,12 +10,12 @@ if ( 'cli' !== PHP_SAPI ) {
 	exit( 2 );
 }
 
+require __DIR__ . '/report.php';
 require __DIR__ . '/wp-stubs.php';
 require dirname( __DIR__ ) . '/purrfect-match.php';
 
 function pm_apps_fail( $message ) {
-	fwrite( STDERR, 'APPLICATIONS FAILURE: ' . $message . "\n" );
-	exit( 1 );
+	pm_report_failure( 'APPLICATIONS', $message );
 }
 
 function pm_apps_same( $expected, $actual, $message ) {
@@ -1692,4 +1692,4 @@ $r_erased  = call_user_func( $r_eraser['callback'], 'NEW@example.test', 1 );
 pm_apps_true( true === $r_erased['items_removed'], 'the eraser removes a Foster applicant\'s application by email' );
 pm_apps_same( array( $r_open ), array_keys( $GLOBALS['pm_wp']['posts'] ), 'and only theirs' );
 
-echo "APPLICATIONS VERIFICATION PASSED\n";
+pm_report_end( 'APPLICATIONS VERIFICATION PASSED' );
