@@ -5,14 +5,14 @@
  * SQL, WP_Query, caching, the lock, and WordPress's own filters.
  */
 
-$pm_failures = array();
+// wp eval-file runs this inside a function, so shared state is named as global.
+$GLOBALS['pm_failures'] = array();
 function pm_smoke( $expected, $actual, $what ) {
-	global $pm_failures;
 	$ok = $expected === $actual;
 	echo ( $ok ? 'ok    ' : 'FAIL  ' ) . $what . "\n";
 	if ( ! $ok ) {
 		echo '      expected ' . var_export( $expected, true ) . "\n      got      " . var_export( $actual, true ) . "\n";
-		$pm_failures[] = $what;
+		$GLOBALS['pm_failures'][] = $what;
 	}
 }
 function pm_smoke_lock( $value ) {
@@ -53,7 +53,7 @@ pm_smoke( true, max( array_map( 'mb_strlen', array_column( $cards, 'bio' ) ) ) <
 // Adoptions: the gallery's own query and order.
 update_option( 'pm_smoke_adopted', 6 );
 $run = Purrfect_Match_Pawlytics_Sync::run();
-pm_smoke( array( true, 6 ), array( $run['ok'], $run['unpublished'] ?? null ), 'six adopted Pets leave the list' );
+pm_smoke( array( true, 144 ), array( $run['ok'], count( Purrfect_Match_Pet_Pages::cards( 'any' ) ) ), 'six adopted Pets leave the list' );
 pm_smoke( array( 'Smoke Pet 6', 'Smoke Pet 5', 'Smoke Pet 4' ), array_column( Purrfect_Match_Success_Stories::entries( 'adopted', 3 ), 'name' ), 'the gallery shows the latest adoptions first' );
 $pets = get_posts( array( 'post_type' => 'pm_pet', 'title' => 'Smoke Pet 6', 'numberposts' => 1 ) );
 wp_update_post( array( 'ID' => $pets[0]->ID, 'post_password' => 'secret' ) );
@@ -61,6 +61,13 @@ Purrfect_Match_Success_Stories::flush();
 pm_smoke( array( 'Smoke Pet 5', 'Smoke Pet 4', 'Smoke Pet 3' ), array_column( Purrfect_Match_Success_Stories::entries( 'adopted', 3 ), 'name' ), 'and leaves out one behind a password' );
 pm_smoke( 'ok', Purrfect_Match_Site_Numbers::refresh(), 'the Site numbers are counted' );
 pm_smoke( array( 6, 144 ), array( Purrfect_Match_Site_Numbers::figure( 'adopted', '2026' ), Purrfect_Match_Site_Numbers::figure( 'available' ) ), 'and are right' );
+
+// A second identical sync, with nobody logged in, writes nothing.
+wp_set_current_user( 0 );
+kses_init();
+$run = Purrfect_Match_Pawlytics_Sync::run();
+$run = Purrfect_Match_Pawlytics_Sync::run();
+pm_smoke( array( 0, 0 ), array( $run['created'] ?? null, $run['updated'] ?? null ), 'syncing the same Pets again changes nothing' );
 
 // Pet pages as visitors get them.
 $by_name = function ( $name ) {
@@ -73,6 +80,12 @@ $path = function ( $post ) {
 $page = pm_smoke_page( $path( $by_name( 'Smoke Pet 11' ) ) );
 pm_smoke( array( true, false ), array( false !== strpos( $page, '[pm_smoke_shortcode]' ) || false !== strpos( $page, '&#91;pm_smoke_shortcode&#93;' ), false !== strpos( $page, 'SHORTCODE-RAN' ) ), 'a shortcode in a Story shows as text and never runs' );
 pm_smoke( true, false !== strpos( $page, 'pm-pet-panel' ) && false !== strpos( $page, 'og:image' ) && false !== strpos( $page, 'application/ld+json' ), 'a Pet page has its details, share picture and structured data' );
+$old = $by_name( 'Smoke Pet 1' ); // Adopted, so never synced again: as an earlier version saved it.
+$wpdb->update( $wpdb->posts, array( 'post_content' => 'Old [pm_smoke_shortcode] story' ), array( 'ID' => $old->ID ) );
+clean_post_cache( $old->ID );
+update_post_meta( $old->ID, '_pm_pl_content_hash', md5( 'Old [pm_smoke_shortcode] story' ) );
+$page = pm_smoke_page( $path( $old ) );
+pm_smoke( array( true, false ), array( false !== strpos( $page, 'Old ' ), false !== strpos( $page, 'SHORTCODE-RAN' ) ), 'nor in a Story saved by an earlier version' );
 $locked = $by_name( 'Smoke Pet 20' );
 wp_update_post( array( 'ID' => $locked->ID, 'post_password' => 'secret' ) );
 $page = pm_smoke_page( $path( $locked ) );
@@ -81,5 +94,5 @@ $list = pm_smoke_page( '/adopt/' );
 pm_smoke( array( true, false ), array( false !== strpos( $list, 'Smoke Pet 21' ), false !== strpos( $list, 'Smoke Pet 20&quot;' ) ), 'and the list leaves that Pet out' );
 pm_smoke( 3, substr_count( pm_smoke_page( '/adopted/' ), 'pm-adopted-link' ), 'the Adopted gallery page shows three' );
 
-echo $pm_failures ? count( $pm_failures ) . " SMOKE TEST FAILURE(S)\n" : "WORDPRESS SMOKE TEST PASSED\n";
-exit( $pm_failures ? 1 : 0 );
+echo $GLOBALS['pm_failures'] ? count( $GLOBALS['pm_failures'] ) . " SMOKE TEST FAILURE(S)\n" : "WORDPRESS SMOKE TEST PASSED\n";
+exit( $GLOBALS['pm_failures'] ? 1 : 0 );
