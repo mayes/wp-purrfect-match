@@ -314,7 +314,7 @@ class Purrfect_Match {
 		);
 
 		// A Pet page always prints this plugin's markup.
-		if ( is_singular( Purrfect_Match_Pawlytics_Sync::POST_TYPE ) ) {
+		if ( is_singular( Purrfect_Match_Pets::POST_TYPE ) ) {
 			wp_enqueue_style( 'purrfect-match' );
 			return;
 		}

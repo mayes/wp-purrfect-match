@@ -126,7 +126,7 @@ if ( $on( 'teaser' ) ) {
 	$atts = array( 'needs_foster' => 1, 'title' => 'Cats needing a foster', 'eyebrow' => 'Foster' );
 }
 if ( $on( 'petpage' ) ) {
-	$mochi = get_posts( array( 'post_type' => Purrfect_Match_Pawlytics_Sync::POST_TYPE, 'posts_per_page' => 1, 'meta_query' => array( array( 'key' => '_pm_pl_id', 'value' => 'pet-0' ) ) ) );
+	$mochi = get_posts( array( 'post_type' => Purrfect_Match_Pets::POST_TYPE, 'posts_per_page' => 1, 'meta_query' => array( array( 'key' => '_pm_pl_id', 'value' => 'pet-0' ) ) ) );
 	$post  = get_post( $mochi[0] );
 	if ( $adopted ) {
 		update_post_meta( $post->ID, Purrfect_Match_Success_Stories::META_TEXT, "Mochi now rules a sunny flat with two windowsills of her own.\nShe still greets every visitor at the door." );

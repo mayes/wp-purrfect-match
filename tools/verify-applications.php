@@ -350,7 +350,7 @@ $applications->register_post_type();
 $type_args = $GLOBALS['pm_wp']['post_types'][ Purrfect_Match_Applications::POST_TYPE ];
 pm_apps_true( false === $type_args['public'] && false === $type_args['publicly_queryable'] && false === $type_args['show_in_rest'] && true === $type_args['exclude_from_search'], 'Applications must be private: not public, not queryable, not in the REST API' );
 pm_apps_same( false, $type_args['can_export'], 'nor in WordPress\'s own export, which skips the review capability' );
-pm_apps_true( 'pm_pet' !== Purrfect_Match_Application_Admin::PET_VAR && Purrfect_Match_Pawlytics_Sync::POST_TYPE !== Purrfect_Match_Application_Admin::PET_VAR, 'the list\'s Pet filter must not share the Pet page query variable' );
+pm_apps_true( 'pm_pet' !== Purrfect_Match_Application_Admin::PET_VAR && Purrfect_Match_Pets::POST_TYPE !== Purrfect_Match_Application_Admin::PET_VAR, 'the list\'s Pet filter must not share the Pet page query variable' );
 
 // The Widget gets what the form needs, and nothing about anyone.
 list( $html, $config ) = pm_apps_render();

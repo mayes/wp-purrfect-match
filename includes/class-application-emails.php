@@ -205,7 +205,7 @@ class Purrfect_Match_Application_Emails {
 		foreach ( Purrfect_Match_Pawlytics_Sync::source_is_pawlytics() ? $pets : array() as $pet ) {
 			$post_id = Purrfect_Match_Pet_Pages::post_for( $pet['id'] );
 			if ( $post_id ) {
-				$names[] = self::line( Purrfect_Match_Pet_Pages::title( $post_id ) );
+				$names[] = self::line( Purrfect_Match_Pets::name( $post_id ) );
 			}
 		}
 		return count( $names ) === count( $pets ) ? implode( ', ', $names ) : _n( 'the pet you chose', 'the pets you chose', count( $pets ), 'purrfect-match' );
