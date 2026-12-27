@@ -26,7 +26,7 @@ function pm_smoke_record( $n, $status = 'adoptable' ) {
 			'species'     => 12 === $n ? 'Guinea Pig' : 'cat',
 			'breed'       => array( 'Tabby' ),
 			'gender'      => 'Female',
-			'images'      => array( array( 'index' => 1, 'url_256' => $photo, 'url_640' => $photo, 'url_1080' => $photo ) ),
+			'images'      => 13 === $n ? array( array( 'index' => 1, 'url_256' => 'javascript:alert(1)', 'url_640' => 'javascript:alert(1)', 'url_1080' => 'javascript:alert(1)' ) ) : array( array( 'index' => 1, 'url_256' => $photo, 'url_640' => $photo, 'url_1080' => $photo ) ),
 		),
 	);
 }
@@ -73,12 +73,10 @@ add_filter(
 	3
 );
 
-add_filter(
-	'wp_mail',
-	function ( $mail ) {
-		$sent   = get_option( 'pm_smoke_mail', array() );
-		$sent[] = $mail['subject'];
-		update_option( 'pm_smoke_mail', $sent );
-		return $mail;
-	}
-);
+// WordPress lets a plugin replace wp_mail(): the subject is kept and nothing is sent.
+function wp_mail( $to, $subject, $message, $headers = '', $attachments = array() ) {
+	$sent   = get_option( 'pm_smoke_mail', array() );
+	$sent[] = $subject;
+	update_option( 'pm_smoke_mail', $sent );
+	return true;
+}

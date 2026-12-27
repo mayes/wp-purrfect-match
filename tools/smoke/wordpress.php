@@ -86,6 +86,7 @@ clean_post_cache( $old->ID );
 update_post_meta( $old->ID, '_pm_pl_content_hash', md5( 'Old [pm_smoke_shortcode] story' ) );
 $page = pm_smoke_page( $path( $old ) );
 pm_smoke( array( true, false ), array( false !== strpos( $page, 'Old ' ), false !== strpos( $page, 'SHORTCODE-RAN' ) ), 'nor in a Story saved by an earlier version' );
+pm_smoke( false, strpos( pm_smoke_page( $path( $by_name( 'Smoke Pet 13' ) ) ), 'javascript:' ), 'an unsafe photo address never reaches a Pet page' );
 $locked = $by_name( 'Smoke Pet 20' );
 wp_update_post( array( 'ID' => $locked->ID, 'post_password' => 'secret' ) );
 $page = pm_smoke_page( $path( $locked ) );

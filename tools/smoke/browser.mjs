@@ -32,19 +32,24 @@ await check( 'the list shows its first twelve Cards, on screen and with their ph
 	assert.equal( await cards.count(), 12 );
 	const box = await cards.first().boundingBox();
 	assert.ok( box && box.width > 200 && box.height > 200, 'the first Card has a real size' );
+	assert.ok( await cards.first().evaluate( ( el ) => el.checkVisibility( { opacityProperty: true, visibilityProperty: true } ) ), 'the first Card can be seen' );
 	await cards.first().scrollIntoViewIfNeeded();
 	await page.waitForFunction( () => { const img = document.querySelector( '.pm-card img' ); return img && img.complete && img.naturalWidth > 0; } );
 } );
 await check( 'nothing scrolls sideways on a phone', async () => {
 	assert.ok( await page.evaluate( () => document.documentElement.scrollWidth <= window.innerWidth ) );
 } );
-await check( 'every link is an ordinary web address', async () => {
-	const bad = await page.locator( '.pm-wrap a[href]' ).evaluateAll( ( links ) => links.map( ( a ) => a.href ).filter( ( href ) => ! /^https?:/.test( href ) ) );
-	assert.deepEqual( bad, [] );
-} );
 await check( 'Load more brings twelve more', async () => {
 	await page.locator( '[data-pm-action="more"]' ).click();
 	await page.waitForFunction( () => document.querySelectorAll( '.pm-card' ).length === 24 );
+} );
+await check( 'every link and picture has an ordinary web address, whatever Pawlytics sent', async () => {
+	while ( await page.locator( '[data-pm-action="more"]' ).isVisible() ) {
+		await page.locator( '[data-pm-action="more"]' ).click(); // Pet 13 has an unsafe photo address: show them all.
+	}
+	const used = await page.locator( '.pm-wrap a[href], .pm-wrap img' ).evaluateAll( ( all ) => all.map( ( el ) => el.href || el.src ) );
+	assert.ok( used.length > 140, 'every Card is there: ' + used.length );
+	assert.deepEqual( used.filter( ( address ) => ! /^https?:/.test( address ) ), [] );
 } );
 await check( 'two picks show in a bar at the bottom of the screen', async () => {
 	await page.locator( '[data-pm-select]' ).nth( 0 ).check();

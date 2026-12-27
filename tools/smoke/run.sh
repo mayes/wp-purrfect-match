@@ -53,9 +53,12 @@ if [ "$CODE" = 200 ]; then echo 'ok    Pet pages answer after turning the plugin
 wp plugin deactivate purrfect-match --quiet
 wp plugin uninstall purrfect-match --quiet
 LEFT="$(wp db query "SELECT CONCAT('option ', option_name) FROM wp_options WHERE (option_name LIKE '%purrfect%' OR option_name LIKE '%pm\\_%') AND option_name NOT LIKE 'pm\\_smoke%' UNION SELECT CONCAT('post ', ID) FROM wp_posts WHERE post_type IN ('pm_pet', 'pm_application') UNION SELECT CONCAT('meta ', meta_key) FROM wp_postmeta WHERE meta_key LIKE '\\_pm\\_%'" --skip-column-names)"
+if wp cap list administrator | grep '^pm_'; then LEFT="$LEFT a capability"; fi
+if wp cron event list --field=hook | grep -i purrfect; then LEFT="$LEFT a scheduled job"; fi
 if [ -z "$LEFT" ]; then echo 'ok    uninstalling leaves nothing behind'; else echo "FAIL  uninstalling leaves: $LEFT" | head -20; FAILED=1; fi
 
-# WordPress logged nothing about the plugin.
-if grep -i 'purrfect' "$SITE/wp-content/debug.log" 2>/dev/null; then echo 'FAIL  WordPress logged problems in the plugin (above)'; FAILED=1; else echo 'ok    no PHP notices from the plugin'; fi
+# WordPress logged nothing about the plugin (and was logging).
+wp eval 'error_log( "smoke test: the log works" );'
+if ! grep -q 'the log works' "$SITE/wp-content/debug.log"; then echo 'FAIL  WordPress kept no log to read'; FAILED=1; elif grep -i 'purrfect' "$SITE/wp-content/debug.log" 2>/dev/null; then echo 'FAIL  WordPress logged problems in the plugin (above)'; FAILED=1; else echo 'ok    no PHP notices from the plugin'; fi
 
 exit "$FAILED"

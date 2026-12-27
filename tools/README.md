@@ -21,6 +21,11 @@ Run these from the repository root before committing (PHP 7.0+ with the mbstring
 | `php tools/verify-pawlytics.php` | Pawlytics Listing source: the source setting, API key handling (never printed back, kept when blank, removable, wp-config override), Test connection (one request to one endpoint, every failure a fixed sentence), the allow-list mapper, the sync (create, update, no-op, staff edits kept, unpublish only after a complete read, rate limit, lock, page cap), the Pet post type and Sync now, the change-feed schedule (cursor first and saved last, a few pages a run, never unpublishing on doubt, 429 wait, atomic lock, cron on and off), the outcome table (adopted, died in care, returned, unknown, removed), the Needs a decision list and the staff flag on Applications, structured data on Pet pages (shape, escaping, only on published pages), real ages, the Sex and Good with filters, the Pet page gallery, organization details and `[purrfect_match_org]`, Site numbers and `[purrfect_match_stat]`, the Featured strip, the Adopted gallery and Success stories, the Widget served from Pet posts (Cards, plain Pet links, no Petfinder data on a Pawlytics site, the Pet page panel, Applications links). The JS contract in `verify-newest-sort.mjs` covers the Pawlytics branch and the per-source Shortlist. HTTP is stood in; every Pet, organization and key is invented. Uses the shared `tools/wp-stubs.php`. |
 | `php tools/verify-release-archive.php` | After `bash bin/build.sh`: the ZIP holds exactly the runtime files under `purrfect-match/`, each identical to HEAD, with agreeing versions. |
 
+`tools/smoke/run.sh` is CI's test on a real WordPress site, in a real browser: it
+installs the release ZIP and uses it as staff and visitors do (`checks.yml`, the
+WordPress jobs). Pawlytics is stood in and nothing outside the site is contacted.
+It wipes the database it is given, so don't point it at a site you keep.
+
 The `*.ps1` gates (Windows PowerShell) wrap the older checks plus design-pattern
 assertions; they do not run `verify-css.mjs`, `verify-shared-cache.php`, `verify-settings-sanitize.php`, `verify-applications.php` or `verify-pawlytics.php`.
 `verify-release-archive.ps1` is the Windows twin of `verify-release-archive.php`.
