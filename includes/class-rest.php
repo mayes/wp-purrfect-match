@@ -34,6 +34,9 @@ class Purrfect_Match_REST {
 	 */
 	const NS = 'purrfect-match/v1';
 
+	/** The longest Story, in characters, on a Card the server sends. */
+	const CARD_STORY = 600;
+
 	/**
 	 * Register hooks.
 	 *
@@ -177,7 +180,7 @@ class Purrfect_Match_REST {
 				'breed' => $this->plain_text( $cat, 'breed', 200 ),
 				'size'  => $this->plain_text( $cat, 'size', 100 ),
 				'age'   => $this->plain_text( $cat, 'age', 100 ),
-				'bio'   => $this->plain_text( $cat, 'bio', 600, true ),
+				'bio'   => $this->plain_text( $cat, 'bio', self::CARD_STORY, true ),
 				'city'  => $this->plain_text( $cat, 'city', 200 ),
 				'state' => $this->plain_text( $cat, 'state', 100 ),
 				'photo' => isset( $cat['photo'] ) ? esc_url_raw( (string) $cat['photo'] ) : '',

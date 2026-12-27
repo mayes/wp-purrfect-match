@@ -52,7 +52,7 @@ class Purrfect_Match_Pet_Pages {
 	 * @return int[]
 	 */
 	protected static function post_ids() {
-		return get_posts(
+		$ids = get_posts(
 			array(
 				'post_type'      => Purrfect_Match_Pawlytics_Sync::POST_TYPE,
 				'post_status'    => 'publish',
@@ -63,6 +63,8 @@ class Purrfect_Match_Pet_Pages {
 				'no_found_rows'  => true,
 			)
 		);
+		_prime_post_caches( $ids, false, true ); // Every post and its meta in two queries, not two each.
+		return $ids;
 	}
 
 	/**
@@ -85,6 +87,22 @@ class Purrfect_Match_Pet_Pages {
 	 */
 	protected static function plain_story( $content ) {
 		return Purrfect_Match_REST::clean_text( html_entity_decode( wp_strip_all_tags( (string) $content ), ENT_QUOTES, 'UTF-8' ), 20000, true );
+	}
+
+	/**
+	 * The Story for a Card: the start of a long one, to a whole word. The Pet
+	 * page has the rest, and a page of Cards stays small.
+	 *
+	 * @param string $content Post content.
+	 * @return string
+	 */
+	protected static function card_story( $content ) {
+		$story = self::plain_story( $content );
+		$start = Purrfect_Match_REST::clean_text( $story, Purrfect_Match_REST::CARD_STORY, true );
+		if ( $start === $story ) {
+			return $story;
+		}
+		return preg_replace( '/\s+\S*$/u', '', $start ) . '…';
 	}
 
 	/**
@@ -312,7 +330,7 @@ class Purrfect_Match_Pet_Pages {
 				'ageText'  => self::age_text( $birth, $now ),
 				'city'     => '',
 				'state'    => '',
-				'bio'      => self::plain_story( $post->post_content ),
+				'bio'      => self::card_story( $post->post_content ),
 				'photo'    => $photo,
 				'url'      => (string) get_permalink( $post_id ),
 				'internal' => true,
