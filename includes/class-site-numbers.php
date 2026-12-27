@@ -182,6 +182,9 @@ class Purrfect_Match_Site_Numbers {
 			false
 		);
 		delete_option( self::ERROR );
+		if ( get_option( Purrfect_Match_Pawlytics_Sync::LAST_OK_OPTION ) ) {
+			self::recount(); // This site's lists decide these two once it has any.
+		}
 		return 'ok';
 	}
 

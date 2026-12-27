@@ -867,13 +867,15 @@ class Purrfect_Match_Pawlytics_Sync {
 	}
 
 	/**
-	 * HTML whose square brackets show as text, so WordPress finds no shortcode in it.
+	 * HTML whose square brackets show as text, so WordPress finds no shortcode
+	 * in it. Written the way WordPress itself stores them (kses), so a saved
+	 * Story still matches the one it came from.
 	 *
 	 * @param string $html HTML.
 	 * @return string
 	 */
 	public static function no_shortcodes( $html ) {
-		return str_replace( array( '[', ']' ), array( '&#91;', '&#93;' ), $html );
+		return str_replace( array( '[', ']' ), array( '&#091;', '&#093;' ), $html );
 	}
 
 	/**

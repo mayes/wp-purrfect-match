@@ -333,7 +333,7 @@ pm_apps_true( 'pm_pet' !== Purrfect_Match_Application_Admin::PET_VAR && Purrfect
 list( $html, $config ) = pm_apps_render();
 pm_apps_true( ! isset( $config['applications']['listedAt'] ), 'a Petfinder Widget loads its Pets live, so it carries no print time' );
 pm_apps_same( 'https://site.example.test/wp-json/purrfect-match/v1/applications', $config['applications']['applyUrl'], 'Built-in mode must tell the Widget where to send applications' );
-pm_apps_same( 'https://site.example.test/wp-json/purrfect-match/v1/applications/token?type=adoption', $config['applications']['tokenUrl'], 'Built-in mode must tell the Widget where to get a form token' );
+pm_apps_same( 'https://site.example.test/wp-json/purrfect-match/v1/applications/token', $config['applications']['tokenUrl'], 'Built-in mode must tell the Widget where to get a form token' );
 pm_apps_same( $steps, $config['applications']['questions'], 'the Widget must render the same question set the server validates' );
 pm_apps_true( false === strpos( json_encode( $config ), 'token":' ) && ! isset( $config['applications']['token'] ), 'the Widget config must never carry a form token (cached pages would stale it)' );
 pm_apps_same( 1, substr_count( $html, '<div class="pm-apply" data-pm-apply hidden></div>' ), 'Built-in mode must give the form a place in the Widget' );
@@ -711,6 +711,7 @@ $GLOBALS['pm_wp']['cron'] = array();
 pm_apps_reset_store();
 $GLOBALS['pm_wp']['meta'] = array();
 pm_wp_save_settings( $base );
+$GLOBALS['pm_wp']['is_admin'] = true;
 $privacy->schedule();
 pm_apps_same( array(), $GLOBALS['pm_wp']['cron'], 'with the module off and nothing stored, no retention job is scheduled' );
 pm_wp_save_settings( $mail_settings );
@@ -727,6 +728,17 @@ $GLOBALS['pm_wp']['posts'][ max( array_keys( $GLOBALS['pm_wp']['posts'] ) ) ]['p
 pm_wp_save_settings( $base );
 $privacy->schedule();
 pm_apps_same( 1, count( $GLOBALS['pm_wp']['cron'][ Purrfect_Match_Application_Privacy::CRON_HOOK ] ), 'with Applications stored (even trashed), retention keeps running after the module is turned off' );
+// Only wp-admin asks the database whether any are stored: a visitor's page changes nothing.
+$GLOBALS['pm_wp']['is_admin'] = false;
+$pm_kept_cron                 = $GLOBALS['pm_wp']['cron'];
+$GLOBALS['pm_wp']['cron']     = array();
+$privacy->schedule();
+pm_apps_same( array(), $GLOBALS['pm_wp']['cron'], 'with the module off, a visitor\'s page neither looks nor schedules' );
+$GLOBALS['pm_wp']['is_admin'] = true;
+$privacy->schedule();
+pm_apps_same( 1, count( $GLOBALS['pm_wp']['cron'][ Purrfect_Match_Application_Privacy::CRON_HOOK ] ), 'and the next wp-admin page picks the job up again' );
+$GLOBALS['pm_wp']['cron']     = $pm_kept_cron;
+$GLOBALS['pm_wp']['is_admin'] = false;
 $exporters = $privacy->register_exporter( array() );
 pm_apps_true( isset( $exporters['purrfect-match-applications'] ), 'and export and erase stay available' );
 pm_wp_save_settings( $mail_settings );
@@ -1599,7 +1611,7 @@ update_option( Purrfect_Match_Applications::PENDING_OPTION, array( '101' ) );
 list( , $a_config ) = pm_apps_form( array( 'type' => 'adoption' ) );
 pm_apps_same( 'adoption', $a_config['type'], 'an Adoption form works too' );
 pm_apps_same( array( '101' ), $a_config['pendingIds'], 'and knows which pets are pending, as the Widget does' );
-pm_apps_true( false !== strpos( $a_config['tokenUrl'], 'type=adoption' ), 'and asks for an Adoption token' );
+pm_apps_true( '/applications/token' === substr( $a_config['tokenUrl'], -19 ), 'and asks for an Adoption token (the default type)' );
 update_option( Purrfect_Match_Applications::PENDING_OPTION, array() );
 
 // Every message the form shows has a string in a Widget or form config
