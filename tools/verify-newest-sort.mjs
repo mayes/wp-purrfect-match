@@ -189,6 +189,11 @@ function widgetDom( config ) {
 	const shortlist = element();
 	const bar = element();
 	const petIndex = element();
+	// The phone filters button; absent from pages cached before it existed.
+	const toggle = element();
+	const toggleLabel = element();
+	toggle.hidden = true;
+	toggle.querySelector = function () { return toggleLabel; };
 	const apply = element();
 	apply.hidden = true;
 	// Focus is lost if what had it is drawn again: remember what was on screen when it moved.
@@ -216,6 +221,7 @@ function widgetDom( config ) {
 			'[data-pm-count]': config.featured ? null : count,
 			'[data-pm-status]': status,
 			'[data-pm-more]': more,
+			'[data-pm-action="filters"]': config.testToggle ? toggle : null,
 			'[data-pm-shortlist]': config.applications ? shortlist : null,
 			'[data-pm-shortlist-bar]': config.applications ? bar : null,
 			'[data-pm-apply]': ( config.applications && config.applications.adoptionFormMode === 'builtin' ) || ( config.foster && config.foster.mode === 'builtin' ) ? apply : null,
@@ -260,6 +266,8 @@ function widgetDom( config ) {
 		document: document,
 		grid: grid,
 		more: more,
+		toggle: toggle,
+		toggleLabel: toggleLabel,
 		shortlist: shortlist,
 		bar: bar,
 		petIndex: petIndex,
@@ -491,6 +499,8 @@ async function runWidget( options ) {
 		calls: calls,
 		controls: dom.controls,
 		count: dom.count,
+		toggle: dom.toggle,
+		toggleLabel: dom.toggleLabel,
 		document: dom.document,
 		errors: errors,
 		grid: dom.grid,
@@ -653,6 +663,26 @@ function assertEs5ProductionSyntax() {
 		assert.doesNotMatch( code, pattern, 'production runtime must not use ' + what );
 	}
 	new vm.Script( runtimeSource, { filename: runtimePath } );
+}
+
+// On phones the filters fold behind a button (the stylesheet decides what a phone is).
+async function testFoldedFilters() {
+	const respond = function () { return searchResponse( animals( 'Fold', 3 ) ); };
+	const w = await runWidget( { limit: 0, extra: { testToggle: true, strings: { filtersActive: 'In use: {count}' } }, respond: respond } );
+	const press = function ( action ) { w.root.dispatch( 'click', { target: actionTarget( action ) } ); };
+	const now = function () { return [ w.toggle.hidden, w.toggle.getAttribute( 'aria-expanded' ), w.root.classList.contains( 'pm-filters-folded' ), w.toggleLabel.textContent ]; };
+	assert.deepEqual( now(), [ false, 'false', true, 'Filters' ], 'the filters start folded, behind a button that says so' );
+	press( 'filters' );
+	assert.deepEqual( now(), [ false, 'true', false, 'Filters' ], 'which opens them' );
+	w.controls.size.value = w.controls.size.options[ 1 ] ? w.controls.size.options[ 1 ].value : 'Small';
+	w.controls.size.dispatch( 'change' );
+	press( 'filters' );
+	assert.deepEqual( now(), [ false, 'false', true, 'In use: 1' ], 'folded again, it says how many are in use' );
+	w.toggle.focused = false;
+	press( 'clear' );
+	assert.deepEqual( [ w.toggle.focused, w.toggleLabel.textContent ], [ true, 'Filters' ], 'Reset can\'t focus a folded filter, so focus goes to the button' );
+	const cached = await runWidget( { limit: 0, respond: respond } );
+	assert.ok( ! cached.root.classList.contains( 'pm-filters-folded' ) && ! cached.root.classList.contains( 'pm-filters-fold' ), 'a page cached without the button keeps its filters open' );
 }
 
 // Addresses come from outside: only web and same-site ones may become links or pictures.
@@ -2715,6 +2745,7 @@ async function testFeaturedStrip() {
 async function main() {
 	assertEs5ProductionSyntax();
 	await testUnsafeAddresses();
+	await testFoldedFilters();
 	await testAllowListAndDefaultParity();
 	await testNewestOrderingLimitAndRecordShape();
 	await testVisitorAndSharedCacheSeparation();

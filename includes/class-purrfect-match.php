@@ -505,6 +505,9 @@ class Purrfect_Match {
 			'photoOf'            => __( 'Photo of {name}', 'purrfect-match' ),
 			/* translators: {breed} is replaced with a breed name (e.g. Domestic Short Hair) at runtime; keep the token unchanged. */
 			'breedMix'           => __( '{breed} Mix', 'purrfect-match' ),
+			/* translators: button on phones; {count} is how many filters are in use; keep the token unchanged. */
+			'filtersActive'      => __( 'Filters ({count})', 'purrfect-match' ),
+			'filtersLabel'       => __( 'Filters', 'purrfect-match' ),
 			'filterTip'          => __( 'Choose a filter to narrow the list.', 'purrfect-match' ),
 			/* translators: {label} is replaced with the filter name (e.g. Breed) at runtime; keep the token unchanged. */
 			'removeFilter'       => __( 'Remove {label} filter', 'purrfect-match' ),

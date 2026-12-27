@@ -1851,6 +1851,29 @@
 			state[ k ] = 'all';
 		} );
 
+		// On phones the filters fold behind a button, so the Pets come first (the
+		// stylesheet decides what a phone is). Pages cached before it had a button keep them open.
+		var filterToggle = activeKeys.length ? root.querySelector( '[data-pm-action="filters"]' ) : null;
+		function foldFilters( fold ) {
+			root.classList.toggle( 'pm-filters-folded', fold );
+			filterToggle.setAttribute( 'aria-expanded', fold ? 'false' : 'true' );
+		}
+		// Focus a filter, or the button it is folded behind.
+		function focusFilter( key ) {
+			if ( ! selects[ key ] || ! selects[ key ].focus ) {
+				return;
+			}
+			selects[ key ].focus();
+			if ( filterToggle && document.activeElement !== selects[ key ] ) {
+				filterToggle.focus();
+			}
+		}
+		if ( filterToggle ) {
+			filterToggle.hidden = false;
+			root.classList.add( 'pm-filters-fold' );
+			foldFilters( true );
+		}
+
 		// Pagination / incremental display state.
 		var perPage = ( typeof cfg.perPage === 'number' && cfg.perPage > 0 ) ? cfg.perPage : 0; // 0 = show all
 		var shown = perPage > 0 ? perPage : Infinity;
@@ -2291,6 +2314,10 @@
 			var active = activeKeys.filter( function ( k ) {
 				return state[ k ] !== 'all';
 			} );
+			var toggleLabel = filterToggle ? filterToggle.querySelector( '[data-pm-filter-label]' ) : null;
+			if ( toggleLabel ) {
+				toggleLabel.textContent = active.length ? message( 'filtersActive', 'Filters ({count})', { count: active.length } ) : message( 'filtersLabel', 'Filters' );
+			}
 
 			if ( ! active.length ) {
 				chipsEl.innerHTML = '<span class="pm-chip-tip">' + escapeHtml( message( 'filterTip', 'Choose a filter to narrow the list.' ) ) + '</span>';
@@ -2317,9 +2344,7 @@
 						selects[ key ].value = 'all';
 					}
 					resetAndPaint();
-					if ( selects[ key ] && selects[ key ].focus ) {
-						selects[ key ].focus();
-					}
+					focusFilter( key );
 				} );
 			} );
 		}
@@ -2744,14 +2769,16 @@
 				}
 				return;
 			}
-			if ( action === 'shuffle' ) {
+			if ( action === 'filters' ) {
+				foldFilters( ! root.classList.contains( 'pm-filters-folded' ) );
+			} else if ( action === 'shuffle' ) {
 				shuffle();
 			} else if ( action === 'clear' ) {
 				clear();
 				// Reset hides itself / the no-matches panel is replaced: land
 				// on the first filter instead of dropping focus to <body>.
-				if ( activeKeys.length && selects[ activeKeys[ 0 ] ].focus ) {
-					selects[ activeKeys[ 0 ] ].focus();
+				if ( activeKeys.length ) {
+					focusFilter( activeKeys[ 0 ] );
 				}
 			} else if ( action === 'shortlist-clear' ) {
 				picks.clear();
