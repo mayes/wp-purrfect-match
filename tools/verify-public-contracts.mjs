@@ -31,11 +31,15 @@ for ( const token of [ '--pm-ink', '--pm-focus', '--pm-ring', '--pm-radius', '--
 
 // Nothing hides the pets, and design rules hold.
 for ( const [ , selector, body ] of css.matchAll( /([^{}]+)\{([^{}]*)\}/g ) ) {
-	const last = selector.split( ',' ).map( ( one ) => one.trim() );
-	if ( last.some( ( one ) => /\.pm-(?:grid|card|body|shell)$|^\.pm-wrap$/.test( one ) ) ) {
-		must( ! /display:\s*none|visibility:\s*hidden|opacity:\s*0\s*(?:;|$)/.test( body ), `${ selector.trim() } hides the pets` );
+	// A state, such as a Card turned to its Story, may hide one side.
+	const parts = selector.split( ',' ).map( ( one ) => one.trim() ).filter( ( one ) => ! /\.is-/.test( one ) );
+	if ( parts.some( ( one ) => /(?:\.pm-(?:grid|card|card-inner|card-front|body|shell)|\[data-pm-grid\])(?:\s*>\s*\*)?$|^\.pm-wrap$/.test( one ) ) ) {
+		must( ! /display:\s*none|visibility:\s*hidden|opacity:\s*0?\.?0+\s*(?:!important\s*)?(?:;|$)/.test( body ), `${ selector.trim() } hides the pets` );
 	}
-	must( ! /transition:[^;]*(?:border|background|box-shadow|width|height|top|left)/.test( body ), `${ selector.trim() } animates more than transform and opacity` );
+	for ( const [ , value ] of body.matchAll( /transition(?:-property)?:([^;]*)/g ) ) {
+		const names = value.replace( /\([^)]*\)|!important/g, '' ).split( ',' ).map( ( one ) => one.trim().split( /\s+/ )[ 0 ] );
+		must( names.every( ( name ) => [ 'transform', 'opacity', 'visibility', 'none' ].includes( name ) ), `${ selector.trim() } animates more than transform, opacity and visibility` );
+	}
 }
 must( /@media\s*\(prefers-reduced-motion:\s*reduce\)/.test( css ), 'there is no reduced-motion style' );
 must( ! /#000(?:000)?\b/i.test( publicCode ), 'pure black is used; the palette is warm' );

@@ -268,7 +268,7 @@ CLAUDE.md, docs/agents/, .agents/  Agent workflow and skills setup.
 
 ## ✦ CI and deploy
 
-GitHub Actions runs the verifiers above, builds the release ZIP and checks its contents on every pull request and every push to `main` (`.github/workflows/checks.yml`). You can run the same checks locally (the Windows `tools/*.ps1` gates wrap the same checks plus design-pattern assertions). Releases are built with `bash bin/build.sh` and uploaded as a plugin ZIP.
+GitHub Actions runs the verifiers above, builds the release ZIP and checks its contents on every pull request and every push to `main` (`.github/workflows/checks.yml`). You can run the same checks locally. Releases are built with `bash bin/build.sh` and uploaded as a plugin ZIP.
 
 ## ✦ Status
 

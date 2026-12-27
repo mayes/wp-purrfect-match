@@ -4,7 +4,18 @@
  * check is printed and the run goes on; the run still ends with exit code 1.
  */
 
-$GLOBALS['pm_report'] = array( 'failures' => 0 );
+$GLOBALS['pm_report'] = array( 'failures' => 0, 'ended' => false );
+
+// However a verifier stops (an exit in plugin code included), only reaching its
+// end with nothing failed counts as a pass.
+register_shutdown_function(
+	function () {
+		if ( ! $GLOBALS['pm_report']['ended'] ) {
+			fwrite( STDERR, "The verifier stopped before its end.\n" );
+			exit( 1 );
+		}
+	}
+);
 
 /**
  * Report one failure.
@@ -28,7 +39,8 @@ function pm_report_failure( $suite, $message ) {
  * @return void
  */
 function pm_report_end( $passed ) {
-	$failures = $GLOBALS['pm_report']['failures'];
+	$GLOBALS['pm_report']['ended'] = true;
+	$failures                      = $GLOBALS['pm_report']['failures'];
 	if ( $failures ) {
 		fwrite( STDERR, $failures . ( 1 === $failures ? " failure\n" : " failures\n" ) );
 		exit( 1 );

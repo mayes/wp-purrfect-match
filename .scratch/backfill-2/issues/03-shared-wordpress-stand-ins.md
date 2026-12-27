@@ -6,9 +6,9 @@
 
 **Status:** resolved
 
-- [ ] Every PHP verifier passes unchanged in what it asserts
-- [ ] No WordPress function is defined in more than one tools file
+- [x] Every PHP verifier passes unchanged in what it asserts
+- [x] No WordPress function is defined in more than one tools file
 
 ## Comments
 
-2026-12-27 (audit finding 31): every PHP verifier now uses `tools/wp-stubs.php`, and `tools/report.php` makes each report every failure, up to 25. The checks still run in order in one script each; they are not split into named cases.
+2026-12-27 (audit finding 31): every PHP verifier that needs WordPress now uses `tools/wp-stubs.php`, and `tools/report.php` makes those report every failure, up to 25. The checks still run in order in one script each; splitting them into named cases, which the finding also suggested, was not done.

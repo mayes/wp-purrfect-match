@@ -6,8 +6,9 @@ pull request (`.github/workflows/checks.yml`).
 
 ## Verifiers
 
-The PHP verifiers share their WordPress stand-ins (`wp-stubs.php`) and report every
-failure, not only the first (`report.php`).
+The larger PHP verifiers share their WordPress stand-ins (`wp-stubs.php`) and report
+every failure, not only the first (`report.php`). The brand-contrast and release-ZIP
+checks need neither and stop at the first.
 
 Run these from the repository root before committing (PHP 7.0+ with the mbstring and zip extensions, and Node 18+):
 
@@ -15,7 +16,7 @@ Run these from the repository root before committing (PHP 7.0+ with the mbstring
 | --- | --- |
 | `node tools/verify-newest-sort.mjs` | Front-end runtime contracts: request shapes, sort fallback, caching rules, dedupe, focus handling. |
 | `node tools/verify-css.mjs` | Front-end stylesheet: every selector is scoped under `.pm-wrap`, no `rem` outside `--pm-unit` and `@media`, filled buttons lock their background with their text color, braces balance. |
-| `node tools/verify-public-contracts.mjs` | Names other sites' CSS and scripts may use, design rules (no hidden pets, no gradients or pure black, motion only on transform and opacity, a reduced-motion style), and `.distignore` agrees with `.gitattributes`. |
+| `node tools/verify-public-contracts.mjs` | Names other sites' CSS and scripts may use, design rules (no rule for the grid or a Card hides it, no gradients or pure black, motion only on transform, opacity and visibility, a reduced-motion style), and `.distignore` agrees with `.gitattributes`. |
 | `php tools/verify-shortcode-sort.php` | Shortcode `sort` allow-list and config output. |
 | `php tools/verify-shortcode-sort.php --docs` | Version numbers agree across the plugin header, constant, readme, README, and previews. |
 | `php tools/verify-brand-contrast.php` | Brand-color foreground contrast across arbitrary colors. |

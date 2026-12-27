@@ -51,7 +51,7 @@
  * Nonces: wp_nonce_field( $action ) prints "nonce:<action>", the only value
  * wp_verify_nonce( $value, $action ) accepts for that action.
  *
- * Every PHP verifier uses this file; none defines a WordPress function itself.
+ * No verifier defines a WordPress function itself.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

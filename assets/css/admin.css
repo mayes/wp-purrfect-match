@@ -660,8 +660,8 @@
 	.pm-copy { min-height: 36px; }
 }
 
-/* Applications off: only the switch shows. Hidden settings are still saved. */
-.pm-admin .form-table tr:has(#pm_applications:not(:checked)) ~ tr { display: none; }
+/* Applications off (admin.js): only the switch shows. Hidden settings are still saved. */
+.pm-admin.pm-applications-off .pm-applications-row ~ tr { display: none; }
 
 /* Application question wording ------------------------------------ */
 

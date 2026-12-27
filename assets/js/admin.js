@@ -63,6 +63,20 @@
 			} );
 		}
 
+		// With Applications off, its settings are out of the way. They're still
+		// saved, so the browser mustn't refuse to save over one nobody can see:
+		// the server checks every value anyway.
+		var applications = document.getElementById( 'pm_applications' );
+		if ( applications && applications.form && applications.closest( 'tr' ) ) {
+			applications.closest( 'tr' ).classList.add( 'pm-applications-row' );
+			var showApplications = function () {
+				root.classList.toggle( 'pm-applications-off', ! applications.checked );
+				applications.form.noValidate = ! applications.checked;
+			};
+			applications.addEventListener( 'change', showApplications );
+			showApplications();
+		}
+
 		var brandField = document.getElementById( 'pm_brand' );
 		var brandPicker = document.querySelector( '[data-color-target="pm_brand"]' );
 		// Mirrors Purrfect_Match_Settings::brand_tokens(): best WCAG ratio among
