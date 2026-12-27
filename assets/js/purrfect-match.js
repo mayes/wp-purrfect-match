@@ -1545,6 +1545,251 @@
 		form.open();
 	}
 
+	// Add query parameters to an address, before any #fragment.
+	function withParams( base, pairs ) {
+		var hashAt = base.indexOf( '#' );
+		var hash = hashAt === -1 ? '' : base.slice( hashAt );
+		base = hashAt === -1 ? base : base.slice( 0, hashAt );
+		var sep = base.indexOf( '?' ) === -1 ? '?' : ( /[?&]$/.test( base ) ? '' : '&' );
+		return base + sep + pairs.map( function ( pair ) {
+			return encodeURIComponent( pair[ 0 ] ) + '=' + encodeURIComponent( pair[ 1 ] );
+		} ).join( '&' ) + hash;
+	}
+
+	/* ----------------------------------------------------------------- */
+	/* Picks: a Widget's view of the Shortlist.                          */
+	/*                                                                   */
+	/* Selecting Pets on Cards, the strip and bar that show the picks,   */
+	/* and dropping Pets that are gone. The Shortlist itself is shared   */
+	/* by the whole site (readShortlist, writeShortlist).                */
+	/*                                                                   */
+	/* ctx: root, cfg, message, announce,                                */
+	/* listed()      the Pets this Widget has loaded,                    */
+	/* applyHtml( pets )  the Apply button for these picks, or ''.       */
+	/* ----------------------------------------------------------------- */
+
+	function createPicks( ctx ) {
+		var root = ctx.root;
+		var cfg = ctx.cfg;
+		var message = ctx.message;
+		var announce = ctx.announce;
+		var apps = cfg.applications && typeof cfg.applications === 'object' ? cfg.applications : null; // Only with the Applications module on.
+		var shortlistEl = apps ? root.querySelector( '[data-pm-shortlist]' ) : null;
+		// The picks and Apply: a bar after the Pets that stays in view, or the
+		// strip above them where a bar can't (or in a page cached before it existed).
+		var barEl = shortlistEl ? root.querySelector( '[data-pm-shortlist-bar]' ) : null;
+		var picksEl = barEl && canStick( root ) ? barEl : shortlistEl;
+		var shortlistCap = apps && apps.shortlistCap > 0 ? apps.shortlistCap : 3;
+		// Petfinder Cards don't carry their Organization, so a snapshot records
+		// the Widget's Organization set; only a Widget showing that same set
+		// can prove one of its Pets is gone.
+		var orgKey = Array.isArray( cfg.organization ) ? cfg.organization.slice().sort().join( ',' ) : '';
+		// Which listing a Pet was picked from: only the same one can miss it.
+		var listKey = String( cfg.type || '' ) + '|' + String( cfg.status || '' );
+		var shortlistNotice = ''; // Last cap / unavailable notice, shown in the strip.
+		// Adoption pending: ids of Pets with an approved Application (public
+		// facts only), and whether visitors may still select them.
+		var pendingIds = apps && Array.isArray( apps.pendingIds ) ? apps.pendingIds.map( String ) : [];
+		var pendingLocked = !! apps && apps.pendingSelectable === false;
+
+		function isPending( id ) {
+			return pendingIds.indexOf( String( id ) ) !== -1;
+		}
+
+		var droppingLocked = false; // Re-entry guard: a failed storage write must not loop.
+
+		function isLocked( id ) {
+			return pendingLocked && isPending( id );
+		}
+
+		function findPet( pets, id ) {
+			return pets.filter( function ( pet ) {
+				return pet.id === String( id );
+			} )[ 0 ];
+		}
+
+		function isSelected( id ) {
+			return !! findPet( readShortlist(), id );
+		}
+
+		function notify( text ) {
+			shortlistNotice = text;
+			announce( text );
+		}
+
+		function selectHtml( cat ) {
+			if ( ! apps || ! cat.id || isLocked( cat.id ) ) {
+				return '';
+			}
+			return '<label class="pm-select-pet"><input type="checkbox" data-pm-select="' + escapeHtml( cat.id ) + '"' + ( isSelected( cat.id ) ? ' checked' : '' ) + '> ' +
+				'<span>' + escapeHtml( message( 'selectPet', 'Select' ) ) + '</span><span class="pm-sr-only"> ' + escapeHtml( cat.name || '' ) + '</span></label>';
+		}
+
+		function setSelected( id, on ) {
+			var pets = readShortlist();
+			var cat = ctx.listed().filter( function ( c ) {
+				return String( c.id ) === String( id );
+			} )[ 0 ];
+			var gone = findPet( pets, id );
+			if ( on && ! gone && cat && isLocked( cat.id ) ) {
+				renderShortlist();
+				return;
+			}
+			if ( on && ! gone && cat ) {
+				if ( pets.length >= shortlistCap ) {
+					notify( message( 'shortlistFull', 'You can select up to {max} pets. Unselect one to add {name}.', { max: shortlistCap, name: cat.name } ) );
+					renderShortlist();
+					return;
+				}
+				shortlistNotice = '';
+				pets.push( {
+					id: String( cat.id ),
+					name: cat.name || '',
+					photo: cat.photo || '',
+					breed: cat.breed || '',
+					age: cat.age || '',
+					org: orgKey,
+					list: listKey,
+					t: Date.now()
+				} );
+				writeShortlist( pets );
+				announce( message( 'petSelected', '{name} selected ({count} of {max})', { name: cat.name, count: pets.length, max: shortlistCap } ) );
+			} else if ( ! on && gone ) {
+				shortlistNotice = '';
+				pets = pets.filter( function ( pet ) {
+					return pet.id !== String( id );
+				} );
+				writeShortlist( pets );
+				announce( message( 'petUnselected', '{name} unselected ({count} of {max})', { name: gone.name, count: pets.length, max: shortlistCap } ) );
+			}
+		}
+
+		// Drop Pets of this Organization missing from a complete adoptable
+		// listing just fetched live (a cached one may predate the selection).
+		// Only a listing that would have shown the Pet can say it is gone: a
+		// teaser (limit), a Featured strip, or another Animal type or status
+		// never prunes, and a Pawlytics page only drops picks older than its
+		// printing, as it may be a cached copy. Expired entries go too.
+		// The notice is neutral: the plugin can't tell an adoption from a
+		// death in care.
+		function pruneShortlist() {
+			var stored = storedShortlist().length;
+			var pets = readShortlist();
+			var complete = cfg.status === 'adoptable' && ! ( cfg.limit > 0 ) && ! cfg.featured;
+			var asOf = apps && apps.listedAt > 0 ? apps.listedAt * 1000 : Date.now();
+			var listed = {};
+			ctx.listed().forEach( function ( c ) {
+				listed[ String( c.id ) ] = true;
+			} );
+			var unavailable = [];
+			var kept = pets.filter( function ( pet ) {
+				if ( complete && pet.org === orgKey && pet.list === listKey && pet.t <= asOf && ! listed[ pet.id ] ) {
+					unavailable.push( pet.name );
+					return false;
+				}
+				return true;
+			} );
+			if ( unavailable.length === 1 ) {
+				notify( message( 'petUnavailable', '{name} is no longer available', { name: unavailable[ 0 ] } ) );
+			} else if ( unavailable.length ) {
+				notify( message( 'petsUnavailable', '{names} are no longer available', { names: unavailable.join( ', ' ) } ) );
+			}
+			if ( kept.length !== stored ) {
+				writeShortlist( kept );
+			}
+		}
+
+		function renderShortlist() {
+			if ( ! shortlistEl ) {
+				return;
+			}
+			var pets = readShortlist();
+			// Pets locked by an approved application since they were selected leave the Shortlist.
+			var locked = pets.filter( function ( pet ) {
+				return isLocked( pet.id );
+			} );
+			if ( locked.length && ! droppingLocked ) {
+				var lockedNames = locked.map( function ( pet ) {
+					return pet.name;
+				} );
+				notify( locked.length === 1
+					? message( 'petPendingLocked', '{name} already has an approved application', { name: lockedNames[ 0 ] } )
+					: message( 'petsPendingLocked', '{names} already have an approved application', { names: lockedNames.join( ', ' ) } ) );
+				droppingLocked = true;
+				writeShortlist( pets.filter( function ( pet ) {
+					return ! isLocked( pet.id );
+				} ) ); // Re-renders through the listeners.
+				droppingLocked = false;
+				return;
+			}
+			each( root.querySelectorAll( '[data-pm-select]' ), function ( box ) {
+				box.checked = !! findPet( pets, box.getAttribute( 'data-pm-select' ) );
+			} );
+			var notice = shortlistNotice ? '<p class="pm-shortlist-notice">' + escapeHtml( shortlistNotice ) + '</p>' : '';
+			var hint = '<p class="pm-shortlist-hint">' + escapeHtml( message( 'shortlistHint', 'Select up to {max} pets to apply for together', { max: shortlistCap } ) ) + '</p>';
+			root.classList.toggle( 'pm-picking', picksEl !== shortlistEl && pets.length > 0 );
+			if ( ! pets.length ) {
+				picksEl.innerHTML = '';
+				shortlistEl.innerHTML = notice + hint;
+				return;
+			}
+			if ( picksEl !== shortlistEl ) {
+				// Left as it was: taking it away would move the Pets under the visitor's finger.
+				shortlistEl.innerHTML = hint;
+			}
+			var names = pets.map( function ( pet ) {
+				return pet.name;
+			} ).join( ', ' );
+			picksEl.innerHTML = notice +
+				'<p class="pm-shortlist-names"><strong>' + escapeHtml( message( 'shortlistSelected', 'Selected: {names}', { names: names } ) ) + '</strong></p>' +
+				'<div class="pm-shortlist-actions">' + ctx.applyHtml( pets ) +
+				'<button type="button" class="pm-link-btn" data-pm-action="shortlist-clear">' + escapeHtml( message( 'shortlistClear', 'Clear' ) ) + '</button></div>';
+		}
+
+		// Focus whichever of the two has something to say; `stay` doesn't scroll to it.
+		function focusPicks( stay ) {
+			var el = readShortlist().length ? picksEl : shortlistEl;
+			if ( el && el.focus ) {
+				el.setAttribute( 'tabindex', '-1' );
+				el.focus( { preventScroll: !! stay } );
+			}
+		}
+
+		// Show the picks, now and whenever they change here or in another Widget.
+		function start() {
+			if ( shortlistEl ) {
+				shortlistListeners.push( renderShortlist );
+				root.addEventListener( 'change', function ( e ) {
+					var box = e.target && e.target.closest ? e.target.closest( '[data-pm-select]' ) : null;
+					if ( box ) {
+						setSelected( box.getAttribute( 'data-pm-select' ), !! box.checked );
+					}
+				} );
+			}
+			renderShortlist();
+		}
+
+		return {
+			on: !! shortlistEl,
+			// What the open form takes the place of.
+			elements: picksEl === shortlistEl ? [ shortlistEl ] : [ shortlistEl, picksEl ],
+			start: start,
+			render: renderShortlist,
+			focus: focusPicks,
+			notify: notify,
+			selectHtml: selectHtml,
+			isSelected: isSelected,
+			isPending: isPending,
+			isLocked: isLocked,
+			set: setSelected,
+			prune: pruneShortlist,
+			clear: function () {
+				shortlistNotice = '';
+				writeShortlist( [] );
+			}
+		};
+	}
+
 	function initWidget( root ) {
 		if ( root.__pmInit ) {
 			return;
@@ -1613,38 +1858,20 @@
 		var renderedCount = 0;
 		var moreEl = root.querySelector( '[data-pm-more]' );
 
-		// Shortlist: only with the Applications module on.
+		// Only with the Applications module on.
 		var apps = ( cfg.applications && typeof cfg.applications === 'object' ) ? cfg.applications : null;
-		var shortlistEl = apps ? root.querySelector( '[data-pm-shortlist]' ) : null;
-		// The picks and Apply: a bar after the Pets that stays in view, or the
-		// strip above them where a bar can't (or in a page cached before it existed).
-		var barEl = shortlistEl ? root.querySelector( '[data-pm-shortlist-bar]' ) : null;
-		var picksEl = barEl && canStick( root ) ? barEl : shortlistEl;
+		var picks = createPicks( {
+			root: root,
+			cfg: cfg,
+			message: message,
+			announce: announce,
+			listed: function () {
+				return cats;
+			},
+			applyHtml: picksApplyHtml
+		} );
 		// Built-in mode: the application form, shown in place of the grid.
-		var applyEl = shortlistEl && apps.adoptionFormMode === 'builtin' && apps.applyUrl ? root.querySelector( '[data-pm-apply]' ) : null;
-		var shortlistCap = apps && apps.shortlistCap > 0 ? apps.shortlistCap : 3;
-		// Petfinder Cards don't carry their Organization, so a snapshot records
-		// the Widget's Organization set; only a Widget showing that same set
-		// can prove one of its Pets is gone.
-		var orgKey = Array.isArray( cfg.organization ) ? cfg.organization.slice().sort().join( ',' ) : '';
-		// Which listing a Pet was picked from: only the same one can miss it.
-		var listKey = String( cfg.type || '' ) + '|' + String( cfg.status || '' );
-		var shortlistNotice = ''; // Last cap / unavailable notice, shown in the strip.
-		// Adoption pending: ids of Pets with an approved Application (public
-		// facts only), and whether visitors may still select them.
-		var pendingIds = apps && Array.isArray( apps.pendingIds ) ? apps.pendingIds.map( String ) : [];
-		var pendingLocked = !! apps && apps.pendingSelectable === false;
-
-		function isPending( id ) {
-			return pendingIds.indexOf( String( id ) ) !== -1;
-		}
-
-		var droppingLocked = false; // Re-entry guard: a failed storage write must not loop.
-
-		function isLocked( id ) {
-			return pendingLocked && isPending( id );
-		}
-
+		var applyEl = picks.on && apps.adoptionFormMode === 'builtin' && apps.applyUrl ? root.querySelector( '[data-pm-apply]' ) : null;
 		/* ---- value helpers ---- */
 
 		function uniqueValues( list, key ) {
@@ -1720,16 +1947,6 @@
 
 		// Add query parameters to a URL, keeping its existing query string
 		// and putting any #fragment back last. pairs: [ [ name, value ], … ].
-		function withParams( base, pairs ) {
-			var hashAt = base.indexOf( '#' );
-			var hash = hashAt === -1 ? '' : base.slice( hashAt );
-			base = hashAt === -1 ? base : base.slice( 0, hashAt );
-			var sep = base.indexOf( '?' ) === -1 ? '?' : ( /[?&]$/.test( base ) ? '' : '&' );
-			return base + sep + pairs.map( function ( pair ) {
-				return encodeURIComponent( pair[ 0 ] ) + '=' + encodeURIComponent( pair[ 1 ] );
-			} ).join( '&' ) + hash;
-		}
-
 		// Hosted form prefill (Link mode): the field to fill, and a Pet as
 		// written into it, "Name (ID n)".
 		var prefillParam = apps && typeof apps.prefillParam === 'string' ? apps.prefillParam : '';
@@ -1751,180 +1968,22 @@
 			return withParams( cfg.adoptionFormUrl, pairs );
 		}
 
-		function findPet( pets, id ) {
-			return pets.filter( function ( pet ) {
-				return pet.id === String( id );
-			} )[ 0 ];
-		}
-
-		function isSelected( id ) {
-			return !! findPet( readShortlist(), id );
-		}
-
-		function notify( text ) {
-			shortlistNotice = text;
-			announce( text );
-		}
-
-		function selectHtml( cat ) {
-			if ( ! apps || ! cat.id || isLocked( cat.id ) ) {
-				return '';
-			}
-			return '<label class="pm-select-pet"><input type="checkbox" data-pm-select="' + escapeHtml( cat.id ) + '"' + ( isSelected( cat.id ) ? ' checked' : '' ) + '> ' +
-				'<span>' + escapeHtml( message( 'selectPet', 'Select' ) ) + '</span><span class="pm-sr-only"> ' + escapeHtml( cat.name || '' ) + '</span></label>';
-		}
-
-		function setSelected( id, on ) {
-			var pets = readShortlist();
-			var cat = cats.filter( function ( c ) {
-				return String( c.id ) === String( id );
-			} )[ 0 ];
-			var gone = findPet( pets, id );
-			if ( on && ! gone && cat && isLocked( cat.id ) ) {
-				renderShortlist();
-				return;
-			}
-			if ( on && ! gone && cat ) {
-				if ( pets.length >= shortlistCap ) {
-					notify( message( 'shortlistFull', 'You can select up to {max} pets. Unselect one to add {name}.', { max: shortlistCap, name: cat.name } ) );
-					renderShortlist();
-					return;
-				}
-				shortlistNotice = '';
-				pets.push( {
-					id: String( cat.id ),
-					name: cat.name || '',
-					photo: cat.photo || '',
-					breed: cat.breed || '',
-					age: cat.age || '',
-					org: orgKey,
-					list: listKey,
-					t: Date.now()
-				} );
-				writeShortlist( pets );
-				announce( message( 'petSelected', '{name} selected ({count} of {max})', { name: cat.name, count: pets.length, max: shortlistCap } ) );
-			} else if ( ! on && gone ) {
-				shortlistNotice = '';
-				pets = pets.filter( function ( pet ) {
-					return pet.id !== String( id );
-				} );
-				writeShortlist( pets );
-				announce( message( 'petUnselected', '{name} unselected ({count} of {max})', { name: gone.name, count: pets.length, max: shortlistCap } ) );
-			}
-		}
-
-		// Drop Pets of this Organization missing from a complete adoptable
-		// listing just fetched live (a cached one may predate the selection).
-		// Only a listing that would have shown the Pet can say it is gone: a
-		// teaser (limit), a Featured strip, or another Animal type or status
-		// never prunes, and a Pawlytics page only drops picks older than its
-		// printing, as it may be a cached copy. Expired entries go too.
-		// The notice is neutral: the plugin can't tell an adoption from a
-		// death in care.
-		function pruneShortlist() {
-			var stored = storedShortlist().length;
-			var pets = readShortlist();
-			var complete = cfg.status === 'adoptable' && ! ( cfg.limit > 0 ) && ! cfg.featured;
-			var asOf = apps && apps.listedAt > 0 ? apps.listedAt * 1000 : Date.now();
-			var listed = {};
-			cats.forEach( function ( c ) {
-				listed[ String( c.id ) ] = true;
-			} );
-			var unavailable = [];
-			var kept = pets.filter( function ( pet ) {
-				if ( complete && pet.org === orgKey && pet.list === listKey && pet.t <= asOf && ! listed[ pet.id ] ) {
-					unavailable.push( pet.name );
-					return false;
-				}
-				return true;
-			} );
-			if ( unavailable.length === 1 ) {
-				notify( message( 'petUnavailable', '{name} is no longer available', { name: unavailable[ 0 ] } ) );
-			} else if ( unavailable.length ) {
-				notify( message( 'petsUnavailable', '{names} are no longer available', { names: unavailable.join( ', ' ) } ) );
-			}
-			if ( kept.length !== stored ) {
-				writeShortlist( kept );
-			}
-		}
-
-		function renderShortlist() {
-			if ( ! shortlistEl ) {
-				return;
-			}
-			var pets = readShortlist();
-			// Pets locked by an approved application since they were selected leave the Shortlist.
-			var locked = pets.filter( function ( pet ) {
-				return isLocked( pet.id );
-			} );
-			if ( locked.length && ! droppingLocked ) {
-				var lockedNames = locked.map( function ( pet ) {
-					return pet.name;
-				} );
-				notify( locked.length === 1
-					? message( 'petPendingLocked', '{name} already has an approved application', { name: lockedNames[ 0 ] } )
-					: message( 'petsPendingLocked', '{names} already have an approved application', { names: lockedNames.join( ', ' ) } ) );
-				droppingLocked = true;
-				writeShortlist( pets.filter( function ( pet ) {
-					return ! isLocked( pet.id );
-				} ) ); // Re-renders through the listeners.
-				droppingLocked = false;
-				return;
-			}
-			each( root.querySelectorAll( '[data-pm-select]' ), function ( box ) {
-				box.checked = !! findPet( pets, box.getAttribute( 'data-pm-select' ) );
-			} );
-			var notice = shortlistNotice ? '<p class="pm-shortlist-notice">' + escapeHtml( shortlistNotice ) + '</p>' : '';
-			var hint = '<p class="pm-shortlist-hint">' + escapeHtml( message( 'shortlistHint', 'Select up to {max} pets to apply for together', { max: shortlistCap } ) ) + '</p>';
-			root.classList.toggle( 'pm-picking', picksEl !== shortlistEl && pets.length > 0 );
-			if ( ! pets.length ) {
-				picksEl.innerHTML = '';
-				shortlistEl.innerHTML = notice + hint;
-				return;
-			}
-			if ( picksEl !== shortlistEl ) {
-				// Left as it was: taking it away would move the Pets under the visitor's finger.
-				shortlistEl.innerHTML = hint;
-			}
-			var names = pets.map( function ( pet ) {
-				return pet.name;
-			} ).join( ', ' );
+		// The Apply button for the picks.
+		function picksApplyHtml( pets ) {
 			// Off mode: the paused note above the grid already says why there's
 			// no Apply, so the strip doesn't repeat it.
-			var action = '';
 			if ( applyEl ) {
-				action = '<a class="pm-btn pm-btn-brand" href="#apply" data-pm-action="apply-open">' + escapeHtml( message( 'shortlistApply', 'Apply ({count})', { count: pets.length } ) ) + '</a>';
-			} else if ( apps.adoptionFormMode !== 'off' && cfg.adoptionFormUrl ) {
+				return '<a class="pm-btn pm-btn-brand" href="#apply" data-pm-action="apply-open">' + escapeHtml( message( 'shortlistApply', 'Apply ({count})', { count: pets.length } ) ) + '</a>';
+			}
+			if ( apps.adoptionFormMode !== 'off' && cfg.adoptionFormUrl ) {
 				var formUrl = prefillParam ? withParams( cfg.adoptionFormUrl, [ [ prefillParam, pets.map( prefillText ).join( ', ' ) ] ] ) : cfg.adoptionFormUrl;
-				action = '<a class="pm-btn pm-btn-brand" href="' + escapeHtml( safeUrl( formUrl ) ) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml( message( 'shortlistApply', 'Apply ({count})', { count: pets.length } ) ) +
+				return '<a class="pm-btn pm-btn-brand" href="' + escapeHtml( safeUrl( formUrl ) ) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml( message( 'shortlistApply', 'Apply ({count})', { count: pets.length } ) ) +
 					'<span class="pm-sr-only"> ' + escapeHtml( message( 'newTab', '(opens in a new tab)' ) ) + '</span></a>';
 			}
-			picksEl.innerHTML = notice +
-				'<p class="pm-shortlist-names"><strong>' + escapeHtml( message( 'shortlistSelected', 'Selected: {names}', { names: names } ) ) + '</strong></p>' +
-				'<div class="pm-shortlist-actions">' + action +
-				'<button type="button" class="pm-link-btn" data-pm-action="shortlist-clear">' + escapeHtml( message( 'shortlistClear', 'Clear' ) ) + '</button></div>';
+			return '';
 		}
 
-		// Focus whichever of the two has something to say; `stay` doesn't scroll to it.
-		function focusPicks( stay ) {
-			var el = readShortlist().length ? picksEl : shortlistEl;
-			if ( el && el.focus ) {
-				el.setAttribute( 'tabindex', '-1' );
-				el.focus( { preventScroll: !! stay } );
-			}
-		}
-
-		if ( shortlistEl ) {
-			shortlistListeners.push( renderShortlist );
-			renderShortlist();
-			root.addEventListener( 'change', function ( e ) {
-				var box = e.target && e.target.closest ? e.target.closest( '[data-pm-select]' ) : null;
-				if ( box ) {
-					setSelected( box.getAttribute( 'data-pm-select' ), !! box.checked );
-				}
-			} );
-		}
-
+		picks.start();
 
 		/* ---- built-in application (Applications ticket 04) ---- */
 
@@ -1939,24 +1998,23 @@
 			tokenUrl: apps.tokenUrl,
 			petsStep: true,
 			petsRequired: true,
-			isPending: isPending,
+			isPending: picks.isPending,
 			hide: function () {
-				return [ root.querySelector( '.pm-controls' ), grid, shortlistEl, moreEl ].concat( picksEl !== shortlistEl ? [ picksEl ] : [] );
+				return [ root.querySelector( '.pm-controls' ), grid, moreEl ].concat( picks.elements );
 			},
 			onRestore: updateMore,
 			onClose: function () {
 				leaveHash( APPLY_HASH );
-				focusPicks();
+				picks.focus();
 			},
 			pets: {
 				read: readShortlist,
 				remove: function ( id ) {
-					setSelected( id, false );
+					picks.set( id, false );
 				},
 				sent: function () {
 					clearHash( APPLY_HASH ); // A reload must not start the same application again.
-					shortlistNotice = '';
-					writeShortlist( [] );
+					picks.clear();
 				}
 			}
 		} ) : null;
@@ -1977,10 +2035,10 @@
 				openApply();
 			} else if ( action === 'apply-pet' ) {
 				var id = btn.getAttribute( 'data-pm-id' );
-				if ( ! isSelected( id ) ) {
-					setSelected( id, true );
+				if ( ! picks.isSelected( id ) ) {
+					picks.set( id, true );
 				}
-				if ( isSelected( id ) ) {
+				if ( picks.isSelected( id ) ) {
 					pushHash( APPLY_HASH );
 					openApply();
 				}
@@ -1994,8 +2052,8 @@
 			// Picks made in another list while this form is open: show what will be sent.
 			shortlistListeners.push( applyForm.refresh );
 			var showStrip = function () {
-				renderShortlist();
-				focusPicks();
+				picks.render();
+				picks.focus();
 			};
 			applyTarget = {
 				byId: cfg.source === 'pawlytics',
@@ -2013,15 +2071,15 @@
 					var cat = cats.filter( function ( c ) {
 						return String( c.id ) === id;
 					} )[ 0 ];
-					if ( isLocked( id ) ) {
-						notify( message( 'petPendingLocked', '{name} already has an approved application', { name: cat.name } ) );
-					} else if ( ! isSelected( id ) ) {
-						setSelected( id, true );
+					if ( picks.isLocked( id ) ) {
+						picks.notify( message( 'petPendingLocked', '{name} already has an approved application', { name: cat.name } ) );
+					} else if ( ! picks.isSelected( id ) ) {
+						picks.set( id, true );
 					}
-					if ( isSelected( id ) && applyForm.isOpen() ) {
+					if ( picks.isSelected( id ) && applyForm.isOpen() ) {
 						applyForm.refresh(); // Already open, without this Pet.
 						applyForm.focus();
-					} else if ( isSelected( id ) ) {
+					} else if ( picks.isSelected( id ) ) {
 						openApply();
 					} else {
 						closeOtherForms( null );
@@ -2029,7 +2087,7 @@
 					}
 				},
 				missing: function () {
-					notify( message( 'petNotInList', 'That pet isn\'t in this list. Choose a pet below to apply.' ) );
+					picks.notify( message( 'petNotInList', 'That pet isn\'t in this list. Choose a pet below to apply.' ) );
 					showStrip();
 				}
 			};
@@ -2177,7 +2235,7 @@
 				} else {
 					ctas = '<a class="pm-cta" href="' + url + '"' + ext + '><span>' + escapeHtml( message( 'meetPet', 'Meet {name}', { name: rawName } ) ) + '</span>' + icon( 'arrow' ) + viewTab + '</a>';
 				}
-			} else if ( cat.id && isLocked( cat.id ) && ( applyEl || cfg.adoptionFormUrl ) ) {
+			} else if ( cat.id && picks.isLocked( cat.id ) && ( applyEl || cfg.adoptionFormUrl ) ) {
 				// An approved application holds this Pet: no Apply, in any mode.
 				ctas = viewLink;
 			} else if ( applyEl && cat.id ) {
@@ -2204,10 +2262,10 @@
 				'<' + nameTag + ' class="pm-name" id="' + nameId + '"><a class="pm-name-link" href="' + url + '"' + ext + '>' + name + viewTab + '</a></' + nameTag + '>' +
 				breedHtml + locHtml +
 				// In the body, not the photo link: that link is hidden from screen readers.
-				( cat.id && isPending( cat.id ) ? '<div class="pm-pending-row"><span class="pm-pending">' + escapeHtml( message( 'adoptionPending', 'Adoption pending' ) ) + '</span></div>' : '' ) +
+				( cat.id && picks.isPending( cat.id ) ? '<div class="pm-pending-row"><span class="pm-pending">' + escapeHtml( message( 'adoptionPending', 'Adoption pending' ) ) + '</span></div>' : '' ) +
 				'</div><div class="pm-card-mark pm-paw" aria-hidden="true">' + icon( 'paw' ) + '</div></div>' +
 				storyBtn +
-				selectHtml( cat ) +
+				picks.selectHtml( cat ) +
 				'<div class="pm-cta-row">' + ctas + '</div>' +
 				'</div></div>';
 
@@ -2547,8 +2605,8 @@
 		function useCats( list, fresh ) {
 			cats = list;
 			if ( ! cats.length ) {
-				if ( shortlistEl && fresh ) {
-					pruneShortlist();
+				if ( picks.on && fresh ) {
+					picks.prune();
 				}
 				showEmpty();
 				return;
@@ -2560,11 +2618,11 @@
 			each( root.querySelectorAll( '[data-pm-index]' ), function ( el ) {
 				el.hidden = true;
 			} );
-			if ( shortlistEl ) {
+			if ( picks.on ) {
 				if ( fresh ) {
-					pruneShortlist();
+					picks.prune();
 				}
-				renderShortlist();
+				picks.render();
 			}
 		}
 
@@ -2696,11 +2754,10 @@
 					selects[ activeKeys[ 0 ] ].focus();
 				}
 			} else if ( action === 'shortlist-clear' ) {
-				shortlistNotice = '';
-				writeShortlist( [] );
+				picks.clear();
 				announce( message( 'shortlistCleared', 'Selection cleared' ) );
 				// The button has gone. Focus the strip, without scrolling up to it.
-				focusPicks( true );
+				picks.focus( true );
 			} else if ( action === 'retry' ) {
 				load();
 				focusGrid();
