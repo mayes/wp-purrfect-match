@@ -24,4 +24,4 @@ What reviewers check by judgement in this repo. The checks CI already runs are n
 - Pages may be cached. New script must still work with the settings printed in an older page.
 - Leave public names alone: shortcodes, attributes, CSS classes, option and meta names. Other sites use them.
 - A comment says why. If it only repeats the code, delete it.
-- A `phpcs:ignore` names one rule and gives the reason.
+- A `phpcs:ignore` names what it silences and gives the reason.
