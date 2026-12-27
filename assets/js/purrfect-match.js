@@ -2287,7 +2287,7 @@
 				breedHtml + locHtml +
 				// In the body, not the photo link: that link is hidden from screen readers.
 				( cat.id && picks.isPending( cat.id ) ? '<div class="pm-pending-row"><span class="pm-pending">' + escapeHtml( message( 'adoptionPending', 'Adoption pending' ) ) + '</span></div>' : '' ) +
-				'</div><div class="pm-card-mark pm-paw" aria-hidden="true">' + icon( 'paw' ) + '</div></div>' +
+				'</div></div>' +
 				storyBtn +
 				picks.selectHtml( cat ) +
 				'<div class="pm-cta-row">' + ctas + '</div>' +

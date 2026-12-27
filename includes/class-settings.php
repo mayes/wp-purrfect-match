@@ -1331,7 +1331,6 @@ class Purrfect_Match_Settings {
 
 			<div class="pm-admin-hero">
 				<div class="pm-admin-hero-copy">
-					<span class="pm-admin-eyebrow"><?php esc_html_e( 'Pet adoption toolkit', 'purrfect-match' ); ?></span>
 					<h1>
 						<?php esc_html_e( 'Purrfect Match', 'purrfect-match' ); ?>
 						<span class="pm-ver">v<?php echo esc_html( PURRFECT_MATCH_VERSION ); ?></span>
@@ -1344,7 +1343,6 @@ class Purrfect_Match_Settings {
 						<a class="button" href="<?php echo esc_url( admin_url( 'tools.php?page=' . self::PAGE . '-explorer' ) ); ?>"><?php esc_html_e( 'Open Petfinder Explorer', 'purrfect-match' ); ?></a>
 					</div>
 				</div>
-				<div class="pm-admin-hero-mark" aria-hidden="true">🐾</div>
 			</div>
 
 			<nav class="pm-admin-nav" aria-label="<?php esc_attr_e( 'Settings sections', 'purrfect-match' ); ?>">

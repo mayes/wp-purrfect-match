@@ -62,9 +62,6 @@ if ( $pm_show_org_website ) {
 
 	<div class="pm-shell">
 		<?php if ( ! $pm_featured ) : ?><header class="pm-banner">
-			<span class="pm-blob pm-blob-1" aria-hidden="true"></span>
-			<span class="pm-blob pm-blob-2" aria-hidden="true"></span>
-
 			<div class="pm-banner-row">
 				<div class="pm-banner-intro">
 					<div class="pm-eyebrow">
