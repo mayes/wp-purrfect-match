@@ -1793,34 +1793,18 @@
 		};
 	}
 
-	function initWidget( root ) {
-		if ( root.__pmInit ) {
-			return;
-		}
-		root.__pmInit = true;
+	/* ----------------------------------------------------------------- */
+	/* The filters of one Widget: the boxes, what is chosen, the chips    */
+	/* that show it, and folding on phones. ctx: root, cfg, message, and  */
+	/* changed(), called when the visitor's choice changes.               */
+	/* ----------------------------------------------------------------- */
 
-		var cfg;
-		try {
-			cfg = JSON.parse( root.getAttribute( 'data-pm-config' ) || '{}' );
-		} catch ( e ) {
-			cfg = {};
-		}
-		cfg.sort = normalizeSortMode( cfg.sort );
-		// One Shortlist per Listing source, so a source switch starts picks empty and
-		// ids from one source never meet the other's.
-		if ( cfg.source ) {
-			SHORTLIST_KEY = 'pmshortlist:v1:' + String( cfg.source );
-		}
-
-		var strings = cfg.strings || {};
-		function message( key, fallback, values ) {
-			var output = String( strings[ key ] || fallback );
-			Object.keys( values || {} ).forEach( function ( token ) {
-				output = output.split( '{' + token + '}' ).join( String( values[ token ] ) );
-			} );
-			return output;
-		}
-
+	function createFilters( ctx ) {
+		var root = ctx.root;
+		var cfg = ctx.cfg;
+		var message = ctx.message;
+		var chipsEl = root.querySelector( '[data-pm-chips]' );
+		var clearButtons = root.querySelectorAll( '[data-pm-action="clear"]' );
 		var filterLabels = {
 			breed: message( 'breed', 'Breed' ),
 			size: message( 'size', 'Size' ),
@@ -1828,15 +1812,6 @@
 			sex: message( 'sex', 'Sex' ),
 			good: message( 'goodWith', 'Good with' )
 		};
-
-		var grid = root.querySelector( '[data-pm-grid]' );
-		var chipsEl = root.querySelector( '[data-pm-chips]' );
-		var countEl = root.querySelector( '[data-pm-count]' );
-		var statusEl = root.querySelector( '[data-pm-status]' );
-		var clearButtons = root.querySelectorAll( '[data-pm-action="clear"]' );
-		if ( ! grid ) {
-			return;
-		}
 
 		// Collect whichever filter selects the template rendered.
 		var selects = {};
@@ -1847,8 +1822,6 @@
 			return !! selects[ k ];
 		} );
 
-		var cats = [];
-		var loading = false;
 		var state = {};
 		activeKeys.forEach( function ( k ) {
 			state[ k ] = 'all';
@@ -1872,28 +1845,6 @@
 				filterToggle.focus();
 			}
 		}
-		// Pagination / incremental display state.
-		var perPage = ( typeof cfg.perPage === 'number' && cfg.perPage > 0 ) ? cfg.perPage : 0; // 0 = show all
-		var shown = perPage > 0 ? perPage : Infinity;
-		var filtered = [];
-		var renderedCount = 0;
-		var moreEl = root.querySelector( '[data-pm-more]' );
-
-		// Only with the Applications module on.
-		var apps = ( cfg.applications && typeof cfg.applications === 'object' ) ? cfg.applications : null;
-		var picks = createPicks( {
-			root: root,
-			cfg: cfg,
-			message: message,
-			announce: announce,
-			listed: function () {
-				return cats;
-			},
-			applyHtml: picksApplyHtml
-		} );
-		// Built-in mode: the application form, shown in place of the grid.
-		var applyEl = picks.on && apps.adoptionFormMode === 'builtin' && apps.applyUrl ? root.querySelector( '[data-pm-apply]' ) : null;
-		/* ---- value helpers ---- */
 
 		function uniqueValues( list, key ) {
 			var seen = {};
@@ -1951,28 +1902,130 @@
 			select.value = has ? current : 'all';
 		}
 
-		/* ---- rendering ---- */
+		function renderChips() {
+			if ( ! chipsEl ) {
+				return;
+			}
+			var active = activeKeys.filter( function ( k ) {
+				return state[ k ] !== 'all';
+			} );
+			var toggleLabel = filterToggle ? filterToggle.querySelector( '[data-pm-filter-label]' ) : null;
+			if ( toggleLabel ) {
+				toggleLabel.textContent = active.length ? message( 'filtersActive', 'Filters ({count})', { count: active.length } ) : message( 'filtersLabel', 'Filters' );
+			}
 
-		function skeletonCard() {
-			return (
-				'<div class="pm-skel" role="listitem" aria-hidden="true">' +
-				'<div class="pm-skel-media"></div>' +
-				'<div class="pm-skel-body">' +
-				'<div class="pm-skel-line lg"></div>' +
-				'<div class="pm-skel-line md"></div>' +
-				'<div class="pm-skel-line sm"></div>' +
-				'<div class="pm-skel-pill"></div>' +
-				'</div></div>'
-			);
+			if ( ! active.length ) {
+				chipsEl.innerHTML = '<span class="pm-chip-tip">' + escapeHtml( message( 'filterTip', 'Choose a filter to narrow the list.' ) ) + '</span>';
+				each( clearButtons, function ( button ) { button.hidden = true; } );
+				return;
+			}
+			each( clearButtons, function ( button ) { button.hidden = false; } );
+
+			chipsEl.innerHTML = active.map( function ( k ) {
+				var label = filterLabels[ k ];
+				return (
+					'<button type="button" class="pm-chip" data-pm-chip="' + escapeHtml( k ) + '" aria-label="' + escapeHtml( message( 'removeFilter', 'Remove {label} filter', { label: label } ) ) + '">' +
+					escapeHtml( label + ': ' + state[ k ] ) +
+					' <span class="pm-chip-x" aria-hidden="true">' + icon( 'close' ) + '</span>' +
+					'</button>'
+				);
+			} ).join( '' );
+
+			each( chipsEl.querySelectorAll( '[data-pm-chip]' ), function ( btn ) {
+				btn.addEventListener( 'click', function () {
+					var key = btn.getAttribute( 'data-pm-chip' );
+					state[ key ] = 'all';
+					if ( selects[ key ] ) {
+						selects[ key ].value = 'all';
+					}
+					ctx.changed();
+					focusFilter( key );
+				} );
+			} );
 		}
 
-		// Hosted form prefill (Link mode): the field to fill, and a Pet as
-		// written into it, "Name (ID n)".
+		function readFilters() {
+			activeKeys.forEach( function ( k ) {
+				state[ k ] = selects[ k ].value;
+			} );
+		}
+
+		function applyFilters( list ) {
+			return list.filter( function ( c ) {
+				return activeKeys.every( function ( k ) {
+					return state[ k ] === 'all' || ( Array.isArray( c[ k ] ) ? c[ k ].indexOf( state[ k ] ) !== -1 : c[ k ] === state[ k ] );
+				} );
+			} );
+		}
+
+		activeKeys.forEach( function ( k ) {
+			selects[ k ].addEventListener( 'change', ctx.changed );
+		} );
+
+		return {
+			// Offer the values these Pets have.
+			offer: function ( list ) {
+				activeKeys.forEach( function ( k ) {
+					var sel = selects[ k ];
+					setOptions( sel, sortValues( k, uniqueValues( list, k ) ), sel.getAttribute( 'data-pm-all' ) || 'All' );
+				} );
+			},
+			// Read the boxes, show what is chosen, and return the Pets that match.
+			matching: function ( list ) {
+				readFilters();
+				renderChips();
+				return applyFilters( list );
+			},
+			clear: function () {
+				activeKeys.forEach( function ( k ) {
+					state[ k ] = 'all';
+					if ( selects[ k ] ) {
+						selects[ k ].value = 'all';
+					}
+				} );
+				ctx.changed();
+				// Reset hides itself / the no-matches panel is replaced: land
+				// on the first filter instead of dropping focus to <body>.
+				if ( activeKeys.length ) {
+					focusFilter( activeKeys[ 0 ] );
+				}
+			},
+			// There is no list to narrow.
+			hideChips: function () {
+				if ( chipsEl ) {
+					chipsEl.innerHTML = '';
+				}
+			},
+			toggle: function () {
+				foldFilters( ! root.classList.contains( 'pm-filters-folded' ) );
+			}
+		};
+	}
+
+	// A Pet as written into a hosted form's field: "Name (ID n)".
+	function prefillText( message, pet ) {
+		return message( 'prefillPet', '{name} (ID {id})', { name: pet.name || '', id: pet.id } );
+	}
+
+	/* ----------------------------------------------------------------- */
+	/* Applying to adopt, in one Widget: the built-in form, or links to   */
+	/* the hosted one. ctx: root, cfg, message, announce, picks,          */
+	/* listed() (the Pets), list() (what the open form hides), and        */
+	/* restored() (the list is back).                                     */
+	/* ----------------------------------------------------------------- */
+
+	function createAdoption( ctx ) {
+		var root = ctx.root;
+		var cfg = ctx.cfg;
+		var message = ctx.message;
+		var announce = ctx.announce;
+		var picks = ctx.picks;
+		var apps = ( cfg.applications && typeof cfg.applications === 'object' ) ? cfg.applications : null;
+		// Built-in mode: the application form, shown in place of the grid.
+		var applyEl = picks.on && apps.adoptionFormMode === 'builtin' && apps.applyUrl ? root.querySelector( '[data-pm-apply]' ) : null;
+
+		// Hosted form prefill (Link mode): the field to fill.
 		var prefillParam = apps && typeof apps.prefillParam === 'string' ? apps.prefillParam : '';
-
-		function prefillText( pet ) {
-			return message( 'prefillPet', '{name} (ID {id})', { name: pet.name || '', id: pet.id } );
-		}
 
 		// Build the adoption-form link for a pet, passing its name/id so the
 		// form can prefill which animal this application is for.
@@ -1981,7 +2034,7 @@
 			if ( cat.id ) {
 				pairs.push( [ 'pet_id', cat.id ] );
 				if ( prefillParam ) {
-					pairs.push( [ prefillParam, prefillText( cat ) ] );
+					pairs.push( [ prefillParam, prefillText( message, cat ) ] );
 				}
 			}
 			return withParams( cfg.adoptionFormUrl, pairs );
@@ -1995,16 +2048,12 @@
 				return '<a class="pm-btn pm-btn-brand" href="#apply" data-pm-action="apply-open">' + escapeHtml( message( 'shortlistApply', 'Apply ({count})', { count: pets.length } ) ) + '</a>';
 			}
 			if ( apps.adoptionFormMode !== 'off' && cfg.adoptionFormUrl ) {
-				var formUrl = prefillParam ? withParams( cfg.adoptionFormUrl, [ [ prefillParam, pets.map( prefillText ).join( ', ' ) ] ] ) : cfg.adoptionFormUrl;
+				var formUrl = prefillParam ? withParams( cfg.adoptionFormUrl, [ [ prefillParam, pets.map( function ( pet ) { return prefillText( message, pet ); } ).join( ', ' ) ] ] ) : cfg.adoptionFormUrl;
 				return '<a class="pm-btn pm-btn-brand" href="' + escapeHtml( safeUrl( formUrl ) ) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml( message( 'shortlistApply', 'Apply ({count})', { count: pets.length } ) ) +
 					'<span class="pm-sr-only"> ' + escapeHtml( message( 'newTab', '(opens in a new tab)' ) ) + '</span></a>';
 			}
 			return '';
 		}
-
-		picks.start();
-
-		/* ---- built-in application (Applications ticket 04) ---- */
 
 		var applyForm = applyEl ? createApplyForm( {
 			root: root,
@@ -2019,9 +2068,9 @@
 			petsRequired: true,
 			isPending: picks.isPending,
 			hide: function () {
-				return [ root.querySelector( '.pm-controls' ), grid, moreEl ].concat( picks.elements );
+				return ctx.list().concat( picks.elements );
 			},
-			onRestore: updateMore,
+			onRestore: ctx.restored,
 			onClose: function () {
 				leaveHash( APPLY_HASH );
 				picks.focus();
@@ -2067,59 +2116,108 @@
 			return true;
 		}
 
-		if ( applyForm ) {
-			// Picks made in another list while this form is open: show what will be sent.
-			shortlistListeners.push( applyForm.refresh );
-			var showStrip = function () {
-				picks.render();
-				picks.focus();
-			};
-			applyTarget = {
-				byId: cfg.source === 'pawlytics',
-				open: openApply,
-				close: applyForm.close,
-				isOpen: applyForm.isOpen,
-				focus: applyForm.focus,
-				featured: !! cfg.featured,
-				lists: function ( id ) {
-					return cats.some( function ( cat ) {
-						return String( cat.id ) === id;
-					} );
-				},
-				apply: function ( id ) {
-					var cat = cats.filter( function ( c ) {
-						return String( c.id ) === id;
-					} )[ 0 ];
-					if ( picks.isLocked( id ) ) {
-						picks.notify( message( 'petPendingLocked', '{name} already has an approved application', { name: cat.name } ) );
-					} else if ( ! picks.isSelected( id ) ) {
-						picks.set( id, true );
-					}
-					if ( picks.isSelected( id ) && applyForm.isOpen() ) {
-						applyForm.refresh(); // Already open, without this Pet.
-						applyForm.focus();
-					} else if ( picks.isSelected( id ) ) {
-						openApply();
-					} else {
-						closeOtherForms( null );
-						showStrip(); // The notice there says why.
-					}
-				},
-				missing: function () {
-					picks.notify( message( 'petNotInList', 'That pet isn\'t in this list. Choose a pet below to apply.' ) );
-					showStrip();
+		return {
+			builtIn: !! applyEl,
+			// Whether a Pet can be applied for at all, in either mode.
+			offered: !! ( applyEl || cfg.adoptionFormUrl ),
+			picksHtml: picksApplyHtml,
+			isOpen: function () {
+				return !! ( applyForm && applyForm.isOpen() );
+			},
+			// A Card's Apply; '' when there's no form. name and newTab are HTML.
+			cardHtml: function ( cat, name, newTab ) {
+				var label = icon( 'mail' ) + '<span>' + escapeHtml( message( 'apply', 'Apply to adopt' ) ) + '</span>';
+				if ( applyEl && cat.id ) {
+					return '<button type="button" class="pm-cta pm-cta-adopt" data-pm-action="apply-pet" data-pm-id="' + escapeHtml( cat.id ) + '">' + label + '<span class="pm-sr-only"> ' + name + '</span></button>';
 				}
-			};
-			applyTargets.push( applyTarget );
-		}
+				return cfg.adoptionFormUrl ? '<a class="pm-cta pm-cta-adopt" href="' + escapeHtml( safeUrl( adoptionLink( cat ) ) ) + '" target="_blank" rel="noopener noreferrer">' + label + newTab + '</a>' : '';
+			},
+			// A press of one of the form's controls: true when it was dealt with.
+			press: function ( action, btn, e ) {
+				if ( ! applyEl || action.indexOf( 'apply-' ) !== 0 ) {
+					return false;
+				}
+				if ( action === 'apply-open' && ( e.ctrlKey || e.metaKey || e.shiftKey ) ) {
+					return true; // A link to #apply: the browser opens it in a new tab.
+				}
+				if ( ! applyAction( action, btn ) ) {
+					return false;
+				}
+				// Next / Send are submit buttons (so Enter works): don't let the
+				// browser post the form itself, or follow the link to #apply.
+				if ( e.preventDefault ) {
+					e.preventDefault();
+				}
+				return true;
+			},
+			// Take a place among the page's forms. After picks.start(), so the picks redraw first.
+			start: function () {
+				if ( ! applyForm ) {
+					return;
+				}
+				// Picks made in another list while this form is open: show what will be sent.
+				shortlistListeners.push( applyForm.refresh );
+				var showStrip = function () {
+					picks.render();
+					picks.focus();
+				};
+				applyTarget = {
+					byId: cfg.source === 'pawlytics',
+					open: openApply,
+					close: applyForm.close,
+					isOpen: applyForm.isOpen,
+					focus: applyForm.focus,
+					featured: !! cfg.featured,
+					lists: function ( id ) {
+						return ctx.listed().some( function ( cat ) {
+							return String( cat.id ) === id;
+						} );
+					},
+					apply: function ( id ) {
+						var cat = ctx.listed().filter( function ( c ) {
+							return String( c.id ) === id;
+						} )[ 0 ];
+						if ( picks.isLocked( id ) ) {
+							picks.notify( message( 'petPendingLocked', '{name} already has an approved application', { name: cat.name } ) );
+						} else if ( ! picks.isSelected( id ) ) {
+							picks.set( id, true );
+						}
+						if ( picks.isSelected( id ) && applyForm.isOpen() ) {
+							applyForm.refresh(); // Already open, without this Pet.
+							applyForm.focus();
+						} else if ( picks.isSelected( id ) ) {
+							openApply();
+						} else {
+							closeOtherForms( null );
+							showStrip(); // The notice there says why.
+						}
+					},
+					missing: function () {
+						picks.notify( message( 'petNotInList', 'That pet isn\'t in this list. Choose a pet below to apply.' ) );
+						showStrip();
+					}
+				};
+				applyTargets.push( applyTarget );
+			}
+		};
+	}
 
-		/* ---- needs-foster list: Apply to foster (Foster ticket 04) ---- */
+	/* ----------------------------------------------------------------- */
+	/* Applying to foster, in a needs-foster list: the built-in form for  */
+	/* one Pet or none, or links to the hosted one. ctx: root, cfg,       */
+	/* message, announce, listed(), list(), restored(), as for adoption;  */
+	/* free (no adoption form has the place), and focusList().            */
+	/* ----------------------------------------------------------------- */
 
-		var needsFoster = !! cfg.needsFoster;
-		var fosterCfg = needsFoster && cfg.foster && typeof cfg.foster === 'object' ? cfg.foster : null;
+	function createFoster( ctx ) {
+		var root = ctx.root;
+		var cfg = ctx.cfg;
+		var message = ctx.message;
+		var announce = ctx.announce;
+		var fosterCfg = cfg.needsFoster && cfg.foster && typeof cfg.foster === 'object' ? cfg.foster : null;
 		var fosterNamed = []; // The one Pet a foster application names, or none.
 		var fosterOpener = null;
-		var fosterForm = fosterCfg && fosterCfg.mode === 'builtin' && fosterCfg.applyUrl && ! applyEl && root.querySelector( '[data-pm-apply]' ) ? createApplyForm( {
+		var fosterForm = fosterCfg && fosterCfg.mode === 'builtin' && fosterCfg.applyUrl && ctx.free && root.querySelector( '[data-pm-apply]' ) ? createApplyForm( {
 			root: root,
 			el: root.querySelector( '[data-pm-apply]' ),
 			message: message,
@@ -2138,9 +2236,9 @@
 				return false;
 			},
 			hide: function () {
-				return [ root.querySelector( '.pm-controls' ), grid, moreEl ];
+				return ctx.list();
 			},
-			onRestore: updateMore,
+			onRestore: ctx.restored,
 			onClose: function () {
 				// Back where the visitor started: their Card's button, else the list.
 				var back = fosterOpener && root.contains( fosterOpener ) ? fosterOpener : null;
@@ -2149,7 +2247,7 @@
 				if ( back && back.focus ) {
 					back.focus();
 				} else {
-					focusGrid();
+					ctx.focusList();
 				}
 			},
 			pets: {
@@ -2175,7 +2273,7 @@
 				if ( cat.id ) {
 					pairs.push( [ 'pet_id', cat.id ] );
 					if ( typeof fosterCfg.prefillParam === 'string' && fosterCfg.prefillParam ) {
-						pairs.push( [ fosterCfg.prefillParam, prefillText( cat ) ] );
+						pairs.push( [ fosterCfg.prefillParam, prefillText( message, cat ) ] );
 					}
 				}
 			}
@@ -2199,13 +2297,128 @@
 		}
 
 		function openFoster( id, opener ) {
-			var cat = id ? cats.filter( function ( c ) {
+			var cat = id ? ctx.listed().filter( function ( c ) {
 				return c.id === id;
 			} )[ 0 ] : null;
 			fosterNamed = cat ? [ { id: cat.id, name: cat.name || '' } ] : [];
 			fosterOpener = opener || null;
 			pushHash( FOSTER_HASH );
 			fosterForm.open();
+		}
+
+		return {
+			isOpen: function () {
+				return !! ( fosterForm && fosterForm.isOpen() );
+			},
+			offerHtml: fosterOfferHtml,
+			// A Card's Apply to foster; '' when there's no form. name and newTab are HTML.
+			cardHtml: function ( cat, name, newTab ) {
+				var label = icon( 'mail' ) + '<span>' + escapeHtml( message( 'applyFoster', 'Apply to foster' ) ) + '</span><span class="pm-sr-only"> ' + name + '</span>';
+				if ( fosterForm && cat.id ) {
+					return '<button type="button" class="pm-cta pm-cta-adopt" data-pm-action="foster-pet" data-pm-id="' + escapeHtml( cat.id ) + '">' + label + '</button>';
+				}
+				return fosterCfg && fosterCfg.mode === 'link' && fosterCfg.formUrl ? '<a class="pm-cta pm-cta-adopt" href="' + escapeHtml( safeUrl( fosterLink( cat ) ) ) + '" target="_blank" rel="noopener noreferrer">' + label + newTab + '</a>' : '';
+			},
+			// A press of one of the form's controls: true when it was dealt with.
+			press: function ( action, btn, e ) {
+				if ( ! fosterForm ) {
+					return false;
+				}
+				if ( action === 'foster-pet' || action === 'foster-open' ) {
+					openFoster( action === 'foster-pet' ? btn.getAttribute( 'data-pm-id' ) : '', btn );
+					return true;
+				}
+				if ( action.indexOf( 'apply-' ) !== 0 || ! fosterForm.action( action, btn ) ) {
+					return false;
+				}
+				if ( e.preventDefault ) {
+					e.preventDefault(); // Next / Send are submit buttons, for Enter.
+				}
+				return true;
+			}
+		};
+	}
+
+	function initWidget( root ) {
+		if ( root.__pmInit ) {
+			return;
+		}
+		root.__pmInit = true;
+
+		var cfg;
+		try {
+			cfg = JSON.parse( root.getAttribute( 'data-pm-config' ) || '{}' );
+		} catch ( e ) {
+			cfg = {};
+		}
+		cfg.sort = normalizeSortMode( cfg.sort );
+		// One Shortlist per Listing source, so a source switch starts picks empty and
+		// ids from one source never meet the other's.
+		if ( cfg.source ) {
+			SHORTLIST_KEY = 'pmshortlist:v1:' + String( cfg.source );
+		}
+
+		var strings = cfg.strings || {};
+		function message( key, fallback, values ) {
+			var output = String( strings[ key ] || fallback );
+			Object.keys( values || {} ).forEach( function ( token ) {
+				output = output.split( '{' + token + '}' ).join( String( values[ token ] ) );
+			} );
+			return output;
+		}
+
+		var grid = root.querySelector( '[data-pm-grid]' );
+		var countEl = root.querySelector( '[data-pm-count]' );
+		var statusEl = root.querySelector( '[data-pm-status]' );
+		if ( ! grid ) {
+			return;
+		}
+
+		var cats = [];
+		var loading = false;
+		// Pagination / incremental display state.
+		var perPage = ( typeof cfg.perPage === 'number' && cfg.perPage > 0 ) ? cfg.perPage : 0; // 0 = show all
+		var shown = perPage > 0 ? perPage : Infinity;
+		var filtered = [];
+		var renderedCount = 0;
+		var moreEl = root.querySelector( '[data-pm-more]' );
+
+		var filters = createFilters( { root: root, cfg: cfg, message: message, changed: resetAndPaint } );
+		var listed = function () {
+			return cats;
+		};
+		var listParts = function () {
+			return [ root.querySelector( '.pm-controls' ), grid, moreEl ];
+		};
+		var picks = createPicks( {
+			root: root,
+			cfg: cfg,
+			message: message,
+			announce: announce,
+			listed: listed,
+			applyHtml: function ( pets ) {
+				return adoption.picksHtml( pets );
+			}
+		} );
+		var adoption = createAdoption( { root: root, cfg: cfg, message: message, announce: announce, picks: picks, listed: listed, list: listParts, restored: updateMore } );
+		picks.start();
+		adoption.start();
+		var needsFoster = !! cfg.needsFoster;
+		var foster = createFoster( { root: root, cfg: cfg, message: message, announce: announce, listed: listed, list: listParts, restored: updateMore, free: ! adoption.builtIn, focusList: focusGrid } );
+
+		/* ---- rendering ---- */
+
+		function skeletonCard() {
+			return (
+				'<div class="pm-skel" role="listitem" aria-hidden="true">' +
+				'<div class="pm-skel-media"></div>' +
+				'<div class="pm-skel-body">' +
+				'<div class="pm-skel-line lg"></div>' +
+				'<div class="pm-skel-line md"></div>' +
+				'<div class="pm-skel-line sm"></div>' +
+				'<div class="pm-skel-pill"></div>' +
+				'</div></div>'
+			);
 		}
 
 		function card( cat, index ) {
@@ -2244,30 +2457,15 @@
 
 			var ctas;
 			var viewLink = '<a class="pm-cta-view" href="' + url + '"' + ext + '><span>' + escapeHtml( message( 'viewProfile', 'View profile' ) ) + '</span>' + viewTab + '</a>';
-			if ( needsFoster ) {
-				// The needs-foster list: Apply to foster, never Apply to adopt.
-				var fosterLabel = '<span>' + escapeHtml( message( 'applyFoster', 'Apply to foster' ) ) + '</span>';
-				if ( fosterForm && cat.id ) {
-					ctas = '<button type="button" class="pm-cta pm-cta-adopt" data-pm-action="foster-pet" data-pm-id="' + escapeHtml( cat.id ) + '">' + icon( 'mail' ) + fosterLabel + '<span class="pm-sr-only"> ' + name + '</span></button>' + viewLink;
-				} else if ( fosterCfg && fosterCfg.mode === 'link' && fosterCfg.formUrl ) {
-					ctas = '<a class="pm-cta pm-cta-adopt" href="' + escapeHtml( safeUrl( fosterLink( cat ) ) ) + '" target="_blank" rel="noopener noreferrer">' + icon( 'mail' ) + fosterLabel + '<span class="pm-sr-only"> ' + name + '</span>' + newTab + '</a>' + viewLink;
-				} else {
-					ctas = '<a class="pm-cta" href="' + url + '"' + ext + '><span>' + escapeHtml( message( 'meetPet', 'Meet {name}', { name: rawName } ) ) + '</span>' + icon( 'arrow' ) + viewTab + '</a>';
-				}
-			} else if ( cat.id && picks.isLocked( cat.id ) && ( applyEl || cfg.adoptionFormUrl ) ) {
+			if ( ! needsFoster && cat.id && picks.isLocked( cat.id ) && adoption.offered ) {
 				// An approved application holds this Pet: no Apply, in any mode.
 				ctas = viewLink;
-			} else if ( applyEl && cat.id ) {
-				ctas =
-					'<button type="button" class="pm-cta pm-cta-adopt" data-pm-action="apply-pet" data-pm-id="' + escapeHtml( cat.id ) + '">' + icon( 'mail' ) + '<span>' + escapeHtml( message( 'apply', 'Apply to adopt' ) ) + '</span><span class="pm-sr-only"> ' + name + '</span></button>' +
-					'<a class="pm-cta-view" href="' + url + '"' + ext + '><span>' + escapeHtml( message( 'viewProfile', 'View profile' ) ) + '</span>' + viewTab + '</a>';
-			} else if ( cfg.adoptionFormUrl ) {
-				ctas =
-					'<a class="pm-cta pm-cta-adopt" href="' + escapeHtml( safeUrl( adoptionLink( cat ) ) ) + '" target="_blank" rel="noopener noreferrer">' + icon( 'mail' ) + '<span>' + escapeHtml( message( 'apply', 'Apply to adopt' ) ) + '</span>' + newTab + '</a>' +
-					'<a class="pm-cta-view" href="' + url + '"' + ext + '><span>' + escapeHtml( message( 'viewProfile', 'View profile' ) ) + '</span>' + viewTab + '</a>';
 			} else {
-				ctas =
-					'<a class="pm-cta" href="' + url + '"' + ext + '><span>' + escapeHtml( message( 'meetPet', 'Meet {name}', { name: rawName } ) ) + '</span>' + icon( 'arrow' ) + viewTab + '</a>';
+				// The needs-foster list: Apply to foster, never Apply to adopt.
+				ctas = ( needsFoster ? foster : adoption ).cardHtml( cat, name, newTab );
+				ctas = ctas
+					? ctas + viewLink
+					: '<a class="pm-cta" href="' + url + '"' + ext + '><span>' + escapeHtml( message( 'meetPet', 'Meet {name}', { name: rawName } ) ) + '</span>' + icon( 'arrow' ) + viewTab + '</a>';
 			}
 
 			var front =
@@ -2303,48 +2501,6 @@
 			return '<div class="pm-card' + ( hasStory ? ' pm-card--flip' : '' ) + '" role="listitem" aria-labelledby="' + nameId + '"><div class="pm-card-inner">' + front + back + '</div></div>';
 		}
 
-		function renderChips() {
-			if ( ! chipsEl ) {
-				return;
-			}
-			var active = activeKeys.filter( function ( k ) {
-				return state[ k ] !== 'all';
-			} );
-			var toggleLabel = filterToggle ? filterToggle.querySelector( '[data-pm-filter-label]' ) : null;
-			if ( toggleLabel ) {
-				toggleLabel.textContent = active.length ? message( 'filtersActive', 'Filters ({count})', { count: active.length } ) : message( 'filtersLabel', 'Filters' );
-			}
-
-			if ( ! active.length ) {
-				chipsEl.innerHTML = '<span class="pm-chip-tip">' + escapeHtml( message( 'filterTip', 'Choose a filter to narrow the list.' ) ) + '</span>';
-				each( clearButtons, function ( button ) { button.hidden = true; } );
-				return;
-			}
-			each( clearButtons, function ( button ) { button.hidden = false; } );
-
-			chipsEl.innerHTML = active.map( function ( k ) {
-				var label = filterLabels[ k ];
-				return (
-					'<button type="button" class="pm-chip" data-pm-chip="' + escapeHtml( k ) + '" aria-label="' + escapeHtml( message( 'removeFilter', 'Remove {label} filter', { label: label } ) ) + '">' +
-					escapeHtml( label + ': ' + state[ k ] ) +
-					' <span class="pm-chip-x" aria-hidden="true">' + icon( 'close' ) + '</span>' +
-					'</button>'
-				);
-			} ).join( '' );
-
-			each( chipsEl.querySelectorAll( '[data-pm-chip]' ), function ( btn ) {
-				btn.addEventListener( 'click', function () {
-					var key = btn.getAttribute( 'data-pm-chip' );
-					state[ key ] = 'all';
-					if ( selects[ key ] ) {
-						selects[ key ].value = 'all';
-					}
-					resetAndPaint();
-					focusFilter( key );
-				} );
-			} );
-		}
-
 		function announce( text ) {
 			if ( statusEl ) {
 				statusEl.textContent = text;
@@ -2358,20 +2514,6 @@
 				countEl.innerHTML = '<span class="pm-count-pill">' + escapeHtml( text ) + '</span>';
 			}
 			announce( text );
-		}
-
-		function readFilters() {
-			activeKeys.forEach( function ( k ) {
-				state[ k ] = selects[ k ].value;
-			} );
-		}
-
-		function applyFilters( list ) {
-			return list.filter( function ( c ) {
-				return activeKeys.every( function ( k ) {
-					return state[ k ] === 'all' || ( Array.isArray( c[ k ] ) ? c[ k ].indexOf( state[ k ] ) !== -1 : c[ k ] === state[ k ] );
-				} );
-			} );
 		}
 
 		function setBusy( busy ) {
@@ -2396,9 +2538,7 @@
 		// Full (re)render of the visible window [0, shown).
 		function paint() {
 			grid.setAttribute( 'role', 'list' );
-			readFilters();
-			renderChips();
-			filtered = applyFilters( cats );
+			filtered = filters.matching( cats );
 
 			if ( ! filtered.length ) {
 				var noMatchesTitle = message( 'noMatchesTitle', 'No pets match those filters' );
@@ -2450,21 +2590,13 @@
 				return;
 			}
 			// An open form has put the list away: closing it asks again.
-			var formOpen = ( applyForm && applyForm.isOpen() ) || ( fosterForm && fosterForm.isOpen() );
-			moreEl.hidden = !! formOpen || filtered.length <= renderedCount;
+			moreEl.hidden = adoption.isOpen() || foster.isOpen() || filtered.length <= renderedCount;
 		}
 
 		// Reset to the first page and repaint (used on load / filter / shuffle).
 		function resetAndPaint() {
 			shown = perPage > 0 ? perPage : Infinity;
 			paint();
-		}
-
-		function hydrateFilterOptions() {
-			activeKeys.forEach( function ( k ) {
-				var sel = selects[ k ];
-				setOptions( sel, sortValues( k, uniqueValues( cats, k ) ), sel.getAttribute( 'data-pm-all' ) || 'All' );
-			} );
 		}
 
 		function showSkeletons() {
@@ -2518,9 +2650,7 @@
 				countEl.textContent = '';
 			}
 			announce( errorTitle );
-			if ( chipsEl ) {
-				chipsEl.innerHTML = '';
-			}
+			filters.hideChips();
 			if ( moreEl ) {
 				moreEl.hidden = true;
 			}
@@ -2530,7 +2660,7 @@
 		function showEmpty() {
 			var emptyTitle = needsFoster ? message( 'fosterEmptyTitle', 'No pets need a foster right now' ) : message( 'emptyTitle', 'No adoptable pets right now' );
 			grid.setAttribute( 'role', 'region' );
-			var offer = needsFoster ? fosterOfferHtml() : '';
+			var offer = needsFoster ? foster.offerHtml() : '';
 			grid.innerHTML = offer
 				? statePanel( 'paw', emptyTitle, message( 'fosterEmptyText', 'You can still offer to foster: we\'ll be in touch when a pet needs you.' ), '<div class="pm-state-actions">' + offer + '</div>' )
 				: statePanel( 'paw', emptyTitle, message( 'emptyText', 'Please check back soon — new friends arrive all the time.' ) );
@@ -2564,9 +2694,7 @@
 				countEl.textContent = '';
 			}
 			announce( notConfiguredTitle );
-			if ( chipsEl ) {
-				chipsEl.innerHTML = '';
-			}
+			filters.hideChips();
 			setBusy( false );
 		}
 
@@ -2582,16 +2710,6 @@
 				cats[ i ] = cats[ j ];
 				cats[ j ] = tmp;
 			}
-			resetAndPaint();
-		}
-
-		function clear() {
-			activeKeys.forEach( function ( k ) {
-				state[ k ] = 'all';
-				if ( selects[ k ] ) {
-					selects[ k ].value = 'all';
-				}
-			} );
 			resetAndPaint();
 		}
 
@@ -2632,7 +2750,7 @@
 				showEmpty();
 				return;
 			}
-			hydrateFilterOptions();
+			filters.offer( cats );
 			injectSchema( cats );
 			resetAndPaint();
 			// The plain Pet links (for visitors without JavaScript) give way to the Cards.
@@ -2732,10 +2850,6 @@
 
 		/* ---- event wiring ---- */
 
-		activeKeys.forEach( function ( k ) {
-			selects[ k ].addEventListener( 'change', resetAndPaint );
-		} );
-
 		// One delegated handler covers both template controls and state buttons
 		// rendered later with innerHTML.
 		root.addEventListener( 'click', function ( e ) {
@@ -2744,38 +2858,15 @@
 				return;
 			}
 			var action = btn.getAttribute( 'data-pm-action' );
-			if ( applyEl && action === 'apply-open' && ( e.ctrlKey || e.metaKey || e.shiftKey ) ) {
-				return; // A link to #apply: the browser opens it in a new tab.
-			}
-			if ( applyEl && action.indexOf( 'apply-' ) === 0 && applyAction( action, btn ) ) {
-				// Next / Send are submit buttons (so Enter works): don't let the
-				// browser post the form itself, or follow the link to #apply.
-				if ( e.preventDefault ) {
-					e.preventDefault();
-				}
-				return;
-			}
-			if ( fosterForm && ( action === 'foster-pet' || action === 'foster-open' ) ) {
-				openFoster( action === 'foster-pet' ? btn.getAttribute( 'data-pm-id' ) : '', btn );
-				return;
-			}
-			if ( fosterForm && action.indexOf( 'apply-' ) === 0 && fosterForm.action( action, btn ) ) {
-				if ( e.preventDefault ) {
-					e.preventDefault(); // Next / Send are submit buttons, for Enter.
-				}
+			if ( adoption.press( action, btn, e ) || foster.press( action, btn, e ) ) {
 				return;
 			}
 			if ( action === 'filters' ) {
-				foldFilters( ! root.classList.contains( 'pm-filters-folded' ) );
+				filters.toggle();
 			} else if ( action === 'shuffle' ) {
 				shuffle();
 			} else if ( action === 'clear' ) {
-				clear();
-				// Reset hides itself / the no-matches panel is replaced: land
-				// on the first filter instead of dropping focus to <body>.
-				if ( activeKeys.length ) {
-					focusFilter( activeKeys[ 0 ] );
-				}
+				filters.clear();
 			} else if ( action === 'shortlist-clear' ) {
 				picks.clear();
 				announce( message( 'shortlistCleared', 'Selection cleared' ) );
