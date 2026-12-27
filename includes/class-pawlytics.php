@@ -29,10 +29,10 @@ class Purrfect_Match_Pawlytics {
 	const PAGE_SIZE = 100;
 	const MAX_PAGES = 200;
 
-	/** wp-config constant that overrides the saved key. */
+	/** The wp-config constant that overrides the saved key. */
 	const KEY_CONSTANT = 'PURRFECT_MATCH_PAWLYTICS_KEY';
 
-	/** admin-post.php action (and nonce action) for Test connection. */
+	/** The admin-post.php action (and nonce action) for Test connection. */
 	const TEST_ACTION = 'pm_pawlytics_test';
 
 	/** Prefix of the per-user transient that carries a test result to the next settings page view. */

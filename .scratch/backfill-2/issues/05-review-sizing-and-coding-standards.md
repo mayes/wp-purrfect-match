@@ -4,7 +4,11 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] `CODING_STANDARDS.md` exists and `code-review` lists it as a standards source
-- [ ] Skill edits recorded under "Local changes"
+- [x] `CODING_STANDARDS.md` exists and `code-review` lists it as a standards source
+- [x] Skill edits recorded under "Local changes"
+
+## Comments
+
+Done as written. `code-review` already named `CODING_STANDARDS.md` as a source; it can now also review uncommitted work, which reviewing before the commit needs.

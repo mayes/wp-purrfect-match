@@ -308,17 +308,17 @@ class Purrfect_Match_Application_Admin {
 		if ( Purrfect_Match_Applications::POST_TYPE !== $post_type ) {
 			return;
 		}
-		$type = sanitize_key( self::field( $_GET, 'pm_type' ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$type = sanitize_key( self::field( $_GET, 'pm_type' ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- only filters the list.
 		echo '<label class="screen-reader-text" for="pm-type-filter">' . esc_html__( 'Filter by type', 'purrfect-match' ) . '</label>';
 		echo '<select name="pm_type" id="pm-type-filter"><option value="">' . esc_html__( 'All types', 'purrfect-match' ) . '</option>';
 		foreach ( self::types() as $key => $label ) {
 			echo '<option value="' . esc_attr( $key ) . '"' . selected( $type, $key, false ) . '>' . esc_html( $label ) . '</option>';
 		}
 		echo '</select>';
-		$current = sanitize_key( self::field( $_GET, 'pm_status' ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$current = sanitize_key( self::field( $_GET, 'pm_status' ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- only filters the list.
 		echo '<label class="screen-reader-text" for="pm-status-filter">' . esc_html__( 'Filter by status', 'purrfect-match' ) . '</label>';
 		echo '<select name="pm_status" id="pm-status-filter"><option value="">' . esc_html__( 'All statuses', 'purrfect-match' ) . '</option>' . self::status_options( $current ) . '</select>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- options escaped in status_options().
-		$pet = self::field( $_GET, self::PET_VAR ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$pet = self::field( $_GET, self::PET_VAR ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- only filters the list.
 		if ( '' !== $pet ) {
 			echo '<input type="hidden" name="' . esc_attr( self::PET_VAR ) . '" value="' . esc_attr( $pet ) . '">';
 		}
@@ -477,7 +477,7 @@ class Purrfect_Match_Application_Admin {
 		if ( wp_is_post_autosave( $post_id ) || wp_is_post_revision( $post_id ) ) {
 			return;
 		}
-		$nonce = self::field( $_POST, 'pm_review_nonce' );
+		$nonce = self::field( $_POST, 'pm_review_nonce' ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- this is the nonce, checked next.
 		if ( '' === $nonce || ! wp_verify_nonce( $nonce, 'pm_review_' . $post_id ) || ! current_user_can( self::CAP ) ) {
 			return;
 		}

@@ -740,18 +740,18 @@ class Purrfect_Match_Pawlytics_Sync {
 	 * comes down. Nothing is done when the status isn't clear.
 	 *
 	 * @param int        $post_id Pet post.
-	 * @param array      $class   From Purrfect_Match_Pet_Outcomes::classify() (or outcome 'removed').
+	 * @param array      $result  From Purrfect_Match_Pet_Outcomes::classify() (or outcome 'removed').
 	 * @param array|null $pet     Mapped Pet, to refresh an adopted Pet's facts.
 	 * @return bool Whether a published page was taken down.
 	 */
-	protected static function settle( $post_id, array $class, $pet ) {
-		if ( in_array( $class['outcome'], array( 'listed', 'unclear' ), true ) ) {
+	protected static function settle( $post_id, array $result, $pet ) {
+		if ( in_array( $result['outcome'], array( 'listed', 'unclear' ), true ) ) {
 			return false;
 		}
-		if ( 'adopted' === $class['outcome'] && is_array( $pet ) && '' !== $pet['name'] ) {
+		if ( 'adopted' === $result['outcome'] && is_array( $pet ) && '' !== $pet['name'] ) {
 			self::update( $post_id, $pet );
 		}
-		return Purrfect_Match_Pet_Outcomes::apply( $post_id, $class['outcome'], $class['detail'] );
+		return Purrfect_Match_Pet_Outcomes::apply( $post_id, $result['outcome'], $result['detail'] );
 	}
 
 	/**
@@ -935,14 +935,14 @@ class Purrfect_Match_Pawlytics_Sync {
 		$changed = false;
 		$fields  = array( 'ID' => $post_id );
 
-		if ( $post->post_title !== self::title_html( $pet['name'] ) ) {
+		if ( self::title_html( $pet['name'] ) !== $post->post_title ) {
 			$fields['post_title'] = self::title_html( $pet['name'] );
 		}
 		$unpublished = Purrfect_Match_Pets::text( $post_id, 'unpublished' );
 		if ( 'draft' === $post->post_status && 'removed' === $unpublished ) {
 			$fields['post_status'] = 'publish';
 		}
-		if ( Purrfect_Match_Pets::has_source_story( $post ) && $post->post_content !== self::story_html( $pet['story'] ) ) {
+		if ( Purrfect_Match_Pets::has_source_story( $post ) && self::story_html( $pet['story'] ) !== $post->post_content ) {
 			$fields['post_content'] = self::story_html( $pet['story'] );
 		}
 		if ( count( $fields ) > 1 ) {

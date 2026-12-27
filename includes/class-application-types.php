@@ -136,7 +136,7 @@ class Purrfect_Match_Application_Types {
 			// The Adoption form URL is a Listing setting: it works without Applications.
 			'settings'       => array(
 				'form_mode'     => array( __( 'Adoption form', 'purrfect-match' ), 'form_mode', __( 'Off pauses applications and shows your message. Link sends visitors to your Adoption form URL. Built-in opens a step-by-step application in the Widget and keeps each one as a private Application on this site.', 'purrfect-match' ) ),
-				'paused_message'=> array( __( 'Adoption paused message', 'purrfect-match' ), 'text', __( 'Shown instead of Apply while the Adoption form is Off.', 'purrfect-match' ) ),
+				'paused_message' => array( __( 'Adoption paused message', 'purrfect-match' ), 'text', __( 'Shown instead of Apply while the Adoption form is Off.', 'purrfect-match' ) ),
 				'prefill_param' => array( __( 'Hosted form prefill field', 'purrfect-match' ), 'text', __( 'Link mode only. The query parameter your form uses to prefill a field, e.g. prefill_Pets for an Airtable field named Pets, or entry.1234567 for Google Forms. Apply then fills it with the selected pets, as "Name (ID 123), …". Leave empty to open the form unprefilled.', 'purrfect-match' ) ),
 				'wording'       => array( __( 'Adoption questions', 'purrfect-match' ), 'wording', __( 'Change how each question in the built-in Adoption form is worded. Leave a box empty to keep the default (shown in grey). Questions and choices themselves can\'t be added or removed.', 'purrfect-match' ) ),
 				'recipients'    => array( __( 'Email new Adoption applications to', 'purrfect-match' ), 'text', __( 'Up to 5 addresses, separated by commas. Empty: the site admin email. Emails name the applicant and pets and link here; the answers stay on this site.', 'purrfect-match' ) ),
@@ -173,7 +173,7 @@ class Purrfect_Match_Application_Types {
 				'form_mode'     => array( __( 'Foster form', 'purrfect-match' ), 'form_mode', __( 'Off pauses foster applications and shows the Foster paused message. Link sends visitors to your Foster form URL. Built-in shows a step-by-step application on this site and keeps each one as a private Application. A foster application can name one pet, or none.', 'purrfect-match' ) ),
 				'form_url'      => array( __( 'Foster form URL', 'purrfect-match' ), 'url', __( 'Link mode only. Your hosted foster form, opened with ?pet=Name&pet_id=… when a visitor offers to foster a particular pet.', 'purrfect-match' ) ),
 				'prefill_param' => array( __( 'Foster form prefill field', 'purrfect-match' ), 'text', __( 'Link mode only. As the Adoption prefill field, for your foster form. Leave empty to open the form unprefilled.', 'purrfect-match' ) ),
-				'paused_message'=> array( __( 'Foster paused message', 'purrfect-match' ), 'text', __( 'Shown instead of the foster form while the Foster form is Off.', 'purrfect-match' ) ),
+				'paused_message' => array( __( 'Foster paused message', 'purrfect-match' ), 'text', __( 'Shown instead of the foster form while the Foster form is Off.', 'purrfect-match' ) ),
 				'wording'       => array( __( 'Foster questions', 'purrfect-match' ), 'wording', __( 'Change how each question in the built-in Foster form is worded. Leave a box empty to keep the default (shown in grey). Questions and choices themselves can\'t be added or removed.', 'purrfect-match' ) ),
 				'recipients'    => array( __( 'Email new Foster applications to', 'purrfect-match' ), 'text', __( 'Up to 5 addresses, separated by commas. Empty: the site admin email.', 'purrfect-match' ) ),
 			),

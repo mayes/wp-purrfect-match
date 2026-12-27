@@ -34,7 +34,6 @@ class Purrfect_Match_Pet_Outcomes {
 	 * The outcome table: Pawlytics' status or event type (lower case, words
 	 * joined by "-") => what the site does. The wording is a best guess until
 	 * checked against a live key (roadmap): edit this table, nothing else.
-	 *
 	 *   adopted: leaves the listing; the page stays as a Success story.
 	 *   died:    unpublished quietly; open Applications flagged to staff.
 	 *   other:   unpublished; staff decide (transferred, returned to owner, return to field).
@@ -360,16 +359,16 @@ class Purrfect_Match_Pet_Outcomes {
 	/**
 	 * Staff decided (published or trashed it): the decision is no longer open.
 	 *
-	 * @param string  $new  New status.
-	 * @param string  $old  Old status.
+	 * @param string  $now  New status.
+	 * @param string  $was  Old status.
 	 * @param WP_Post $post Post.
 	 * @return void
 	 */
-	public function clear_decision( $new, $old, $post ) {
-		if ( $new === $old || ! is_object( $post ) || Purrfect_Match_Pets::POST_TYPE !== $post->post_type ) {
+	public function clear_decision( $now, $was, $post ) {
+		if ( $now === $was || ! is_object( $post ) || Purrfect_Match_Pets::POST_TYPE !== $post->post_type ) {
 			return;
 		}
-		if ( in_array( $new, array( 'publish', 'private', 'future', 'trash' ), true ) ) {
+		if ( in_array( $now, array( 'publish', 'private', 'future', 'trash' ), true ) ) {
 			delete_post_meta( $post->ID, self::META_DECISION );
 		}
 	}

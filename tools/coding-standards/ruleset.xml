@@ -1,0 +1,45 @@
+<?xml version="1.0"?>
+<!--
+	WordPress Coding Standards for the PHP that ships. CI runs it, and so
+	does `bash tools/coding-standards/run.sh`. For development only.
+
+	The rules left out below are this code's own layout, in place since before
+	the check. They change nothing for a site, so they were left out rather
+	than reformatting every file. A new violation of any other rule fails.
+-->
+<ruleset name="Purrfect Match">
+	<file>../../purrfect-match.php</file>
+	<file>../../uninstall.php</file>
+	<file>../../includes</file>
+	<file>../../templates</file>
+	<arg name="extensions" value="php"/>
+	<arg value="ps"/>
+	<config name="minimum_wp_version" value="5.6"/>
+
+	<rule ref="WordPress">
+		<!-- Files are named class-pets.php, not class-purrfect-match-pets.php. -->
+		<exclude name="WordPress.Files.FileName.InvalidClassFileName"/>
+		<!-- Short arrays may stay on one line, and columns may be unaligned. -->
+		<exclude name="WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound"/>
+		<exclude name="WordPress.Arrays.MultipleStatementAlignment"/>
+		<exclude name="Generic.Formatting.MultipleStatementAlignment"/>
+		<!-- $count++ and one-line callbacks. -->
+		<exclude name="Universal.Operators.DisallowStandalonePostIncrementDecrement"/>
+		<exclude name="Squiz.ControlStructures.ControlSignature.NewlineAfterOpenBrace"/>
+		<exclude name="Squiz.Functions.MultiLineFunctionDeclaration.ContentAfterBrace"/>
+	</rule>
+	<rule ref="WordPress.WP.I18n">
+		<properties>
+			<property name="text_domain" type="array">
+				<element value="purrfect-match"/>
+			</property>
+		</properties>
+	</rule>
+	<rule ref="WordPress.WP.Capabilities">
+		<properties>
+			<property name="custom_capabilities" type="array">
+				<element value="pm_review_applications"/>
+			</property>
+		</properties>
+	</rule>
+</ruleset>

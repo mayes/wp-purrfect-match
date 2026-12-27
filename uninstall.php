@@ -88,7 +88,7 @@ function purrfect_match_delete_site_data() {
 	// Remove the shared-cache transients (value + timeout rows) created by the
 	// REST cache. `_` is escaped so it is treated literally in the LIKE.
 	foreach ( array( 'pm_cache_', 'pm_apply_', 'pm_pawlytics_' ) as $prefix ) {
-		$wpdb->query(
+		$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- WordPress has no way to delete transients by prefix.
 			$wpdb->prepare(
 				"DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s",
 				$wpdb->esc_like( '_transient_' . $prefix ) . '%',

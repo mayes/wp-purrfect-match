@@ -17,7 +17,10 @@ Review the upstream diff before committing: these files steer every agent sessio
 
 ## Local changes
 
-None yet. Record each edit to a vendored skill here (skill, what changed, why), so an update can re-apply it.
+Record each edit to a vendored skill here (skill, what changed, why), so an update can re-apply it.
+
+- `implement`: reviews before committing, not after, so a commit is already reviewed.
+- `code-review`: can review uncommitted work (needed by the change above), and uses one sub-agent for both axes when only tests or docs changed, where two cost more than they find.
 
 ## Name clash
 

@@ -235,7 +235,7 @@ class Purrfect_Match_Success_Stories {
 		if ( '' === $nonce || ! wp_verify_nonce( $nonce, self::NONCE ) || ! current_user_can( 'edit_post', $post_id ) ) {
 			return;
 		}
-		$text = isset( $_POST['pm_success_story'] ) && is_string( $_POST['pm_success_story'] ) ? Purrfect_Match_REST::clean_text( wp_unslash( $_POST['pm_success_story'] ), self::MAX_LENGTH, true ) : '';
+		$text = isset( $_POST['pm_success_story'] ) && is_string( $_POST['pm_success_story'] ) ? Purrfect_Match_REST::clean_text( wp_unslash( $_POST['pm_success_story'] ), self::MAX_LENGTH, true ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- clean_text() sanitizes it.
 		if ( '' === $text ) {
 			delete_post_meta( $post_id, self::META_TEXT );
 			delete_post_meta( $post_id, self::META_STATUS );

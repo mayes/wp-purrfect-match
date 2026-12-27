@@ -15,6 +15,7 @@ php tools/verify-shared-cache.php           # Shared cache REST endpoint: settin
 php tools/verify-settings-sanitize.php      # settings save path: clamps, allow-lists, defaults
 php tools/verify-applications.php           # Applications module: settings, form modes, Widget output, submission, emails, staff review, privacy, CSV export
 php tools/verify-pawlytics.php              # Pawlytics Listing source: source setting, API key handling, Test connection
+bash tools/coding-standards/run.sh          # WordPress Coding Standards on shipped PHP (needs Composer)
 php -l <file.php>; node --check <file.js>
 ```
 
@@ -25,6 +26,8 @@ All must pass. CI runs them on every pull request; `.github/workflows/checks.yml
 Shipped: `purrfect-match.php`, `uninstall.php`, `includes/` (shortcode, settings, REST), `templates/widget.php`, `assets/`, `readme.txt`, `LICENSE`. Everything else is export-ignored in `.gitattributes`; add new dev-only paths there and to `.distignore`. A new shipped path also needs a pattern in `tools/verify-release-archive.php`'s approved list.
 
 ## Conventions
+
+Reviewers' judgement rules are in `CODING_STANDARDS.md`.
 
 - Front-end JS is ES5 with no dependencies or build step (ADR 0005); the JS verifier enforces it.
 - CSS selectors live under `.pm-wrap`; host themes style bare elements, so widget states need wrapper-scoped rules. Size from `--pm-unit`, never `rem`.
