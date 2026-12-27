@@ -19,7 +19,7 @@ One adoptable animal listed by an **Organization**, shown as one **Card**.
 _Avoid_: Cat (the plugin lists any animal type), animal (Petfinder's API term only), listing
 
 **Story**:
-The free-text description of a **Pet**, shown on the back of its **Card**.
+The free-text description of a **Pet**, shown on the back of its **Card**. A **Card** the server sends carries at most its first 600 characters; a **Pet page** has all of it.
 _Avoid_: Bio, description (the data and API field names)
 
 **Listing source**:
@@ -31,7 +31,7 @@ A **Widget** that shows only the **Pets** needing a foster home (Pawlytics only,
 _Avoid_: Foster board, foster feed
 
 **Animal type**:
-The kind of **Pet** a **Widget** lists (cat, dog, rabbit, …), one per **Widget**.
+The kind of **Pet** a **Widget** lists (cat, dog, rabbit, …), one per **Widget**. With Pawlytics it can be "any", which lists every kind; Pawlytics' own species names are matched to these groups.
 _Avoid_: Species, category
 
 ### The widget

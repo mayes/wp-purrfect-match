@@ -16,4 +16,6 @@ The adoption form opens again, because the browser steps back to its `#apply` ad
 
 **Where:** `leaveHash()` and `followApplyHash()` in `assets/js/purrfect-match.js`. `testAdoptionBesideFoster` in `tools/verify-newest-sort.mjs` has the setup for a test.
 
+## Comments
+
 **What was built:** a form cancelled while another form's step lies on top is remembered, and stays closed when the browser steps back onto its address. One dead Back press can remain in that case. The changelog line waits for the next release.

@@ -478,6 +478,18 @@ class Purrfect_Match_Pawlytics_Sync {
 	}
 
 	/**
+	 * Pawlytics asked us to slow down: every job waits a minute to an hour.
+	 *
+	 * @param int $retry_after Seconds Pawlytics asked for.
+	 * @return int When to try again.
+	 */
+	public static function back_off( $retry_after ) {
+		$until = time() + min( 3600, max( 60, (int) $retry_after ) );
+		update_option( self::RETRY_OPTION, $until, false );
+		return $until;
+	}
+
+	/**
 	 * Fail a run: record it, set the retry for a rate limit, write nothing.
 	 *
 	 * @param string $code        Failure code.
@@ -488,9 +500,7 @@ class Purrfect_Match_Pawlytics_Sync {
 		$result                = self::result( $code, Purrfect_Match_Pawlytics::message_for( $code ) );
 		$result['retry_after'] = (int) $retry_after;
 		if ( 'rate_limited' === $code ) {
-			$wait = min( 3600, max( 60, (int) $retry_after ) );
-			update_option( self::RETRY_OPTION, time() + $wait, false );
-			wp_schedule_single_event( time() + $wait, self::CRON_HOOK );
+			wp_schedule_single_event( self::back_off( $retry_after ), self::CRON_HOOK );
 		}
 		return $result;
 	}
@@ -857,13 +867,15 @@ class Purrfect_Match_Pawlytics_Sync {
 	}
 
 	/**
-	 * HTML whose square brackets show as text, so WordPress finds no shortcode in it.
+	 * HTML whose square brackets show as text, so WordPress finds no shortcode
+	 * in it. Written the way WordPress itself stores them (kses), so a saved
+	 * Story still matches the one it came from.
 	 *
 	 * @param string $html HTML.
 	 * @return string
 	 */
 	public static function no_shortcodes( $html ) {
-		return str_replace( array( '[', ']' ), array( '&#91;', '&#93;' ), $html );
+		return str_replace( array( '[', ']' ), array( '&#091;', '&#093;' ), $html );
 	}
 
 	/**

@@ -27,6 +27,7 @@ class Purrfect_Match_Pet_Pages {
 	 * @return void
 	 */
 	public function hooks() {
+		add_filter( 'the_content', array( $this, 'stop_shortcodes' ), 5 );
 		add_filter( 'the_content', array( $this, 'add_details' ) );
 		add_action( 'wp_head', array( $this, 'print_structured_data' ) );
 		add_action( 'wp_head', array( $this, 'print_share_image' ), 1 ); // Early: before a site-wide default from an SEO plugin.
@@ -264,8 +265,7 @@ class Purrfect_Match_Pet_Pages {
 	 * @return bool
 	 */
 	protected static function is_type( $species, $type ) {
-		$species = preg_replace( '/[^a-z0-9]/', '', strtolower( (string) $species ) );
-		$type    = preg_replace( '/[^a-z0-9]/', '', strtolower( (string) $type ) );
+		list( $species, $type ) = preg_replace( '/[^a-z0-9]/', '', array_map( 'strtolower', array( (string) $species, (string) $type ) ) );
 		if ( in_array( $type, array( '', 'any', $species ), true ) ) {
 			return true;
 		}
@@ -485,11 +485,28 @@ class Purrfect_Match_Pet_Pages {
 		$html = '';
 		foreach ( self::post_ids() as $post_id ) {
 			$post = get_post( $post_id );
-			if ( $post && 'died' !== (string) get_post_meta( $post_id, Purrfect_Match_Pet_Outcomes::META_OUTCOME, true ) ) {
+			if ( self::is_public( $post ) && 'died' !== (string) get_post_meta( $post_id, Purrfect_Match_Pet_Outcomes::META_OUTCOME, true ) ) {
 				$html .= '<li><a href="' . esc_url( (string) get_permalink( $post_id ) ) . '">' . esc_html( self::title( $post ) ) . '</a></li>';
 			}
 		}
 		return '' === $html ? '' : '<ul class="pm-pet-index" data-pm-index>' . $html . '</ul>';
+	}
+
+	/**
+	 * A Story exactly as Pawlytics gave it runs no shortcodes, wherever it is
+	 * shown. New ones are saved that way; this covers Pets saved before, such
+	 * as adopted ones, which the sync leaves alone. A Story staff have edited
+	 * is theirs, shortcodes included.
+	 *
+	 * @param string $content Post content.
+	 * @return string
+	 */
+	public function stop_shortcodes( $content ) {
+		$post = get_post( get_the_ID() );
+		if ( ! $post || Purrfect_Match_Pawlytics_Sync::POST_TYPE !== $post->post_type || md5( $post->post_content ) !== (string) get_post_meta( $post->ID, '_pm_pl_content_hash', true ) ) {
+			return $content;
+		}
+		return Purrfect_Match_Pawlytics_Sync::no_shortcodes( $content );
 	}
 
 	/**
