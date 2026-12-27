@@ -3,8 +3,8 @@
  * CLI checks for the settings save path: the sanitize callback WordPress calls
  * with the submitted Settings → Purrfect Match form.
  *
- * WordPress itself is not loaded: the few functions the callback uses are
- * stubbed below with minimal stand-ins. Expected values are worked examples.
+ * WordPress itself is not loaded: tools/wp-stubs.php stands in for it.
+ * Expected values are worked examples.
  *
  * Usage: php tools/verify-settings-sanitize.php
  */
@@ -13,32 +13,8 @@ if ( 'cli' !== PHP_SAPI ) {
 	exit( 2 );
 }
 
-define( 'ABSPATH', __DIR__ . DIRECTORY_SEPARATOR );
-
-/* ---- WordPress stand-ins -------------------------------------------- */
-
-function __( $text ) {
-	return $text;
-}
-function sanitize_title( $t ) { return trim( (string) preg_replace( '/[^a-z0-9]+/', '-', strtolower( strip_tags( (string) $t ) ) ), '-' ); }
-function absint( $value ) {
-	return abs( (int) $value );
-}
-function sanitize_text_field( $value ) {
-	return trim( preg_replace( '/[\r\n\t ]+/', ' ', strip_tags( (string) $value ) ) );
-}
-function add_settings_error() {} // Notices aren't asserted here.
-function get_option( $name, $default = false ) { // Nothing saved yet: sanitize keeps no earlier values.
-	return $default;
-}
-function esc_url_raw( $url ) {
-	$url = trim( (string) $url );
-	return preg_match( '#^https?://#i', $url ) ? $url : '';
-}
-function trailingslashit( $value ) {
-	return rtrim( $value, '/\\' ) . '/';
-}
-
+require __DIR__ . '/report.php';
+require __DIR__ . '/wp-stubs.php';
 require dirname( __DIR__ ) . '/includes/class-settings.php';
 require dirname( __DIR__ ) . '/includes/class-questions.php'; // Saving question wording reads the default question set.
 require dirname( __DIR__ ) . '/includes/class-rest.php';      // …and cleans it with the shared plain-text cleaner.
@@ -46,8 +22,7 @@ require dirname( __DIR__ ) . '/includes/class-rest.php';      // …and cleans i
 /* ---- helpers --------------------------------------------------------- */
 
 function pm_settings_fail( $message ) {
-	fwrite( STDERR, 'SETTINGS SANITIZE FAILURE: ' . $message . "\n" );
-	exit( 1 );
+	pm_report_failure( 'SETTINGS SANITIZE', $message );
 }
 
 function pm_settings_same( $expected, $actual, $message ) {
@@ -168,4 +143,4 @@ pm_settings_same( 0, $off['listing_page'], 'no Listing page by default' );
 
 pm_settings_same( $off, pm_settings_save( 'not an array' ), 'a non-array submission must save the same as an empty form' );
 
-echo "SETTINGS SANITIZE VERIFICATION PASSED\n";
+pm_report_end( 'SETTINGS SANITIZE VERIFICATION PASSED' );

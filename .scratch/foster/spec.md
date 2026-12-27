@@ -1,6 +1,6 @@
 # Spec: Foster (roadmap step 3): a Needs-foster list and the Foster Application type
 
-**Status:** ready-for-agent (the maintainer answered all five questions below)
+**Status:** resolved
 
 Roadmap step 3 (`.scratch/roadmap.md`). Builds on step 1 (Applications engine, ADR 0007) and step 2 (Pawlytics Listing source, ADR 0008–0010). Question set: `.scratch/applications/question-sets.md` → Foster. Glossary: **Application type**, **Application**, **Shortlist**, **Needs a decision**, **Site number**.
 

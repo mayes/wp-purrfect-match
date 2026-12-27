@@ -299,6 +299,8 @@ class Purrfect_Match_Settings {
 	/**
 	 * The question-wording field: a fieldset per question with its label,
 	 * help text, choice labels, and a reset box. Defaults show as placeholders.
+	 * Folded shut, because most sites never reword a question; folded boxes
+	 * are still saved.
 	 *
 	 * @param string $type    Application type.
 	 * @param array  $saved   Saved overrides.
@@ -309,6 +311,12 @@ class Purrfect_Match_Settings {
 		$base = self::OPTION . '[' . $type . '_wording]';
 		// Types share question keys, so ids carry the type (Adoption's stay as they were).
 		$prefix = 'pm_wording_' . ( Purrfect_Match_Questions::TYPE_ADOPTION === $type ? '' : $type . '_' );
+		$summary = __( 'Reword the questions', 'purrfect-match' );
+		if ( $saved ) {
+			/* translators: %d: how many questions have their own wording. */
+			$summary .= ' ' . sprintf( _n( '(%d changed)', '(%d changed)', count( $saved ), 'purrfect-match' ), count( $saved ) );
+		}
+		echo '<details class="pm-wording-set"><summary>' . esc_html( $summary ) . '</summary>';
 		foreach ( Purrfect_Match_Questions::defaults( $type ) as $step ) {
 			echo '<h4 class="pm-wording-step">' . esc_html( $step['title'] ) . '</h4>';
 			foreach ( $step['questions'] as $question ) {
@@ -328,6 +336,7 @@ class Purrfect_Match_Settings {
 				echo '</fieldset>';
 			}
 		}
+		echo '</details>';
 	}
 
 	/**
@@ -785,7 +794,7 @@ class Purrfect_Match_Settings {
 		);
 
 		$applications_fields = array(
-			'applications'                => array( __( 'Applications', 'purrfect-match' ), 'checkbox', __( 'Control how visitors apply for pets. Off by default; with it off, the widget works exactly as before.', 'purrfect-match' ) ),
+			'applications'                => array( __( 'Applications', 'purrfect-match' ), 'checkbox', __( 'Control how visitors apply for pets. Off by default; with it off, the widget works exactly as before. Tick to see the settings.', 'purrfect-match' ) ),
 			'adoption_form_mode'          => array( __( 'Adoption form', 'purrfect-match' ), 'form_mode', __( 'Off pauses applications and shows your message. Link sends visitors to your Adoption form URL. Built-in opens a step-by-step application in the Widget and keeps each one as a private Application on this site.', 'purrfect-match' ) ),
 			'listing_page'                => array( __( 'Listing page', 'purrfect-match' ), 'page', __( 'Pawlytics with the Built-in Adoption form only. The page with your main [purrfect_match] list. "Apply to adopt" on a pet\'s own page opens the form there, with that pet picked. Without it, those pages have no Apply button.', 'purrfect-match' ) ),
 			'shortlist_cap'               => array( __( 'Pets per adoption application', 'purrfect-match' ), 'number', __( 'The most pets one adoption application can include. A foster application names one pet at most.', 'purrfect-match' ) ),

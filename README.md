@@ -210,6 +210,7 @@ This is a standard WordPress plugin with **no build step**: edit the PHP, CSS an
 | --- | --- |
 | `node tools/verify-newest-sort.mjs` | Front-end runtime contracts |
 | `node tools/verify-css.mjs` | Stylesheet scoping and sizing |
+| `node tools/verify-public-contracts.mjs` | Public names, design rules, export lists |
 | `php tools/verify-shortcode-sort.php` | Shortcode handling |
 | `php tools/verify-shortcode-sort.php --docs` | Version numbers agree |
 | `php tools/verify-brand-contrast.php` | Brand-color contrast and preview parity |
@@ -267,7 +268,7 @@ CLAUDE.md, docs/agents/, .agents/  Agent workflow and skills setup.
 
 ## ✦ CI and deploy
 
-GitHub Actions runs the verifiers above, builds the release ZIP and checks its contents on every pull request and every push to `main` (`.github/workflows/checks.yml`). You can run the same checks locally (the Windows `tools/*.ps1` gates wrap the same checks plus design-pattern assertions). Releases are built with `bash bin/build.sh` and uploaded as a plugin ZIP.
+GitHub Actions runs the verifiers above, builds the release ZIP and checks its contents on every pull request and every push to `main` (`.github/workflows/checks.yml`). You can run the same checks locally. Releases are built with `bash bin/build.sh` and uploaded as a plugin ZIP.
 
 ## ✦ Status
 

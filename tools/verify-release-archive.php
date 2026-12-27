@@ -1,8 +1,7 @@
 <?php
 /**
  * CLI check of the release ZIP built by bin/build.sh, runnable anywhere PHP
- * runs (the PowerShell gate tools/verify-release-archive.ps1 does the same on
- * Windows).
+ * runs.
  *
  * Fails unless:
  * - every file in the archive sits under one purrfect-match/ folder and matches

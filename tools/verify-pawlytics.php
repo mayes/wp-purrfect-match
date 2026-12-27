@@ -12,12 +12,12 @@ if ( 'cli' !== PHP_SAPI ) {
 	exit( 2 );
 }
 
+require __DIR__ . '/report.php';
 require __DIR__ . '/wp-stubs.php';
 require dirname( __DIR__ ) . '/purrfect-match.php';
 
 function pm_pl_fail( $message ) {
-	fwrite( STDERR, 'PAWLYTICS FAILURE: ' . $message . "\n" );
-	exit( 1 );
+	pm_report_failure( 'PAWLYTICS', $message );
 }
 
 function pm_pl_same( $expected, $actual, $message ) {
@@ -2746,4 +2746,4 @@ pm_pl_true( ! array_key_exists( 'rewrite_rules', $GLOBALS['pm_wp']['options'] ),
 pm_pl_true( empty( $GLOBALS['pm_wp']['cron'][ Purrfect_Match_Pawlytics_Sync::CRON_HOOK ] ) && empty( $GLOBALS['pm_wp']['cron'][ Purrfect_Match_Site_Numbers::CRON_HOOK ] ), 'it stops the sync and Site numbers jobs' );
 pm_pl_true( false !== strpos( implode( "\n", $GLOBALS['wpdb']->queries ), '_transient\_pm\_pawlytics\_%' ) && false !== strpos( implode( "\n", $GLOBALS['wpdb']->queries ), '_transient\_timeout\_pm\_pawlytics\_%' ), 'and deletes the Pawlytics transients (test results), with their timeouts' );
 
-echo "PAWLYTICS VERIFICATION PASSED\n";
+pm_report_end( 'PAWLYTICS VERIFICATION PASSED' );

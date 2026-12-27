@@ -4,8 +4,12 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Same assertions and labels as the PowerShell gate; passes on today's tree
 - [ ] Mutation-checked: removing the reduced-motion block, adding pure black, breaking a preview fixture, and desyncing a version each turn it red
 - [ ] A CI step per mode; listed with the other verifiers
+
+## Comments
+
+2026-12-27 (audit finding 45): narrower than asked. `tools/verify-public-contracts.mjs` keeps the assertions that still protect something: public names, no hidden pets, motion, color and gradient rules. The rest described the 1.8 stylesheet and five no longer matched it, so the two PowerShell gates that carried them are gone. Preview pages are finding 32's.

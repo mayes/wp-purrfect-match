@@ -4,7 +4,7 @@
 
 **Blocked by:** 02
 
-**Status:** resolved (pending review)
+**Status:** resolved
 
 - [ ] Cursor taken before the full read; a change made mid-sync is picked up next run
 - [ ] Two overlapping runs: the second does nothing; a 429 stops the run and sets the next run from Retry-After

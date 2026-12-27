@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 (and step 2, PR #25)
 
-**Status:** ready-for-human (built on `feature/foster`; waiting for maintainer review)
+**Status:** resolved
 
 - [x] Only `needs_foster` Pets are listed; ignored on Petfinder; the count matches `[purrfect_match_stat show="needing_foster"]`
 - [x] Apply to foster names the Pet; the Adoption Apply is not offered on that list

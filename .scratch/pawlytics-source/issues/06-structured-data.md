@@ -4,7 +4,7 @@
 
 **Blocked by:** 03
 
-**Status:** resolved (pending review)
+**Status:** resolved
 
 - [x] JSON-LD validated against fixtures: required properties present, valid JSON, escaped
 - [x] No markup on unpublished pages; no sensitive field in any markup

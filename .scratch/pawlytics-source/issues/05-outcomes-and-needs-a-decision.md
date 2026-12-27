@@ -4,7 +4,7 @@
 
 **Blocked by:** 04
 
-**Status:** resolved (pending review)
+**Status:** resolved
 
 - [ ] Every row of the table verified, and an unknown outcome unpublishes and lists for staff
 - [ ] An Application naming a Pet that died in care is flagged for staff; nothing is sent to the applicant

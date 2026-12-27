@@ -1,6 +1,6 @@
 # Spec: restore feedback loops around the Shared cache, settings, and release
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 ## Problem Statement
 

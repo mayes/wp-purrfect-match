@@ -1,6 +1,6 @@
 # Spec: Pawlytics as the Listing source: Pet posts, Pet pages, and live site numbers
 
-**Status:** ready-for-agent (tickets 01–12; two decisions for the user are open, see Further Notes)
+**Status:** resolved (still open: a check against a live key, see Further Notes)
 
 Roadmap step 2 (`.scratch/roadmap.md`). Decisions: ADR 0008 (one Listing source per site; Pawlytics data copied through an allow-list), ADR 0009 (Pets become WordPress posts), ADR 0010 (the Widget is served from Pet posts). Research: `docs/research/pawlytics-api.md`. Glossary: **Listing source**, **Pet page**, **Success story**, **Adopted gallery**, **Adoption pending**, **Sync**, **Site number**, **Needs a decision**.
 

@@ -61,7 +61,7 @@ The tile for one **Pet** in a **Widget**, with a front (photo, name, details, ca
 _Avoid_: Tile, item
 
 **Filter**:
-A breed, size, or age choice that narrows the **Pets** shown, applied in the browser to the loaded set; each active one also appears as a removable **Chip**.
+A breed, size, or age choice (with Pawlytics: breed, age, Sex, or Good with) that narrows the **Pets** shown, applied in the browser to the loaded set; each active one also appears as a removable **Chip**.
 _Avoid_: Facet, search
 
 **Chip**:
@@ -141,7 +141,7 @@ A copy of a **Widget**'s **Pets** stored on the site, written only by a **Refres
 _Avoid_: Server cache, site cache, transient cache
 
 **Refresher**:
-A logged-in user who can edit pages; viewing a **Widget** makes their browser load **Pets** from Petfinder and write the **Shared cache**.
+A logged-in user who can edit pages; viewing a **Widget** makes their browser load **Pets** from Petfinder and write the **Shared cache**. Editors and administrators can by default.
 _Avoid_: Editor, admin (as a role name)
 
 ### Appearance and admin

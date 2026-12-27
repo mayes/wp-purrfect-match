@@ -14,9 +14,10 @@ if ( 'cli' !== PHP_SAPI ) {
 $root      = dirname( __DIR__ );
 $docs_mode = in_array( '--docs', $argv, true );
 
+require __DIR__ . '/report.php';
+
 function pm_sort_fail( $message ) {
-	fwrite( STDERR, 'SORT CONTRACT FAILURE: ' . $message . "\n" );
-	exit( 1 );
+	pm_report_failure( 'NEWEST SORT', $message );
 }
 
 function pm_sort_assert( $condition, $message ) {
@@ -94,73 +95,10 @@ if ( $docs_mode ) {
 	$widget_html = strstr( $teaser_html, '<section class="pm-wrap' );
 	pm_sort_assert( false !== $widget_html && false === stripos( $widget_html, 'newest' ), 'plugin-owned preview copy labels the fallback-sensitive result as newest' );
 
-	echo "NEWEST SORT DOCUMENTATION VERIFICATION PASSED\n";
-	exit( 0 );
+	pm_report_end( 'NEWEST SORT DOCUMENTATION VERIFICATION PASSED' );
 }
 
-// Minimal WordPress compatibility layer for exercising the production classes.
-define( 'ABSPATH', __DIR__ . DIRECTORY_SEPARATOR );
-
-function get_current_blog_id() {
-	return 1;
-}
-
-function get_option( $name, $default = false ) {
-	return $default;
-}
-
-function wp_parse_args( $args, $defaults = array() ) {
-	return array_merge( $defaults, is_array( $args ) ? $args : array() );
-}
-
-function shortcode_atts( $pairs, $atts, $shortcode = '' ) {
-	unset( $shortcode );
-	return array_merge( $pairs, array_intersect_key( is_array( $atts ) ? $atts : array(), $pairs ) );
-}
-
-function absint( $value ) {
-	return abs( (int) $value );
-}
-
-function sanitize_text_field( $value ) {
-	return trim( strip_tags( (string) $value ) );
-}
-
-function esc_url_raw( $value ) {
-	return is_scalar( $value ) ? trim( (string) $value ) : '';
-}
-
-function trailingslashit( $value ) {
-	return rtrim( (string) $value, "/\\" ) . '/';
-}
-
-function current_user_can( $capability ) {
-	unset( $capability );
-	return false;
-}
-
-function admin_url( $path = '' ) {
-	return 'https://example.test/wp-admin/' . ltrim( $path, '/' );
-}
-
-function rest_url( $path = '' ) {
-	return 'https://example.test/wp-json/' . ltrim( $path, '/' );
-}
-
-function wp_create_nonce( $action ) {
-	unset( $action );
-	return 'test-nonce';
-}
-
-function __( $text, $domain = 'default' ) {
-	unset( $domain );
-	return $text;
-}
-
-function _x( $text, $context, $domain = 'default' ) {
-	unset( $context, $domain );
-	return $text;
-}
+require __DIR__ . '/wp-stubs.php';
 
 class Purrfect_Match_REST {
 	const NS = 'purrfect-match/v1';
@@ -214,4 +152,4 @@ pm_sort_contains( $runtime_source, "'sort'                 => 'default'", 'short
 pm_sort_contains( $runtime_source, "array( 'default', 'newest' )", 'sort normalization allow-list is missing' );
 pm_sort_contains( $runtime_source, "'sort'              => 'newest' === \$atts['sort'] ? 'newest' : 'default'", 'browser config is not defensively constrained' );
 
-echo "PHP SORT CONTRACT VERIFICATION PASSED\n";
+pm_report_end( 'PHP SORT CONTRACT VERIFICATION PASSED' );

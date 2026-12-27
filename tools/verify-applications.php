@@ -10,12 +10,12 @@ if ( 'cli' !== PHP_SAPI ) {
 	exit( 2 );
 }
 
+require __DIR__ . '/report.php';
 require __DIR__ . '/wp-stubs.php';
 require dirname( __DIR__ ) . '/purrfect-match.php';
 
 function pm_apps_fail( $message ) {
-	fwrite( STDERR, 'APPLICATIONS FAILURE: ' . $message . "\n" );
-	exit( 1 );
+	pm_report_failure( 'APPLICATIONS', $message );
 }
 
 function pm_apps_same( $expected, $actual, $message ) {
@@ -198,6 +198,7 @@ pm_apps_same( 'Why these cats?', $reworded_config['applications']['questions']['
 ob_start();
 $settings->render_field( array( 'key' => 'adoption_wording', 'type' => 'wording', 'desc' => '' ) );
 $field = ob_get_clean();
+pm_apps_true( 0 === strpos( $field, '<details class="pm-wording-set"><summary>Reword the questions (2 changed)</summary>' ) && '</details>' === substr( $field, -10 ), 'the questions are folded shut, saying how many were reworded' );
 pm_apps_true( 1 === preg_match( '#<fieldset[^>]*>\s*<legend[^>]*>Why these pets\?</legend>#', $field ), 'each question gets a fieldset named by its default wording' );
 pm_apps_true( 1 === preg_match( '#<label for="(pm_wording_why_label)">[^<]*</label>\s*<input[^>]*id="\1"[^>]*name="purrfect_match_options\[adoption_wording\]\[why\]\[label\]"[^>]*value="Why these cats\?"[^>]*placeholder="Why these pets\?"#', $field ), 'the label input shows the saved wording, with the default as placeholder' );
 pm_apps_true( false !== strpos( $field, 'name="purrfect_match_options[adoption_wording][home_type][options][house]"' ) && false !== strpos( $field, 'value="Single-family house"' ), 'each choice can be relabelled' );
@@ -1691,4 +1692,4 @@ $r_erased  = call_user_func( $r_eraser['callback'], 'NEW@example.test', 1 );
 pm_apps_true( true === $r_erased['items_removed'], 'the eraser removes a Foster applicant\'s application by email' );
 pm_apps_same( array( $r_open ), array_keys( $GLOBALS['pm_wp']['posts'] ), 'and only theirs' );
 
-echo "APPLICATIONS VERIFICATION PASSED\n";
+pm_report_end( 'APPLICATIONS VERIFICATION PASSED' );

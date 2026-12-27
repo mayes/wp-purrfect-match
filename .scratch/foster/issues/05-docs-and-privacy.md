@@ -4,7 +4,7 @@
 
 **Blocked by:** 02, 04
 
-**Status:** ready-for-human (built on `feature/foster`; waiting for maintainer review)
+**Status:** resolved
 
 - [x] Readme and privacy statements match the code
 - [x] CSV and privacy export verified with a Foster application

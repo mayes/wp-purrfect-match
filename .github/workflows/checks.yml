@@ -44,6 +44,9 @@ jobs:
       - name: Stylesheet scoping and sizing
         if: ${{ !cancelled() }}
         run: node tools/verify-css.mjs
+      - name: Public names, design rules and export lists
+        if: ${{ !cancelled() }}
+        run: node tools/verify-public-contracts.mjs
       - name: Shortcode handling
         if: ${{ !cancelled() }}
         run: php tools/verify-shortcode-sort.php

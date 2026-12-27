@@ -638,7 +638,35 @@ function assertEs5ProductionSyntax() {
 	assert.doesNotMatch( runtimeSource, /=>/, 'production runtime must not use arrow functions' );
 	assert.doesNotMatch( runtimeSource, /^[\t ]*class\s+[A-Za-z_$]/m, 'production runtime must not use class syntax' );
 	assert.doesNotMatch( runtimeSource, /\?\.|\?\?/, 'production runtime must not use optional chaining or nullish coalescing' );
+	// The rest is looked for in the code alone, without its comments, texts and patterns.
+	const code = runtimeSource.replace( /\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|([(,=:[!&|?{};+]\s*)\/(?![*/])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[a-z]*/g, function ( all, before ) { return ( before || '' ) + '0'; } );
+	for ( const [ what, pattern ] of [
+		[ 'template literals', /`/ ],
+		[ 'spread or rest', /\.\.\./ ],
+		[ 'destructuring', /\b(?:var|let|const)\s*[[{]|\bfunction\b[^(]*\([^)]*[[{]/ ],
+		[ 'default parameters', /\bfunction\b[^(]*\([^)]*=/ ],
+		[ 'async, await or generators', /\b(?:async|await|yield)\b|\bfunction\s*\*/ ],
+		[ 'let, const, class, import or export', /\b(?:let|const|class|import|export)\s+[\w$[{*]/ ],
+		[ 'for…of', /\bfor\s*\([^;)]*\bof\b/ ],
+		[ 'exponents', /\*\*/ ]
+	] ) {
+		assert.doesNotMatch( code, pattern, 'production runtime must not use ' + what );
+	}
 	new vm.Script( runtimeSource, { filename: runtimePath } );
+}
+
+// Addresses come from outside: only web and same-site ones may become links or pictures.
+async function testUnsafeAddresses() {
+	const bad = [ 'javascript:alert(1)', ' JaVa\tScRiPt:alert(1)', 'data:text/html,x', 'vbscript:x', '//evil.example.test/x' ];
+	const pets = bad.map( function ( address, i ) { return { id: 'bad-' + i, name: 'Bad ' + i, url: address, photo: address, internal: true }; } );
+	pets.push( { id: 'good', name: 'Good', url: 'https://site.example.test/pets/good/', photo: '/photo.jpg', internal: true } );
+	const list = await runWidget( { limit: 0, pets: pets, extra: { adoptionFormUrl: 'javascript:alert(2)' } } );
+	const failed = await runWidget( { limit: 0, extra: { adoptapetUrl: bad[ 0 ], petfinderMemberUrl: bad[ 1 ] }, respond: function () { throw new Error( 'down' ); } } );
+	assert.match( list.grid.innerHTML, /href="https:\/\/site\.example\.test\/pets\/good\/"[\s\S]*src="\/photo\.jpg"/, 'good addresses are kept' );
+	const used = ( list.grid.innerHTML + failed.grid.innerHTML ).match( /(?:href|src)="[^"]*"/g );
+	assert.ok( used.length > 6, 'links were rendered' );
+	used.forEach( function ( one ) { assert.doesNotMatch( one, /"\s*(?:javascript|data|vbscript):|"\/\//i, 'an unsafe address reached the page' ); } );
+	assert.doesNotMatch( failed.grid.innerHTML, /alert/, 'the fallback links are checked too' );
 }
 
 async function testAllowListAndDefaultParity() {
@@ -2686,6 +2714,7 @@ async function testFeaturedStrip() {
 
 async function main() {
 	assertEs5ProductionSyntax();
+	await testUnsafeAddresses();
 	await testAllowListAndDefaultParity();
 	await testNewestOrderingLimitAndRecordShape();
 	await testVisitorAndSharedCacheSeparation();
