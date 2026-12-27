@@ -4,7 +4,7 @@
 
 **Blocked by:** 02
 
-**Status:** resolved (pending review)
+**Status:** resolved
 
 - [ ] Petfinder source: Widget output byte-identical (parity test); Pawlytics source: Widget script gains fields but no second data path
 - [ ] Every Pet page is linked in plain HTML in the server-rendered Widget

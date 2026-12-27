@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-human (built on `feature/foster`; waiting for maintainer review. It doesn't depend on the spec's five questions.)
+**Status:** resolved
 
 - [x] Only listed values are accepted; an unknown value or none ticked (when required) is an inline error
 - [x] The group has a legend, each box a label, and errors are announced

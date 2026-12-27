@@ -4,7 +4,7 @@
 
 **Blocked by:** 03 (and the photo decision)
 
-**Status:** resolved (pending review)
+**Status:** resolved
 
 - [x] Filters narrow the grid and appear as Chips like the existing ones; flags that are unknown never exclude a Pet wrongly
 - [ ] Ages computed on the server from a fixed date in tests; a Pet with no birth date falls back to its age group

@@ -4,7 +4,7 @@
 
 **Blocked by:** 02
 
-**Status:** resolved (pending review)
+**Status:** resolved
 
 - [x] Uninstall leaves no Pet post, meta, option or transient behind
 - [x] `php tools/verify-release-archive.php` passes with the new files; readme statements are accurate

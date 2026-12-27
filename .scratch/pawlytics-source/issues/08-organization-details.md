@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** resolved (pending review)
+**Status:** resolved
 
 - [x] Every value escaped; missing values print nothing
 - [x] A Pawlytics outage keeps the last good copy

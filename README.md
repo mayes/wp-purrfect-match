@@ -210,6 +210,7 @@ This is a standard WordPress plugin with **no build step**: edit the PHP, CSS an
 | --- | --- |
 | `node tools/verify-newest-sort.mjs` | Front-end runtime contracts |
 | `node tools/verify-css.mjs` | Stylesheet scoping and sizing |
+| `node tools/verify-public-contracts.mjs` | Public names, design rules, export lists |
 | `php tools/verify-shortcode-sort.php` | Shortcode handling |
 | `php tools/verify-shortcode-sort.php --docs` | Version numbers agree |
 | `php tools/verify-brand-contrast.php` | Brand-color contrast and preview parity |

@@ -7,6 +7,7 @@ WordPress plugin: the `[purrfect_match]` shortcode renders a **Widget** of an **
 ```bash
 node tools/verify-newest-sort.mjs           # front-end runtime contracts (fake DOM + fetch)
 node tools/verify-css.mjs                   # stylesheet scoped under .pm-wrap, sized from --pm-unit
+node tools/verify-public-contracts.mjs      # public names, design rules, export lists agree
 php tools/verify-shortcode-sort.php         # shortcode attribute handling
 php tools/verify-shortcode-sort.php --docs  # version strings agree everywhere
 php tools/verify-brand-contrast.php         # On-brand color + settings-preview parity
@@ -17,7 +18,7 @@ php tools/verify-pawlytics.php              # Pawlytics Listing source: source s
 php -l <file.php>; node --check <file.js>
 ```
 
-All must pass. CI runs them on every pull request; `.github/workflows/checks.yml` is the authoritative list. `bash bin/build.sh` builds the release ZIP (refuses a dirty tree); then `php tools/verify-release-archive.php` checks what it shipped. The `tools/*.ps1` gates need PowerShell; they are not runnable in Linux sessions.
+All must pass. CI runs them on every pull request; `.github/workflows/checks.yml` is the authoritative list. `bash bin/build.sh` builds the release ZIP (refuses a dirty tree); then `php tools/verify-release-archive.php` checks what it shipped. `tools/verify-newest-sort.ps1` needs PowerShell; it is not runnable in Linux sessions.
 
 ## Layout
 

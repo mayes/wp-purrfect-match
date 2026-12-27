@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-human (built on `feature/foster`; waiting for maintainer review)
+**Status:** resolved
 
 - [x] Adoption-only sites: Widget output and settings behaviour unchanged (parity)
 - [x] Each Foster setting saves through the sanitize callback with the same allow-lists and clamps as Adoption's

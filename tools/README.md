@@ -12,6 +12,7 @@ Run these from the repository root before committing (PHP 7.0+ with the mbstring
 | --- | --- |
 | `node tools/verify-newest-sort.mjs` | Front-end runtime contracts: request shapes, sort fallback, caching rules, dedupe, focus handling. |
 | `node tools/verify-css.mjs` | Front-end stylesheet: every selector is scoped under `.pm-wrap`, no `rem` outside `--pm-unit` and `@media`, filled buttons lock their background with their text color, braces balance. |
+| `node tools/verify-public-contracts.mjs` | Names other sites' CSS and scripts may use, design rules (no hidden pets, no gradients or pure black, motion only on transform and opacity, a reduced-motion style), and `.distignore` agrees with `.gitattributes`. |
 | `php tools/verify-shortcode-sort.php` | Shortcode `sort` allow-list and config output. |
 | `php tools/verify-shortcode-sort.php --docs` | Version numbers agree across the plugin header, constant, readme, README, and previews. |
 | `php tools/verify-brand-contrast.php` | Brand-color foreground contrast across arbitrary colors. |
@@ -21,11 +22,9 @@ Run these from the repository root before committing (PHP 7.0+ with the mbstring
 | `php tools/verify-pawlytics.php` | Pawlytics Listing source: the source setting, API key handling (never printed back, kept when blank, removable, wp-config override), Test connection (one request to one endpoint, every failure a fixed sentence), the allow-list mapper, the sync (create, update, no-op, staff edits kept, unpublish only after a complete read, rate limit, lock, page cap), the Pet post type and Sync now, the change-feed schedule (cursor first and saved last, a few pages a run, never unpublishing on doubt, 429 wait, atomic lock, cron on and off), the outcome table (adopted, died in care, returned, unknown, removed), the Needs a decision list and the staff flag on Applications, structured data on Pet pages (shape, escaping, only on published pages), real ages, the Sex and Good with filters, the Pet page gallery, organization details and `[purrfect_match_org]`, Site numbers and `[purrfect_match_stat]`, the Featured strip, the Adopted gallery and Success stories, the Widget served from Pet posts (Cards, plain Pet links, no Petfinder data on a Pawlytics site, the Pet page panel, Applications links). The JS contract in `verify-newest-sort.mjs` covers the Pawlytics branch and the per-source Shortlist. HTTP is stood in; every Pet, organization and key is invented. Uses the shared `tools/wp-stubs.php`. |
 | `php tools/verify-release-archive.php` | After `bash bin/build.sh`: the ZIP holds exactly the runtime files under `purrfect-match/`, each identical to HEAD, with agreeing versions. |
 
-The `*.ps1` gates (Windows PowerShell) wrap the older checks plus design-pattern
-assertions; they do not run `verify-css.mjs`, `verify-shared-cache.php`, `verify-settings-sanitize.php`, `verify-applications.php` or `verify-pawlytics.php`.
-`verify-release-archive.ps1` is the Windows twin of `verify-release-archive.php`.
-The gates find `php`, `node`, and `git` via `PM_PHP` / `PM_NODE` /
-`PM_GIT`, a bundled toolchain, or `PATH`.
+`verify-newest-sort.ps1` (Windows PowerShell) runs the sort checks above, finding
+`php` and `node` via `PM_PHP` / `PM_NODE`, a bundled toolchain, or `PATH`. It covers
+nothing else.
 
 ## `petfinder-graphql-explorer.html`
 

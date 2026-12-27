@@ -1,6 +1,6 @@
 # Spec: Applications engine (Adoption) with the Shortlist and form modes
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 Roadmap step 1 (`.scratch/roadmap.md`). Decisions: ADR 0007 (Applications stored in WordPress), glossary terms **Shortlist**, **Adoption form**, **Application**, **Application type**, **Application status**.
 

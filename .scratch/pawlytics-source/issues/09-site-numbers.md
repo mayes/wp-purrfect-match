@@ -4,7 +4,7 @@
 
 **Blocked by:** 04
 
-**Status:** resolved (pending review)
+**Status:** resolved
 
 - [x] Each figure verified with worked examples from fixtures; the stored option holds only numbers
 - [x] No key, stale data or a non-Pawlytics source shows the editor's fallback text

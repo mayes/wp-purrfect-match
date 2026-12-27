@@ -4,7 +4,9 @@
 > evidence describe that release and are not re-claimed for later versions.
 > Local machine paths in the evidence lines were redacted to
 > `<repository-root>` in 1.8.2. Later releases are checked with the
-> cross-platform verifiers listed in `tools/README.md`.
+> cross-platform verifiers listed in `tools/README.md`. Two of the PowerShell
+> gates named below (`verify-public-design.ps1`, `verify-release-archive.ps1`)
+> were removed on 2026-12-27: they checked the 1.8 files and could no longer pass.
 
 OWNS: GATES.md, .gitignore, .gitattributes, .distignore, purrfect-match.php, readme.txt, README.md, examples/example-rescue.md, tools/verify-public-design.ps1, tools/verify-brand-contrast.php, tools/verify-newest-sort.ps1, tools/verify-newest-sort.mjs, tools/verify-shortcode-sort.php, tools/verify-release-archive.ps1, templates/widget.php, assets/css/purrfect-match.css, assets/js/purrfect-match.js, includes/class-purrfect-match.php, includes/class-settings.php, includes/class-rest.php, preview/admin.html, preview/public.php, preview/screenshots/public-*.png
 

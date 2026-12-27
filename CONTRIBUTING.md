@@ -30,6 +30,7 @@ node --check assets/js/purrfect-match.js
 
 node tools/verify-newest-sort.mjs
 node tools/verify-css.mjs
+node tools/verify-public-contracts.mjs
 php tools/verify-shortcode-sort.php
 php tools/verify-shortcode-sort.php --docs
 php tools/verify-brand-contrast.php

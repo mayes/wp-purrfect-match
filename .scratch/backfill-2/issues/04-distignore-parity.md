@@ -4,6 +4,6 @@
 
 **Blocked by:** 01 (lands as part of the cross-platform contracts verifier).
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Passes today; removing one entry from either file turns it red

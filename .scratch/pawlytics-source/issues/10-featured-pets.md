@@ -4,7 +4,7 @@
 
 **Blocked by:** 03
 
-**Status:** resolved (pending review)
+**Status:** resolved
 
 - [x] Each pick rule verified against fixtures; an empty pool shows nothing rather than an error
 - [x] Cards match the Widget's Cards (one template)

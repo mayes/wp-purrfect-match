@@ -4,7 +4,7 @@
 
 **Blocked by:** 03, 05
 
-**Status:** resolved (pending review)
+**Status:** resolved
 
 - [x] Gallery lists only adopted Pets with a published page; returned Pets leave it
 - [x] A returned Pet's old Success story stays a draft until staff publish it

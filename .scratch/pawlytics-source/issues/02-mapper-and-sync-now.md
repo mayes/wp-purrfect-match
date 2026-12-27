@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** resolved (pending review)
+**Status:** resolved
 
 - [ ] A fixture whose sensitive fields hold sentinel strings: none survive in posts, post meta, the cache or any output
 - [ ] Running the sync twice changes nothing; a staff edit to the Story survives; a removed Pet is unpublished, not deleted
