@@ -25,8 +25,6 @@ class Purrfect_Match_Pawlytics_Sync {
 	const LOCK          = 'pm_pawlytics_sync_lock';
 	const ACTION        = 'pm_pawlytics_sync';
 	const STATUSES      = array( 'adoptable', 'in-foster' );
-	const PAGE_SIZE     = 100;
-	const MAX_PAGES     = 50;
 	const CURSOR_OPTION = 'purrfect_match_pawlytics_cursor';
 	const RETRY_OPTION  = 'purrfect_match_pawlytics_retry_at';
 	const CRON_HOOK     = 'purrfect_match_pawlytics_sync';
@@ -90,15 +88,16 @@ class Purrfect_Match_Pawlytics_Sync {
 	 */
 	public function schedule() {
 		if ( ! self::source_is_pawlytics() || '' === Purrfect_Match_Pawlytics::key() ) {
+			// This runs on every request, so it only touches the database when there is something to stop.
 			if ( wp_next_scheduled( self::CRON_HOOK ) ) {
 				wp_clear_scheduled_hook( self::CRON_HOOK );
+				delete_option( self::CURSOR_OPTION );
+				delete_option( self::RETRY_OPTION );
 			}
-			// A later return to Pawlytics starts from a full read, not an old cursor.
-			delete_option( self::CURSOR_OPTION );
-			delete_option( self::RETRY_OPTION );
 			return;
 		}
 		if ( ! wp_next_scheduled( self::CRON_HOOK ) ) {
+			delete_option( self::CURSOR_OPTION ); // Starting (again): a full read first, not an old cursor.
 			wp_schedule_event( time() + MINUTE_IN_SECONDS, self::INTERVAL, self::CRON_HOOK );
 		}
 	}
@@ -374,39 +373,51 @@ class Purrfect_Match_Pawlytics_Sync {
 	}
 
 	/**
-	 * Run $work holding the lock, so two runs (cron and Sync now) never
-	 * overlap. add_option() fails if the option exists, so taking it is
-	 * atomic; a lock older than LOCK_STALE is a crashed run and is taken over.
+	 * Take the lock, in one database statement each way so that two runs in
+	 * the same moment can't both have it. (add_option() checks first and then
+	 * writes, and update_option() doesn't say who wrote last.) A lock older
+	 * than LOCK_STALE is a crashed run's and is taken over.
+	 *
+	 * @param string $mine This run's "time:token".
+	 * @return bool
+	 */
+	protected static function take_lock( $mine ) {
+		global $wpdb;
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery -- the options API can't do this atomically; nothing reads the lock through it, so no cache to clear.
+		if ( $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')", self::LOCK, $mine ) ) ) {
+			return true;
+		}
+		$held = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::LOCK ) );
+		if ( null === $held || time() - (int) $held < self::LOCK_STALE ) {
+			return false;
+		}
+		return (bool) $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND option_value = %s", $mine, self::LOCK, $held ) );
+		// phpcs:enable
+	}
+
+	/**
+	 * Run $work holding the lock, so two runs (cron and Sync now) never overlap.
 	 *
 	 * @param callable $work Returns a result.
 	 * @return array
 	 */
 	protected static function with_lock( $work ) {
+		global $wpdb;
 		// "time:token": the token is this run's, so it only ever releases its own lock.
-		$mine  = time() . ':' . uniqid( '', true );
-		$taken = add_option( self::LOCK, $mine, '', 'no' );
-		if ( ! $taken ) {
-			$since = (int) get_option( self::LOCK );
-			if ( $since && time() - $since < self::LOCK_STALE ) {
-				return self::result( 'busy', __( 'A sync is already running. Try again in a minute.', 'purrfect-match' ) );
-			}
-			// A crashed run's lock: take it over, then check nobody else did at the same moment.
-			update_option( self::LOCK, $mine, false );
-			if ( get_option( self::LOCK ) !== $mine ) {
-				return self::result( 'busy', __( 'A sync is already running. Try again in a minute.', 'purrfect-match' ) );
-			}
+		$mine = time() . ':' . uniqid( '', true );
+		if ( ! self::take_lock( $mine ) ) {
+			return self::result( 'busy', __( 'A sync is already running. Try again in a minute.', 'purrfect-match' ) );
 		}
 		try {
 			$result = call_user_func( $work );
 		} finally {
-			if ( get_option( self::LOCK ) === $mine ) {
-				delete_option( self::LOCK );
-			}
+			$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name = %s AND option_value = %s", self::LOCK, $mine ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- as in take_lock().
 		}
 		update_option( self::RESULT_OPTION, $result, false );
 		Purrfect_Match_Success_Stories::flush();
 		if ( ! empty( $result['ok'] ) ) {
 			update_option( self::LAST_OK_OPTION, $result, false );
+			Purrfect_Match_Site_Numbers::recount();
 		}
 		return $result;
 	}
@@ -467,6 +478,18 @@ class Purrfect_Match_Pawlytics_Sync {
 	}
 
 	/**
+	 * Pawlytics asked us to slow down: every job waits a minute to an hour.
+	 *
+	 * @param int $retry_after Seconds Pawlytics asked for.
+	 * @return int When to try again.
+	 */
+	public static function back_off( $retry_after ) {
+		$until = time() + min( 3600, max( 60, (int) $retry_after ) );
+		update_option( self::RETRY_OPTION, $until, false );
+		return $until;
+	}
+
+	/**
 	 * Fail a run: record it, set the retry for a rate limit, write nothing.
 	 *
 	 * @param string $code        Failure code.
@@ -477,9 +500,7 @@ class Purrfect_Match_Pawlytics_Sync {
 		$result                = self::result( $code, Purrfect_Match_Pawlytics::message_for( $code ) );
 		$result['retry_after'] = (int) $retry_after;
 		if ( 'rate_limited' === $code ) {
-			$wait = min( 3600, max( 60, (int) $retry_after ) );
-			update_option( self::RETRY_OPTION, time() + $wait, false );
-			wp_schedule_single_event( time() + $wait, self::CRON_HOOK );
+			wp_schedule_single_event( self::back_off( $retry_after ), self::CRON_HOOK );
 		}
 		return $result;
 	}
@@ -611,59 +632,23 @@ class Purrfect_Match_Pawlytics_Sync {
 	}
 
 	/**
-	 * Read every page of every status.
+	 * Read every page of every status. Unless the code is 'ok' the read is incomplete and must not be written.
 	 *
 	 * @return array { code: 'ok'|failure code, retry_after: int, pets: array Mapped Pets keyed by Pawlytics id }
 	 */
 	protected static function read_all() {
 		$pets = array();
-		foreach ( self::STATUSES as $status ) {
-			$cursor = '';
-			for ( $page = 0; ; $page++ ) {
-				if ( $page >= self::MAX_PAGES ) {
-					return self::read_failed( 'unexpected', 0 );
-				}
-				$query = array( 'status' => $status, 'limit' => self::PAGE_SIZE );
-				if ( '' !== $cursor ) {
-					$query['cursor'] = $cursor;
-				}
-				$response = Purrfect_Match_Pawlytics::request( '/pets', $query );
-				if ( 'ok' !== $response['code'] ) {
-					return self::read_failed( $response['code'], $response['retry_after'] );
-				}
-				$data = $response['data'];
-				if ( ! isset( $data['data'] ) || ! is_array( $data['data'] ) ) {
-					return self::read_failed( 'unexpected', 0 );
-				}
-				foreach ( $data['data'] as $record ) {
-					$mapped = self::map_pet( $record );
-					if ( null === $mapped ) {
-						continue;
-					}
-					// A Pet Pawlytics returned but we can't show (no name) is "seen": it is left as it is, never unpublished as gone.
+		$read = Purrfect_Match_Pawlytics::each_pet(
+			self::STATUSES,
+			static function ( $record ) use ( &$pets ) {
+				$mapped = self::map_pet( $record );
+				// A Pet Pawlytics returned but we can't show (no name) is "seen": it is left as it is, never unpublished as gone.
+				if ( null !== $mapped ) {
 					$pets[ $mapped['id'] ] = $mapped;
 				}
-				if ( empty( $data['has_more'] ) ) {
-					break;
-				}
-				$cursor = isset( $data['next_cursor'] ) && is_string( $data['next_cursor'] ) ? $data['next_cursor'] : '';
-				if ( '' === $cursor ) {
-					return self::read_failed( 'unexpected', 0 );
-				}
 			}
-		}
-		return array( 'code' => 'ok', 'retry_after' => 0, 'pets' => $pets );
-	}
-
-	/**
-	 * A failed read: nothing from it may be written.
-	 *
-	 * @param string $code        Failure code.
-	 * @param int    $retry_after Seconds, when Pawlytics said.
-	 * @return array
-	 */
-	protected static function read_failed( $code, $retry_after ) {
-		return array( 'code' => $code, 'retry_after' => (int) $retry_after, 'pets' => array() );
+		);
+		return $read + array( 'pets' => $pets );
 	}
 
 	/**
@@ -872,12 +857,25 @@ class Purrfect_Match_Pawlytics_Sync {
 	/**
 	 * The Story as post content: escaped, because it is plain text from a
 	 * third party and the theme prints post content as HTML (ADR 0004).
+	 * Square brackets too: WordPress runs shortcodes in post content.
 	 *
 	 * @param string $story Plain text.
 	 * @return string
 	 */
 	protected static function story_html( $story ) {
-		return esc_html( $story );
+		return self::no_shortcodes( esc_html( $story ) );
+	}
+
+	/**
+	 * HTML whose square brackets show as text, so WordPress finds no shortcode
+	 * in it. Written the way WordPress itself stores them (kses), so a saved
+	 * Story still matches the one it came from.
+	 *
+	 * @param string $html HTML.
+	 * @return string
+	 */
+	public static function no_shortcodes( $html ) {
+		return str_replace( array( '[', ']' ), array( '&#091;', '&#093;' ), $html );
 	}
 
 	/**
@@ -1036,6 +1034,11 @@ class Purrfect_Match_Pawlytics_Sync {
 			/* translators: %s: how long ago, e.g. "5 mins". */
 			echo '<p class="description">' . esc_html( sprintf( __( 'Site numbers updated %s ago.', 'purrfect-match' ), human_time_diff( (int) $numbers['time'], time() ) ) ) . '</p>';
 		}
+		$numbers_error = get_option( Purrfect_Match_Site_Numbers::ERROR );
+		if ( is_string( $numbers_error ) && '' !== $numbers_error ) {
+			/* translators: %s: why, e.g. "Couldn't reach Pawlytics…". */
+			echo '<p class="pm-pawlytics-result is-error">' . esc_html( sprintf( __( 'The site numbers couldn\'t be refreshed: %s The last ones are shown for three days, then your fallback text.', 'purrfect-match' ), Purrfect_Match_Pawlytics::message_for( $numbers_error ) ) ) . '</p>';
+		}
 		$org_error = get_option( Purrfect_Match_Pawlytics_Org::ERROR );
 		if ( is_string( $org_error ) && '' !== $org_error ) {
 			/* translators: %s: why, e.g. "Couldn't reach Pawlytics…". */
@@ -1048,6 +1051,10 @@ class Purrfect_Match_Pawlytics_Sync {
 		$last = get_option( self::RESULT_OPTION );
 		if ( is_array( $last ) && isset( $last['time'] ) && empty( $last['ok'] ) ) {
 			self::print_result_line( $last );
+		}
+		$options = Purrfect_Match_Settings::get_options();
+		if ( 'any' !== $options['type'] && ! Purrfect_Match_Pet_Pages::cards( $options['type'] ) && Purrfect_Match_Pet_Pages::cards( 'any' ) ) {
+			echo '<p class="pm-pawlytics-result is-error">' . esc_html__( 'None of your Pets match the Animal type below, so your list is empty. Choose another type, or Any.', 'purrfect-match' ) . '</p>';
 		}
 	}
 

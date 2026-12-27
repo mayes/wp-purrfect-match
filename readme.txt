@@ -68,7 +68,7 @@ Compact four-card teaser ordered by Petfinder publication time:
 **Shortcode attributes**
 
 * `organization` — Petfinder display ID(s) or UUID(s), comma-separated.
-* `type` — cat, dog, rabbit, small-furry, bird, horse, barnyard, scales-fins-other.
+* `type` — cat, dog, rabbit, small-furry, bird, horse, barnyard, scales-fins-other; with Pawlytics, also any.
 * `status` — adoptable, adopted, found.
 * `sort` — `default` preserves the established order; `newest` puts the most recently published pets first (with Pawlytics, the most recently taken in). Invalid values use `default`.
 * `limit` — maximum pets to load (`0` = all; up to 1000).

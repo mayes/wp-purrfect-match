@@ -27,6 +27,7 @@ class Purrfect_Match_Pet_Pages {
 	 * @return void
 	 */
 	public function hooks() {
+		add_filter( 'the_content', array( $this, 'stop_shortcodes' ), 5 );
 		add_filter( 'the_content', array( $this, 'add_details' ) );
 		add_action( 'wp_head', array( $this, 'print_structured_data' ) );
 		add_action( 'wp_head', array( $this, 'print_share_image' ), 1 ); // Early: before a site-wide default from an SEO plugin.
@@ -52,7 +53,7 @@ class Purrfect_Match_Pet_Pages {
 	 * @return int[]
 	 */
 	protected static function post_ids() {
-		return get_posts(
+		$ids = get_posts(
 			array(
 				'post_type'      => Purrfect_Match_Pawlytics_Sync::POST_TYPE,
 				'post_status'    => 'publish',
@@ -63,6 +64,8 @@ class Purrfect_Match_Pet_Pages {
 				'no_found_rows'  => true,
 			)
 		);
+		_prime_post_caches( $ids, false, true ); // Every post and its meta in two queries, not two each.
+		return $ids;
 	}
 
 	/**
@@ -85,6 +88,22 @@ class Purrfect_Match_Pet_Pages {
 	 */
 	protected static function plain_story( $content ) {
 		return Purrfect_Match_REST::clean_text( html_entity_decode( wp_strip_all_tags( (string) $content ), ENT_QUOTES, 'UTF-8' ), 20000, true );
+	}
+
+	/**
+	 * The Story for a Card: the start of a long one, to a whole word. The Pet
+	 * page has the rest, and a page of Cards stays small.
+	 *
+	 * @param string $content Post content.
+	 * @return string
+	 */
+	protected static function card_story( $content ) {
+		$story = self::plain_story( $content );
+		$start = Purrfect_Match_REST::clean_text( $story, Purrfect_Match_REST::CARD_STORY, true );
+		if ( $start === $story ) {
+			return $story;
+		}
+		return preg_replace( '/\s+\S*$/u', '', $start ) . '…';
 	}
 
 	/**
@@ -224,6 +243,39 @@ class Purrfect_Match_Pet_Pages {
 	}
 
 	/**
+	 * Species that belong to each Animal type (Petfinder's groups), written
+	 * without spaces or punctuation. Pawlytics names the species itself.
+	 */
+	const SPECIES = array(
+		'cat'        => array( 'cat', 'kitten' ),
+		'dog'        => array( 'dog', 'puppy' ),
+		'rabbit'     => array( 'rabbit', 'bunny' ),
+		'smallfurry' => array( 'smallfurry', 'smallanimal', 'guineapig', 'hamster', 'gerbil', 'ferret', 'mouse', 'rat', 'chinchilla', 'hedgehog', 'degu', 'sugarglider' ),
+		'bird'       => array( 'bird', 'parrot', 'parakeet', 'cockatiel', 'cockatoo', 'canary', 'finch', 'dove', 'pigeon', 'chicken', 'duck', 'goose', 'turkey' ),
+		'horse'      => array( 'horse', 'pony', 'donkey', 'mule' ),
+		'barnyard'   => array( 'barnyard', 'farmanimal', 'pig', 'goat', 'sheep', 'cow', 'alpaca', 'llama' ),
+	);
+
+	/**
+	 * Whether a species belongs to an Animal type. "Scales, fins & other"
+	 * takes every species no other type names; "any" (or '') takes them all.
+	 *
+	 * @param string $species From Pawlytics.
+	 * @param string $type    Animal type setting.
+	 * @return bool
+	 */
+	protected static function is_type( $species, $type ) {
+		list( $species, $type ) = preg_replace( '/[^a-z0-9]/', '', array_map( 'strtolower', array( (string) $species, (string) $type ) ) );
+		if ( in_array( $type, array( '', 'any', $species ), true ) ) {
+			return true;
+		}
+		if ( isset( self::SPECIES[ $type ] ) ) {
+			return in_array( $species, self::SPECIES[ $type ], true );
+		}
+		return 'scalesfinsother' === $type && '' !== $species && ! in_array( $species, array_merge( ...array_values( self::SPECIES ) ), true );
+	}
+
+	/**
 	 * Cards with the private facts the Featured picks sort by (never sent to
 	 * the browser): when the Pet came in, whether it needs a foster, and
 	 * whether staff featured it.
@@ -234,11 +286,10 @@ class Purrfect_Match_Pet_Pages {
 	 * @return array[] List of array( card, date, foster, staff ).
 	 */
 	protected static function card_rows( $type, $mix, $now ) {
-		$wanted = preg_replace( '/[^a-z0-9]/', '', strtolower( (string) $type ) );
-		$cards  = array();
+		$cards = array();
 		foreach ( self::post_ids() as $post_id ) {
 			$post = get_post( $post_id );
-			if ( ! $post ) {
+			if ( ! self::is_public( $post ) ) {
 				continue;
 			}
 			// A Success story or a memorial is never a Card. The outcome decides, not
@@ -251,7 +302,7 @@ class Purrfect_Match_Pet_Pages {
 				continue;
 			}
 			$species = (string) get_post_meta( $post_id, '_pm_pl_species', true );
-			if ( '' !== $wanted && preg_replace( '/[^a-z0-9]/', '', strtolower( $species ) ) !== $wanted ) {
+			if ( ! self::is_type( $species, $type ) ) {
 				continue;
 			}
 			$breeds = get_post_meta( $post_id, '_pm_pl_breed', true );
@@ -279,7 +330,7 @@ class Purrfect_Match_Pet_Pages {
 				'ageText'  => self::age_text( $birth, $now ),
 				'city'     => '',
 				'state'    => '',
-				'bio'      => self::plain_story( $post->post_content ),
+				'bio'      => self::card_story( $post->post_content ),
 				'photo'    => $photo,
 				'url'      => (string) get_permalink( $post_id ),
 				'internal' => true,
@@ -295,6 +346,19 @@ class Purrfect_Match_Pet_Pages {
 			);
 		}
 		return $cards;
+	}
+
+	/**
+	 * How many Pets of any kind are listed, and how many of them need a foster.
+	 *
+	 * @return array { available, needing_foster }
+	 */
+	public static function counts() {
+		$rows = self::card_rows( 'any', '', null );
+		return array(
+			'available'      => count( $rows ),
+			'needing_foster' => count( array_filter( array_column( $rows, 'foster' ) ) ),
+		);
 	}
 
 	/**
@@ -421,11 +485,28 @@ class Purrfect_Match_Pet_Pages {
 		$html = '';
 		foreach ( self::post_ids() as $post_id ) {
 			$post = get_post( $post_id );
-			if ( $post && 'died' !== (string) get_post_meta( $post_id, Purrfect_Match_Pet_Outcomes::META_OUTCOME, true ) ) {
+			if ( self::is_public( $post ) && 'died' !== (string) get_post_meta( $post_id, Purrfect_Match_Pet_Outcomes::META_OUTCOME, true ) ) {
 				$html .= '<li><a href="' . esc_url( (string) get_permalink( $post_id ) ) . '">' . esc_html( self::title( $post ) ) . '</a></li>';
 			}
 		}
 		return '' === $html ? '' : '<ul class="pm-pet-index" data-pm-index>' . $html . '</ul>';
+	}
+
+	/**
+	 * A Story exactly as Pawlytics gave it runs no shortcodes, wherever it is
+	 * shown. New ones are saved that way; this covers Pets saved before, such
+	 * as adopted ones, which the sync leaves alone. A Story staff have edited
+	 * is theirs, shortcodes included.
+	 *
+	 * @param string $content Post content.
+	 * @return string
+	 */
+	public function stop_shortcodes( $content ) {
+		$post = get_post( get_the_ID() );
+		if ( ! $post || Purrfect_Match_Pawlytics_Sync::POST_TYPE !== $post->post_type || md5( $post->post_content ) !== (string) get_post_meta( $post->ID, '_pm_pl_content_hash', true ) ) {
+			return $content;
+		}
+		return Purrfect_Match_Pawlytics_Sync::no_shortcodes( $content );
 	}
 
 	/**
@@ -438,7 +519,11 @@ class Purrfect_Match_Pet_Pages {
 		if ( ! is_singular( Purrfect_Match_Pawlytics_Sync::POST_TYPE ) || ! in_the_loop() || ! is_main_query() ) {
 			return $content;
 		}
-		return $content . self::panel_html( (int) get_the_ID() );
+		if ( post_password_required( (int) get_the_ID() ) ) {
+			return $content; // The password form: the photos and facts wait behind it too.
+		}
+		// WordPress runs shortcodes after this; names and Stories come from outside.
+		return $content . Purrfect_Match_Pawlytics_Sync::no_shortcodes( self::panel_html( (int) get_the_ID() ) );
 	}
 
 	/**

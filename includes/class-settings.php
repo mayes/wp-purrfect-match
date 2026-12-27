@@ -149,6 +149,18 @@ class Purrfect_Match_Settings {
 	}
 
 	/**
+	 * Whether the Applications module is on, for code that runs while plugins
+	 * load. get_options() can't be used that early: it fills in default texts,
+	 * and WordPress (6.7 on) warns about translating before `init`.
+	 *
+	 * @return bool
+	 */
+	public static function applications_on() {
+		$saved = get_option( self::OPTION );
+		return is_array( $saved ) && ! empty( $saved['applications'] );
+	}
+
+	/**
 	 * The Adoption form mode in effect, or null while the Applications module
 	 * is off (the Widget then behaves exactly as before the module existed).
 	 *
@@ -369,11 +381,22 @@ class Purrfect_Match_Settings {
 	}
 
 	/**
+	 * Animal types a list can show, in display order: Petfinder's own, and
+	 * "any" with Pawlytics (a Petfinder request always names one type).
+	 *
+	 * @param string $source Listing source.
+	 * @return string[]
+	 */
+	public static function allowed_types( $source = 'petfinder' ) {
+		return array_merge( 'pawlytics' === $source ? array( 'any' ) : array(), self::petfinder_types() );
+	}
+
+	/**
 	 * Animal types Petfinder accepts, in display order.
 	 *
 	 * @return string[]
 	 */
-	public static function allowed_types() {
+	protected static function petfinder_types() {
 		return array( 'cat', 'dog', 'rabbit', 'small-furry', 'bird', 'horse', 'barnyard', 'scales-fins-other' );
 	}
 
@@ -482,7 +505,7 @@ class Purrfect_Match_Settings {
 			. '<p>' . $code( '[purrfect_match limit="4" per_page="4" columns="4" sort="newest"]' ) . '</p>'
 			. '<ul>'
 			. '<li>' . $code( 'organization' ) . ' — ' . esc_html__( 'display ID(s) or UUID(s), comma-separated.', 'purrfect-match' ) . '</li>'
-			. '<li>' . $code( 'type' ) . ' — ' . esc_html__( 'cat, dog, rabbit, small-furry, bird, horse, barnyard, scales-fins-other.', 'purrfect-match' ) . '</li>'
+			. '<li>' . $code( 'type' ) . ' — ' . esc_html__( 'cat, dog, rabbit, small-furry, bird, horse, barnyard, scales-fins-other; with Pawlytics, also any.', 'purrfect-match' ) . '</li>'
 			. '<li>' . $code( 'status' ) . ' — ' . esc_html__( 'adoptable, adopted, found.', 'purrfect-match' ) . '</li>'
 			. '<li>' . $code( 'sort' ) . ' — ' . esc_html__( 'default keeps the established order; newest puts the most recently published pets first (with Pawlytics, the most recently taken in).', 'purrfect-match' ) . '</li>'
 			. '<li>' . $code( 'limit' ) . ' — ' . esc_html__( 'maximum pets to load (0 = all).', 'purrfect-match' ) . '</li>'
@@ -692,7 +715,7 @@ class Purrfect_Match_Settings {
 			'pawlytics_key'  => array( __( 'Pawlytics API key', 'purrfect-match' ), 'secret', __( 'Only for the Pawlytics source. Stored on this site and never shown again, shown to visitors or sent anywhere but Pawlytics. You can instead set PURRFECT_MATCH_PAWLYTICS_KEY in wp-config.php.', 'purrfect-match' ) ),
 			'pet_page_base'  => array( __( 'Pet page address', 'purrfect-match' ), 'text', __( 'Only for the Pawlytics source: the first part of each Pet\'s page address, e.g. "pets" gives /pets/name-a1b2c3/. Letters, numbers and dashes.', 'purrfect-match' ) ),
 			'organization' => array( __( 'Petfinder organization ID(s)', 'purrfect-match' ), 'text', __( 'Your Petfinder display ID (e.g. XY1234) or UUID. Separate multiple with commas.', 'purrfect-match' ) ),
-			'type'         => array( __( 'Animal type', 'purrfect-match' ), 'type', __( 'Which kind of animal to list.', 'purrfect-match' ) ),
+			'type'         => array( __( 'Animal type', 'purrfect-match' ), 'type', __( 'Which kind of animal to list. Pawlytics can list every kind together: choose Any.', 'purrfect-match' ) ),
 			'status'       => array( __( 'Adoption status', 'purrfect-match' ), 'status', '' ),
 			'limit'        => array( __( 'Maximum pets to load', 'purrfect-match' ), 'number', __( 'Leave at 0 to always show every adoptable pet (recommended — no need to update it as your numbers change). Set a number only to cap it.', 'purrfect-match' ) ),
 			'per_page'     => array( __( 'Pets per page', 'purrfect-match' ), 'number', __( 'How many to show before “Load more” (set 0 to show all at once).', 'purrfect-match' ) ),
@@ -940,6 +963,7 @@ class Purrfect_Match_Settings {
 
 			case 'type':
 				$choices = array(
+					'any'              => __( 'Any (Pawlytics only)', 'purrfect-match' ),
 					'cat'              => __( 'Cats', 'purrfect-match' ),
 					'dog'              => __( 'Dogs', 'purrfect-match' ),
 					'rabbit'           => __( 'Rabbits', 'purrfect-match' ),
@@ -1103,7 +1127,7 @@ class Purrfect_Match_Settings {
 		$out['pawlytics_key']  = self::sanitize_pawlytics_key( $input );
 		$base                  = isset( $input['pet_page_base'] ) && is_string( $input['pet_page_base'] ) ? sanitize_title( $input['pet_page_base'] ) : '';
 		$out['pet_page_base']  = '' !== $base ? $base : $defaults['pet_page_base'];
-		$out['type']   = in_array( ( isset( $input['type'] ) ? $input['type'] : '' ), self::allowed_types(), true ) ? $input['type'] : $defaults['type'];
+		$out['type']   = in_array( ( isset( $input['type'] ) ? $input['type'] : '' ), self::allowed_types( $out['listing_source'] ), true ) ? $input['type'] : $defaults['type'];
 		$out['status'] = in_array( ( isset( $input['status'] ) ? $input['status'] : '' ), self::allowed_statuses(), true ) ? $input['status'] : $defaults['status'];
 
 		// Numbers. limit 0 = "all" (fetch everything, bounded by a safety ceiling).

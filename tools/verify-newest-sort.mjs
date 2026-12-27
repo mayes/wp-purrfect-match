@@ -2209,8 +2209,12 @@ async function testPicksWithoutStorage() {
 // Several Widgets on a page share picks, but only one form is open at a time.
 // An adoption list beside a needs-foster list: each form minds only its own address.
 async function testAdoptionBesideFoster() {
-	const page = async function () {
-		const a = await runWidget( { limit: 0, pets: PAWLYTICS_PETS, applications: BUILTIN, others: [ { applications: undefined, needsFoster: true, foster: FOSTER_BUILTIN } ], applyRespond: function () { return response( { token: 't.1' } ); } } );
+	const page = async function ( hash ) {
+		const storage = new MemoryStorage();
+		if ( hash ) {
+			storage.setItem( SHORTLIST_KEY + ':pawlytics', JSON.stringify( { v: 1, pets: [ { id: PAWLYTICS_PETS[ 0 ].id, name: 'Mochi', photo: '', breed: '', age: '', org: '', list: 'cat|adoptable', t: Date.now() } ] } ) );
+		}
+		const a = await runWidget( { hash: hash, storage: storage, limit: 0, pets: PAWLYTICS_PETS, applications: BUILTIN, others: [ { applications: undefined, needsFoster: true, foster: FOSTER_BUILTIN } ], applyRespond: function () { return response( { token: 't.1' } ); } } );
 		const f = a.others[ 0 ];
 		return {
 			a: a,
@@ -2242,6 +2246,34 @@ async function testAdoptionBesideFoster() {
 	under.f.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
 	await settle();
 	assert.deepEqual( under.open(), [ true, false, '#apply' ], 'Cancel closes only its own form' );
+
+	const below = await page();
+	below.adopt();
+	below.foster();
+	await settle();
+	below.a.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
+	await settle();
+	assert.deepEqual( below.open(), [ false, true, '#apply-foster' ], 'cancelling the form underneath leaves the other' );
+	below.f.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
+	await settle();
+	assert.deepEqual( below.open(), [ false, false, '' ], 'and it stays cancelled when the other closes' );
+	below.adopt();
+	await settle();
+	assert.deepEqual( below.open(), [ true, false, '#apply' ], 'until it is opened again' );
+
+	// The same when the page was opened at the form's address, which has no marked step.
+	for ( const hash of [ '#apply', '#apply=' + PAWLYTICS_PETS[ 0 ].id ] ) {
+		const landed = await page( hash );
+		assert.deepEqual( landed.open(), [ true, false, hash ] );
+		landed.foster();
+		await settle();
+		landed.a.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
+		landed.f.root.dispatch( 'click', { target: actionTarget( 'apply-close' ) } );
+		await settle();
+		assert.deepEqual( landed.open(), [ false, false, '' ], 'cancelled for good: ' + hash );
+		landed.a.go( hash );
+		assert.deepEqual( landed.open(), [ true, false, hash ], 'a link to it still opens it' );
+	}
 }
 
 async function testWidgetsShareAPage() {

@@ -24,10 +24,9 @@ class Purrfect_Match_Success_Stories {
 	const SHORTCODE   = 'purrfect_match_adopted';
 	const MAX_LENGTH  = 2000;
 	const META_ADOPTED_ON = '_pm_pl_adopted_on'; // From the sync: Pawlytics' latest adoption event date.
-	const MAX_ENTRIES = 500;
 
 	/**
-	 * Entries already read in this request, by outcome.
+	 * Entries already read in this request, by outcome and limit.
 	 *
 	 * @var array
 	 */
@@ -99,26 +98,35 @@ class Purrfect_Match_Success_Stories {
 	 *
 	 * @param string $outcome adopted | died (a memorial staff published).
 	 * @param int    $limit   How many.
-	 * @return array[] { name, url, photo, date }
+	 * @return array[] { id, name, url, photo }
 	 */
 	public static function entries( $outcome, $limit ) {
-		if ( isset( self::$cache[ $outcome ] ) ) {
-			return array_slice( self::$cache[ $outcome ], 0, max( 0, (int) $limit ) );
+		$limit = max( 1, (int) $limit );
+		$key   = $outcome . ':' . $limit;
+		if ( isset( self::$cache[ $key ] ) ) {
+			return self::$cache[ $key ];
 		}
+		// The database picks and sorts them, so a Pet page showing four reads four.
 		$ids = get_posts(
 			array(
 				'post_type'      => Purrfect_Match_Pawlytics_Sync::POST_TYPE,
 				'post_status'    => 'publish',
-				'posts_per_page' => self::MAX_ENTRIES,
+				'posts_per_page' => $limit,
 				'fields'         => 'ids',
 				'no_found_rows'  => true,
-				'meta_query'     => array( array( 'key' => Purrfect_Match_Pet_Outcomes::META_OUTCOME, 'value' => $outcome, 'compare' => '=' ) ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- a short list of adopted Pets.
+				'has_password'   => false,
+				'orderby'        => array( 'adopted_on' => 'DESC', 'title' => 'ASC' ),
+				'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- a short list of adopted Pets.
+					'outcome'    => array( 'key' => Purrfect_Match_Pet_Outcomes::META_OUTCOME, 'value' => $outcome, 'compare' => '=' ),
+					'adopted_on' => array( 'key' => self::META_ADOPTED_ON, 'compare' => 'EXISTS' ), // The sync writes it for every Pet, empty when unknown.
+				),
 			)
 		);
+		_prime_post_caches( $ids, false, true );
 		$out = array();
 		foreach ( $ids as $post_id ) {
 			$post = get_post( $post_id );
-			if ( ! $post || '' !== (string) $post->post_password ) {
+			if ( ! $post ) {
 				continue;
 			}
 			$images = get_post_meta( $post_id, '_pm_pl_images', true );
@@ -135,17 +143,10 @@ class Purrfect_Match_Success_Stories {
 				'name'  => Purrfect_Match_Pet_Pages::title( $post ),
 				'url'   => (string) get_permalink( $post_id ),
 				'photo' => $photo,
-				'date'  => self::adopted_on( $post_id ),
 			);
 		}
-		usort(
-			$out,
-			static function ( $a, $b ) {
-				return array( $b['date'], $a['name'] ) <=> array( $a['date'], $b['name'] );
-			}
-		);
-		self::$cache[ $outcome ] = $out;
-		return array_slice( $out, 0, max( 0, (int) $limit ) );
+		self::$cache[ $key ] = $out;
+		return $out;
 	}
 
 	/**

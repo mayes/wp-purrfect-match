@@ -20,7 +20,7 @@ class Purrfect_Match_Site_Numbers {
 	const CRON_HOOK = 'purrfect_match_site_numbers';
 	const SHORTCODE = 'purrfect_match_stat';
 	const STATUSES  = array( 'adoptable', 'in-foster', 'adopted' );
-	const MAX_PAGES = 50;
+	const ERROR     = 'purrfect_match_site_numbers_error'; // Why the last refresh failed.
 	const STALE     = 259200; // Three days: older numbers show the fallback.
 
 	/**
@@ -136,38 +136,18 @@ class Purrfect_Match_Site_Numbers {
 			return 'waiting';
 		}
 		$totals = self::blank();
-		foreach ( self::STATUSES as $status ) {
-			$cursor = '';
-			for ( $page = 0; ; $page++ ) {
-				if ( $page >= self::MAX_PAGES ) {
-					return 'unexpected';
-				}
-				$query = array( 'status' => $status, 'limit' => 100 );
-				if ( '' !== $cursor ) {
-					$query['cursor'] = $cursor;
-				}
-				$response = Purrfect_Match_Pawlytics::request( '/pets', $query );
-				if ( 'rate_limited' === $response['code'] ) {
-					// Back off, as the sync does: every Pawlytics job waits until then.
-					update_option( Purrfect_Match_Pawlytics_Sync::RETRY_OPTION, time() + min( 3600, max( 60, (int) $response['retry_after'] ) ), false );
-				}
-				if ( 'ok' !== $response['code'] ) {
-					return $response['code'];
-				}
-				if ( ! isset( $response['data']['data'] ) || ! is_array( $response['data']['data'] ) ) {
-					return 'unexpected';
-				}
-				foreach ( $response['data']['data'] as $record ) {
-					self::tally( $record, $totals );
-				}
-				if ( empty( $response['data']['has_more'] ) ) {
-					break;
-				}
-				$cursor = isset( $response['data']['next_cursor'] ) && is_string( $response['data']['next_cursor'] ) ? $response['data']['next_cursor'] : '';
-				if ( '' === $cursor ) {
-					return 'unexpected';
-				}
+		$read   = Purrfect_Match_Pawlytics::each_pet(
+			self::STATUSES,
+			static function ( $record ) use ( &$totals ) {
+				self::tally( $record, $totals );
 			}
+		);
+		if ( 'rate_limited' === $read['code'] ) {
+			Purrfect_Match_Pawlytics_Sync::back_off( $read['retry_after'] );
+		}
+		if ( 'ok' !== $read['code'] ) {
+			update_option( self::ERROR, $read['code'], false );
+			return $read['code'];
 		}
 
 		// Just the numbers: counts, a median fee and its currency code, per-day tallies.
@@ -201,7 +181,25 @@ class Purrfect_Match_Site_Numbers {
 			),
 			false
 		);
+		delete_option( self::ERROR );
+		if ( get_option( Purrfect_Match_Pawlytics_Sync::LAST_OK_OPTION ) ) {
+			self::recount(); // This site's lists decide these two once it has any.
+		}
 		return 'ok';
+	}
+
+	/**
+	 * After a sync, bring the two figures it already knows up to date, so
+	 * they agree with the lists on the site. The rest wait for the daily job,
+	 * and so does the numbers' age.
+	 *
+	 * @return void
+	 */
+	public static function recount() {
+		$data = get_option( self::OPTION );
+		if ( is_array( $data ) ) {
+			update_option( self::OPTION, array_merge( $data, Purrfect_Match_Pet_Pages::counts() ), false );
+		}
 	}
 
 	/**

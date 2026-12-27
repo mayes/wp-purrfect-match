@@ -37,7 +37,7 @@ class Purrfect_Match_Application_Privacy {
 		add_action( self::CRON_HOOK, array( $this, 'run_retention' ) );
 		add_filter( 'wp_privacy_personal_data_exporters', array( $this, 'register_exporter' ) );
 		add_filter( 'wp_privacy_personal_data_erasers', array( $this, 'register_eraser' ) );
-		if ( null !== Purrfect_Match_Settings::adoption_form_mode() ) {
+		if ( Purrfect_Match_Settings::applications_on() ) {
 			add_action( 'admin_init', array( $this, 'add_policy_text' ) );
 		}
 	}
@@ -60,11 +60,15 @@ class Purrfect_Match_Application_Privacy {
 
 	/**
 	 * Schedule the daily job while the module is on or Applications are
-	 * stored; clear it otherwise.
+	 * stored; clear it otherwise. Whether any are stored takes a database
+	 * query, so with the module off only wp-admin asks, never a visitor's page.
 	 *
 	 * @return void
 	 */
 	public function schedule() {
+		if ( null === Purrfect_Match_Settings::adoption_form_mode() && ! is_admin() ) {
+			return;
+		}
 		if ( null === Purrfect_Match_Settings::adoption_form_mode() && ! self::any_stored() ) {
 			if ( wp_next_scheduled( self::CRON_HOOK ) ) {
 				wp_clear_scheduled_hook( self::CRON_HOOK );

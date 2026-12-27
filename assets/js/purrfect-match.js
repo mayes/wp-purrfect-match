@@ -180,6 +180,7 @@
 	var steppingBack = false; // The browser steps back a moment after it's asked to.
 	var pushAfter = ''; // A form opened in that moment: its step comes after.
 	function pushHash( hash ) {
+		abandoned[ hash ] = false;
 		if ( steppingBack ) {
 			pushAfter = hash;
 			return;
@@ -205,6 +206,8 @@
 	// visitor's next Back isn't a press that does nothing. Only when they closed the
 	// form themselves: if the address changed, the browser has already moved.
 	var following = false;
+	var cameBack = false; // The address changed because leaveHash() stepped back.
+	var abandoned = {}; // Addresses of forms closed while another form's step lay on top.
 	function leaveHash( hash ) {
 		var state = window.history ? window.history.state : null;
 		if ( steppingBack ) {
@@ -215,6 +218,7 @@
 			steppingBack = true;
 			window.history.back();
 		} else {
+			abandoned[ hash ] = ! following && ! isAddressOf( hash );
 			clearHash( hash );
 		}
 	}
@@ -273,6 +277,13 @@
 
 	// Act on the address, on load and when it changes.
 	function followApplyHash( changed ) {
+		var step = window.history ? window.history.state : null;
+		if ( changed && abandoned[ APPLY_HASH ] && isAddressOf( APPLY_HASH ) && ( cameBack || ( step && step.pmForm === APPLY_HASH ) ) ) {
+			// Back on the step of a form that was cancelled under another one: it stays closed.
+			abandoned[ APPLY_HASH ] = false;
+			clearHash( APPLY_HASH );
+			return;
+		}
 		var id = applyHashId();
 		// The full list answers before a Featured strip.
 		var targets = applyTargets.filter( function ( target ) {
@@ -2785,6 +2796,7 @@
 		if ( ( applyTargets.length || fosterForms.length ) && window.addEventListener ) {
 			var followAddress = function () {
 				var next = pushAfter;
+				cameBack = steppingBack;
 				steppingBack = false;
 				pushAfter = '';
 				if ( next ) {

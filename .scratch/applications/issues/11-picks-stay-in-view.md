@@ -13,5 +13,5 @@
 - The bar can't stick when an element around the **Widget** clips or scrolls, or without `overflow: clip` (Safari before 16). The picks then show in the strip, as before.
 - Focused controls in the grid scroll clear of the bar. Screens under 18rem high (heavy zoom) get it in place, not stuck.
 
-**Not checked:** Safari and Firefox. The changelog line waits for the next release.
+**Not checked:** Safari and Firefox.
 

@@ -440,7 +440,7 @@ class Purrfect_Match {
 		$atts['show_credit'] = $this->truthy( $atts['show_credit'] );
 
 		// Enumerations are matched like sort: case- and whitespace-insensitive.
-		foreach ( array( 'type' => Purrfect_Match_Settings::allowed_types(), 'status' => Purrfect_Match_Settings::allowed_statuses() ) as $key => $allowed ) {
+		foreach ( array( 'type' => Purrfect_Match_Settings::allowed_types( $options['listing_source'] ), 'status' => Purrfect_Match_Settings::allowed_statuses() ) as $key => $allowed ) {
 			$value = is_scalar( $atts[ $key ] ) ? strtolower( trim( (string) $atts[ $key ] ) ) : '';
 			$atts[ $key ] = in_array( $value, $allowed, true ) ? $value : $options[ $key ];
 		}
@@ -666,6 +666,9 @@ class Purrfect_Match {
 			$foster                    = $this->foster_config();
 			if ( $foster ) {
 				$config['foster'] = $foster;
+				if ( isset( $foster['questions'] ) ) {
+					$config['strings'] += $this->builtin_form_strings( Purrfect_Match_Questions::TYPE_FOSTER );
+				}
 			}
 			return $config;
 		}
@@ -688,17 +691,10 @@ class Purrfect_Match {
 				$config['applications']['prefillParam'] = (string) $options['adoption_prefill_param'];
 			}
 			if ( Purrfect_Match_Settings::FORM_MODE_BUILTIN === $adoption_mode ) {
-				// No form token here: page caches would serve a stale one. The
-				// form fetches a fresh token when it opens.
-				$config['applications']['applyUrl']  = esc_url_raw( rest_url( Purrfect_Match_REST::NS . '/applications' ) );
-				$config['applications']['tokenUrl']  = esc_url_raw( rest_url( Purrfect_Match_REST::NS . '/applications/token' ) );
-				$config['applications']['questions'] = Purrfect_Match_Questions::for_type( Purrfect_Match_Questions::TYPE_ADOPTION );
+				$config['applications'] += $this->builtin_form( Purrfect_Match_Questions::TYPE_ADOPTION );
+				$config['strings']      += $this->builtin_form_strings( Purrfect_Match_Questions::TYPE_ADOPTION );
 				if ( isset( $config['source'] ) ) {
 					$config['strings']['petNotInList'] = __( 'That pet isn\'t in this list. Choose a pet below to apply.', 'purrfect-match' );
-				}
-				// Only a question set that asks "tick any that apply" needs its message.
-				if ( in_array( 'choices', array_column( Purrfect_Match_Questions::flat( Purrfect_Match_Questions::TYPE_ADOPTION ), 'kind' ), true ) ) {
-					$config['strings']['applyChooseOne'] = __( 'Please choose at least one.', 'purrfect-match' );
 				}
 			}
 		}
@@ -766,6 +762,38 @@ class Purrfect_Match {
 	}
 
 	/**
+	 * What the browser needs to run one Application type's built-in form,
+	 * wherever it is shown. No form token: a page cache would serve a stale
+	 * one, so the form fetches its own when it opens.
+	 *
+	 * @param string $type Application type.
+	 * @return array { applyUrl, tokenUrl, questions }
+	 */
+	protected function builtin_form( $type ) {
+		// Adoption is what a token is for unless the address says otherwise.
+		$token_url = rest_url( Purrfect_Match_REST::NS . '/applications/token' );
+		if ( Purrfect_Match_Questions::TYPE_ADOPTION !== $type ) {
+			$token_url = add_query_arg( array( 'type' => $type ), $token_url );
+		}
+		return array(
+			'applyUrl'  => esc_url_raw( rest_url( Purrfect_Match_REST::NS . '/applications' ) ),
+			'tokenUrl'  => esc_url_raw( $token_url ),
+			'questions' => Purrfect_Match_Questions::for_type( $type ),
+		);
+	}
+
+	/**
+	 * Copy only some question sets need: the message for "tick any that apply".
+	 *
+	 * @param string $type Application type.
+	 * @return array
+	 */
+	protected function builtin_form_strings( $type ) {
+		$kinds = array_column( Purrfect_Match_Questions::flat( $type ), 'kind' );
+		return in_array( 'choices', $kinds, true ) ? array( 'applyChooseOne' => __( 'Please choose at least one.', 'purrfect-match' ) ) : array();
+	}
+
+	/**
 	 * Copy for a needs-foster list (only sent with one).
 	 *
 	 * @return array
@@ -810,10 +838,7 @@ class Purrfect_Match {
 				$out['prefillParam'] = (string) $options['foster_prefill_param'];
 			}
 		} elseif ( Purrfect_Match_Settings::FORM_MODE_BUILTIN === $mode ) {
-			// No form token here: page caches would serve a stale one.
-			$out['applyUrl']  = esc_url_raw( rest_url( Purrfect_Match_REST::NS . '/applications' ) );
-			$out['tokenUrl']  = esc_url_raw( add_query_arg( array( 'type' => $type ), rest_url( Purrfect_Match_REST::NS . '/applications/token' ) ) );
-			$out['questions'] = Purrfect_Match_Questions::for_type( $type );
+			$out += $this->builtin_form( $type );
 		}
 		return $out;
 	}
@@ -871,16 +896,10 @@ class Purrfect_Match {
 		$strings['applyKind'] = $adopt ? __( 'Adoption application', 'purrfect-match' ) : __( 'Foster application', 'purrfect-match' );
 		$strings['applyReceivedNoPets'] = __( 'We received your application. We\'ll be in touch by email.', 'purrfect-match' );
 		$strings['applyChoosePetsFirst'] = __( 'Choose the pets you\'d like to adopt first, then come back to this form.', 'purrfect-match' );
-		if ( in_array( 'choices', array_column( Purrfect_Match_Questions::flat( $type ), 'kind' ), true ) ) {
-			$strings['applyChooseOne'] = __( 'Please choose at least one.', 'purrfect-match' );
-		}
 		$config = array(
-			'type'      => $type,
-			'applyUrl'  => esc_url_raw( rest_url( Purrfect_Match_REST::NS . '/applications' ) ),
-			'tokenUrl'  => esc_url_raw( add_query_arg( array( 'type' => $type ), rest_url( Purrfect_Match_REST::NS . '/applications/token' ) ) ),
-			'questions' => Purrfect_Match_Questions::for_type( $type ),
-			'strings'   => $strings,
-		);
+			'type'    => $type,
+			'strings' => $strings + $this->builtin_form_strings( $type ),
+		) + $this->builtin_form( $type );
 		if ( $adopt ) {
 			// An Adoption form applies for the visitor's Shortlist, as in the Widget.
 			$config['pendingIds'] = Purrfect_Match_Applications::pending_pet_ids();
