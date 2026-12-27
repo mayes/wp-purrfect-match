@@ -59,7 +59,7 @@ function purrfect_match_delete_site_data() {
 	} while ( $ids && $deleted ); // Stop if WordPress refuses every delete.
 
 	// Every Pet post from Pawlytics, in any status, with its meta. The name
-	// matches Purrfect_Match_Pawlytics_Sync::POST_TYPE.
+	// matches Purrfect_Match_Pets::POST_TYPE.
 	do {
 		$ids     = get_posts(
 			array(

@@ -3,6 +3,7 @@
  * Pets kept as WordPress posts (ADR 0009): what is stored about one, under
  * which names, and how to read it. A Listing source writes them (Pawlytics'
  * sync today); everything that shows a Pet reads it from here.
+ * What became of a Pet is kept by Purrfect_Match_Pet_Outcomes.
  *
  * @package PurrfectMatch
  */
