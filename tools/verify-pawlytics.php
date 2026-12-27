@@ -2472,6 +2472,11 @@ $s11_gone(
 	)
 );
 pm_pl_same( array( 'Story <Cee>', 'Story Bee', 'Story Eee' ), array_column( Purrfect_Match_Success_Stories::entries( 'adopted', 12 ), 'name' ), 'the gallery lists adopted Pets with a published page, newest adoption first (no adoption date: last)' );
+update_post_meta( $sp['e'], '_pm_pl_adopted_on', '2026-06-01' );
+Purrfect_Match_Success_Stories::flush();
+pm_pl_same( array( 'Story Eee' ), array_column( Purrfect_Match_Success_Stories::entries( 'adopted', 1 ), 'name' ), 'a short list holds the latest adoption, whatever its name' );
+update_post_meta( $sp['e'], '_pm_pl_adopted_on', '' );
+Purrfect_Match_Success_Stories::flush();
 pm_pl_same( '2026-05-20', Purrfect_Match_Success_Stories::adopted_on( $sp['c'] ), 'with Pawlytics\' adoption date' );
 pm_pl_same( array( 'Adopted in May 2026', 'Adopted' ), array( Purrfect_Match_Success_Stories::adopted_label( $sp['c'] ), Purrfect_Match_Success_Stories::adopted_label( $sp['e'] ) ), 'shown as the month; with no date from Pawlytics, no month is made up' );
 

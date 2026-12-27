@@ -264,8 +264,7 @@ class Purrfect_Match_Pet_Pages {
 	 * @return bool
 	 */
 	protected static function is_type( $species, $type ) {
-		$species = preg_replace( '/[^a-z0-9]/', '', strtolower( (string) $species ) );
-		$type    = preg_replace( '/[^a-z0-9]/', '', strtolower( (string) $type ) );
+		list( $species, $type ) = preg_replace( '/[^a-z0-9]/', '', array_map( 'strtolower', array( (string) $species, (string) $type ) ) );
 		if ( in_array( $type, array( '', 'any', $species ), true ) ) {
 			return true;
 		}

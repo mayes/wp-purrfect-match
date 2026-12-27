@@ -143,8 +143,7 @@ class Purrfect_Match_Site_Numbers {
 			}
 		);
 		if ( 'rate_limited' === $read['code'] ) {
-			// Back off, as the sync does: every Pawlytics job waits until then.
-			update_option( Purrfect_Match_Pawlytics_Sync::RETRY_OPTION, time() + min( 3600, max( 60, $read['retry_after'] ) ), false );
+			Purrfect_Match_Pawlytics_Sync::back_off( $read['retry_after'] );
 		}
 		if ( 'ok' !== $read['code'] ) {
 			update_option( self::ERROR, $read['code'], false );

@@ -98,7 +98,7 @@ class Purrfect_Match_Success_Stories {
 	 *
 	 * @param string $outcome adopted | died (a memorial staff published).
 	 * @param int    $limit   How many.
-	 * @return array[] { name, url, photo, date }
+	 * @return array[] { id, name, url, photo }
 	 */
 	public static function entries( $outcome, $limit ) {
 		$limit = max( 1, (int) $limit );
