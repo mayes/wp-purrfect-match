@@ -220,7 +220,7 @@ This is a standard WordPress plugin with **no build step**: edit the PHP, CSS an
 | `php tools/verify-pawlytics.php` | Pawlytics source |
 | `bash bin/build.sh` | Build the release ZIP |
 
-`preview/` holds static design-review pages. Run `php -S 127.0.0.1:8765` from the repo root, then open `/preview/public.php?state=ready`. The states are `ready`, `loading`, `empty`, `error` and `story`.
+`preview/public.php` shows the real template, styles and script with made-up pets; `preview/admin.html` is a static copy of the settings page. Run `php -S 127.0.0.1:8765` from the repo root, then open `/preview/public.php?state=ready`; the top of that file lists every view. The states are `ready`, `loading`, `empty`, `error` and `story`.
 
 ## ✦ Building a release ZIP
 

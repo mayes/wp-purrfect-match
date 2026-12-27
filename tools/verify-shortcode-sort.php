@@ -47,7 +47,6 @@ if ( $docs_mode ) {
 	$settings     = pm_sort_read( $root, 'includes/class-settings.php' );
 	$example_rescue       = pm_sort_read( $root, 'examples/example-rescue.md' );
 	$admin        = pm_sort_read( $root, 'preview/admin.html' );
-	$public       = pm_sort_read( $root, 'preview/public.php' );
 	$teaser       = '[purrfect_match limit="4" per_page="4" columns="4" sort="newest"]';
 
 	// Every version reference must agree with the plugin header, the release
@@ -61,7 +60,6 @@ if ( $docs_mode ) {
 	pm_sort_contains( $readme_md, 'version-' . $version . '-e93396', 'README badge does not match the plugin header' );
 	pm_sort_contains( $readme_md, 'alt="Version ' . $version . '"', 'README badge alt text does not match the plugin header' );
 	pm_sort_contains( $admin, 'pm-ver">v' . $version, 'admin preview version does not match the plugin header' );
-	pm_sort_contains( $public, 'Purrfect Match ' . $version, 'public preview version does not match the plugin header' );
 	pm_sort_assert( 2 === substr_count( $readme, '= ' . $version . ' =' ), $version . ' must have both changelog and upgrade-notice entries' );
 	$upgrade_notice = strstr( $readme, '== Upgrade Notice ==' );
 	pm_sort_assert( false !== $upgrade_notice, 'upgrade notice section is missing' );
@@ -77,9 +75,7 @@ if ( $docs_mode ) {
 	pm_sort_contains( $readme, '* `sort`', 'WordPress readme shortcode list is missing sort' );
 	pm_sort_contains( $settings, "\$code( 'sort' )", 'Settings help is missing the sort attribute' );
 	pm_sort_contains( $example_rescue, 'most recently published adoptable cats', 'Example teaser does not explain newest ordering' );
-	pm_sort_contains( $public, "\$_GET['teaser']", 'public preview is missing the teaser query fixture' );
-	pm_sort_contains( $public, "array_slice( \$pets, 0, 4 )", 'teaser fixture does not select exactly four pets' );
-
+	// The preview renders the plugin itself, so this also proves that it still runs.
 	$_GET = array(
 		'state'     => 'ready',
 		'same_site' => 1,
@@ -88,12 +84,14 @@ if ( $docs_mode ) {
 	ob_start();
 	require $root . '/preview/public.php';
 	$teaser_html = ob_get_clean();
-	pm_sort_assert( 4 === substr_count( $teaser_html, '<div class="pm-card pm-card--flip' ), 'teaser preview does not render exactly four pet cards' );
-	pm_sort_contains( $teaser_html, 'class="pm-wrap pm-cols-4"', 'teaser preview is not using the four-column widget class' );
-	pm_sort_contains( $teaser_html, 'Showing 4 adoptable cats', 'teaser preview count does not match four cards' );
+	pm_sort_assert( 1 === preg_match( '/data-pm-config="([^"]*)"/', $teaser_html, $config_match ), 'the preview does not render the Widget' );
+	$teaser_config = json_decode( html_entity_decode( $config_match[1], ENT_QUOTES, 'UTF-8' ), true );
+	pm_sort_assert( array( 4, 4, 'newest' ) === array( $teaser_config['limit'], $teaser_config['perPage'], $teaser_config['sort'] ), 'teaser preview is not the four-card newest teaser' );
+	pm_sort_contains( $teaser_html, 'pm-cols-4', 'teaser preview is not using the four-column widget class' );
+	pm_sort_contains( $teaser_html, 'Purrfect Match ' . $version . ' / ', 'the preview does not show the plugin version' );
 	pm_sort_contains( $teaser_html, '/ newest teaser', 'teaser preview note does not identify the fixture' );
 	$widget_html = strstr( $teaser_html, '<section class="pm-wrap' );
-	pm_sort_assert( false !== $widget_html && false === stripos( $widget_html, 'newest' ), 'plugin-owned preview copy labels the fallback-sensitive result as newest' );
+	pm_sort_assert( false !== $widget_html && false === stripos( strip_tags( strstr( $widget_html, '<script>', true ) ), 'newest' ), 'plugin-owned preview copy labels the fallback-sensitive result as newest' );
 
 	pm_report_end( 'NEWEST SORT DOCUMENTATION VERIFICATION PASSED' );
 }
