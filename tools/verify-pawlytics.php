@@ -2665,6 +2665,91 @@ pm_pl_same( 'Salt & Pepper <3 <b>x</b>', Purrfect_Match_Success_Stories::entries
 $GLOBALS['pm_wp']['kses'] = false;
 pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) );
 
+/* ---- Pets adopted before this site used Pawlytics ------------------------------------------ */
+
+$ea_day  = function ( $days_ago ) { return gmdate( 'Y-m-d', time() - $days_ago * 86400 ); };
+$ea_rec  = function ( $n, $name, $days_ago, $status = 'adopted' ) use ( $evt, $ea_day ) {
+	return pm_pl_record( 'ea' . $n . '00000-0000-4000-8000-000000000001', $name, $status, array( 'events' => null === $days_ago ? array() : array( $evt( 'adoption', $ea_day( $days_ago ) ) ) ) );
+};
+$ea_new  = $ea_rec( 1, 'Early New', 5 );
+$ea_edge = $ea_rec( 2, 'Early Edge', 90 );
+$ea_list = array(
+	'adoptable' => array( array( $ea_rec( 3, 'Early Listed', null, 'adoptable' ) ) ),
+	'adopted'   => array(
+		array( $ea_new, $ea_rec( 4, 'Early Old', 91 ), $ea_rec( 5, 'Early Undated', null ), $ea_rec( 6, 'Early Future', -3 ) ),
+		array( $ea_edge, $ea_rec( 7, 'Early Trashed', 6 ), $ea_rec( 8, 'Early Deleted', 7 ), $ea_rec( 9, 'Early Not Adopted', 8, 'deceased' ), $ea_rec( 0, '', 9 ) ),
+	),
+);
+$ea_names = function () {
+	return array_values( array_column( pm_pl_pets(), 'post_title' ) );
+};
+$ea_html = function () {
+	ob_start();
+	Purrfect_Match_Pawlytics_Sync::render_sync_controls();
+	return ob_get_clean();
+};
+$ea_opt = Purrfect_Match_Pawlytics_Sync::EARLIER_OPTION;
+unset( $GLOBALS['pm_wp']['options'][ $ea_opt ] );
+pm_s4_fresh( $ea_list );
+pm_pl_same( array( 'Early Listed' ), $ea_names(), 'a sync alone never publishes Pets that were already adopted' );
+$ea_trash = wp_insert_post( array( 'post_type' => 'pm_pet', 'post_status' => 'trash', 'post_title' => 'Early Trashed' ) );
+update_post_meta( $ea_trash, '_pm_pl_id', $ea_list['adopted'][1][1]['id'] );
+update_option( Purrfect_Match_Pawlytics_Sync::DELETED_OPTION, array( $ea_list['adopted'][1][2]['id'] ) );
+pm_pl_true( false !== strpos( $ea_html(), 'pm_earlier=1' ) && false !== strpos( $ea_html(), 'adopted in the last 90 days' ), 'settings offer to add recent adoptions, and say what that publishes' );
+
+$ea_ask  = array( 'pm_earlier' => '1', '_wpnonce' => 'nonce:pm_pawlytics_sync' );
+$GLOBALS['pm_wp']['cron'] = array();
+pm_pl_serve( $ea_list );
+pm_pl_true( is_wp_error( Purrfect_Match_Pawlytics_Sync::sync_request( array( 'pm_earlier' => '1' ) ) ) && empty( $GLOBALS['pm_wp']['cron'] ), 'asking needs the nonce' );
+$ea_last_sync = get_option( Purrfect_Match_Pawlytics_Sync::RESULT_OPTION );
+Purrfect_Match_Pawlytics_Sync::sync_request( $ea_ask );
+pm_pl_same( array( 1, array() ), array( count( $GLOBALS['pm_wp']['cron'][ Purrfect_Match_Pawlytics_Sync::EARLIER_HOOK ] ), $GLOBALS['pm_wp']['http_calls'] ), 'it runs in the background, not while staff wait' );
+pm_pl_true( false !== strpos( $ea_html(), 'in the background' ), 'and settings say so' );
+update_option( $ea_opt, array( 'time' => time() - 601, 'state' => 'waiting', 'added' => 0 ) );
+pm_pl_true( false !== strpos( $ea_html(), 'job didn&#039;t finish' ), 'a job that never finished says so' );
+
+pm_pl_same( array( 'done', 2 ), array_values( array_intersect_key( Purrfect_Match_Pawlytics_Sync::add_earlier_adoptions(), array( 'state' => 1, 'added' => 1 ) ) ), 'the job adds the recent ones' );
+pm_pl_same( array( 'Early Listed', 'Early Trashed', 'Early New', 'Early Edge' ), $ea_names(), 'only those with an adoption date in the last 90 days that staff haven\'t trashed or deleted' );
+$ea_post = pm_pl_post_for( $ea_new['id'] );
+pm_pl_same( array( 'publish', 'adopted', $ea_day( 5 ) ), array( $GLOBALS['pm_wp']['posts'][ $ea_post ]['post_status'], get_post_meta( $ea_post, '_pm_pl_outcome', true ), get_post_meta( $ea_post, '_pm_pl_adopted_on', true ) ), 'each has a published page, marked adopted, with its month' );
+pm_pl_same( array( '_pm_pl_outcome' => 'adopted' ), $GLOBALS['pm_wp']['posts'][ $ea_post ]['meta_input'], 'marked adopted from the moment it is public, so it never shows an Apply button' );
+pm_pl_same( array( 'Early New', 'Early Edge' ), array_column( Purrfect_Match_Success_Stories::entries( 'adopted', 12 ), 'name' ), 'and is in the Adopted gallery' );
+pm_pl_same( array( 'Early Listed' ), array_column( Purrfect_Match_Pet_Pages::cards( 'any' ), 'name' ), 'not in the list of Pets to adopt' );
+pm_pl_true( false === strpos( serialize( $GLOBALS['pm_wp']['meta'] ) . serialize( $GLOBALS['pm_wp']['posts'] ), 'SENTINEL' ), 'nothing outside the allow-list is stored' );
+pm_pl_same( $ea_last_sync, get_option( Purrfect_Match_Pawlytics_Sync::RESULT_OPTION ), 'the last sync\'s own result is untouched' );
+pm_pl_true( false !== strpos( $ea_html(), '2 adopted Pets added' ), 'settings say how many' );
+pm_pl_same( 0, Purrfect_Match_Pawlytics_Sync::add_earlier_adoptions()['added'], 'asking again adds nothing twice' );
+
+$ea_feed = array( 'pages' => array(), 'pets' => array() );
+pm_pl_serve( $ea_list, array(), $ea_feed );
+Purrfect_Match_Pawlytics_Sync::run();
+pm_pl_same( array( 'publish', 'adopted' ), array( $GLOBALS['pm_wp']['posts'][ $ea_post ]['post_status'], get_post_meta( $ea_post, '_pm_pl_outcome', true ) ), 'the next full sync leaves those pages up' );
+$ea_back = $ea_list;
+$ea_back['adoptable'][0][] = $ea_rec( 1, 'Early New', 5, 'adoptable' );
+pm_pl_serve( $ea_back, array(), $ea_feed );
+Purrfect_Match_Pawlytics_Sync::run();
+pm_pl_same( '', get_post_meta( $ea_post, '_pm_pl_outcome', true ), 'one that returns to the rescue is listed again' );
+
+// Failures add nothing and say why.
+foreach ( array( $ea_new['id'], $ea_edge['id'] ) as $id ) {
+	unset( $GLOBALS['pm_wp']['posts'][ pm_pl_post_for( $id ) ] );
+}
+$ea_before = $ea_names();
+pm_pl_serve( $ea_list, array( 'adopted|1' => array( 500 ) ) );
+pm_pl_true( 'done' !== Purrfect_Match_Pawlytics_Sync::add_earlier_adoptions()['state'] && $ea_before === $ea_names(), 'a list that can\'t be read to the end adds nothing' );
+pm_pl_true( false !== strpos( $ea_html(), 'weren&#039;t all added' ), 'and settings say so' );
+pm_pl_serve( $ea_list, array( 'adopted|0' => array( 429, '', array( 'retry-after' => '120' ) ) ) );
+pm_pl_same( 'rate_limited', Purrfect_Match_Pawlytics_Sync::add_earlier_adoptions()['state'], 'a rate limit stops it' );
+pm_pl_serve( $ea_list );
+pm_pl_same( array( 'rate_limited', array(), $ea_before ), array( Purrfect_Match_Pawlytics_Sync::add_earlier_adoptions()['state'], $GLOBALS['pm_wp']['http_calls'], $ea_names() ), 'and nothing is asked until the wait is over' );
+unset( $GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::RETRY_OPTION ] );
+pm_wp_save_settings( $base + array( 'listing_source' => 'petfinder' ) );
+$GLOBALS['pm_wp']['cron'] = array();
+Purrfect_Match_Pawlytics_Sync::sync_request( $ea_ask );
+pm_pl_same( array( array(), 'wrong_source', array() ), array( $GLOBALS['pm_wp']['cron'], Purrfect_Match_Pawlytics_Sync::add_earlier_adoptions()['state'], $GLOBALS['pm_wp']['http_calls'] ), 'on a Petfinder site nothing is asked' );
+pm_wp_save_settings( $base + array( 'listing_source' => 'pawlytics', 'pawlytics_key' => $KEY ) );
+unset( $GLOBALS['pm_wp']['options'][ $ea_opt ], $GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::DELETED_OPTION ] );
+
 /* ---- Ticket 12: privacy wording ---------------------------------------------------------- */
 
 $GLOBALS['pm_wp']['policy'] = array();
@@ -2692,11 +2777,11 @@ foreach ( array( 'purrfect_match_pawlytics_last_ok', 'purrfect_match_pawlytics_o
 }
 $GLOBALS['pm_wp']['options']['unrelated_option'] = 'keep';
 $GLOBALS['pm_wp']['options']['rewrite_rules'] = array( 'pets/([^/]+)/?$' => 'index.php?pm_pet=$matches[1]' );
-foreach ( array( Purrfect_Match_Pawlytics_Sync::CRON_HOOK, Purrfect_Match_Site_Numbers::CRON_HOOK ) as $hook ) {
+foreach ( array( Purrfect_Match_Pawlytics_Sync::CRON_HOOK, Purrfect_Match_Pawlytics_Sync::EARLIER_HOOK, Purrfect_Match_Site_Numbers::CRON_HOOK ) as $hook ) {
 	wp_schedule_event( time(), 'daily', $hook );
 }
 // The plugin's own option names, as the code knows them: uninstall.php must remove each.
-$plugin_options = array( Purrfect_Match_Settings::OPTION, Purrfect_Match_Pawlytics_Sync::RESULT_OPTION, Purrfect_Match_Site_Numbers::ERROR, Purrfect_Match_Pawlytics_Sync::LAST_OK_OPTION, Purrfect_Match_Pawlytics_Sync::CURSOR_OPTION, Purrfect_Match_Pawlytics_Sync::RETRY_OPTION, Purrfect_Match_Pawlytics_Sync::LOCK, Purrfect_Match_Pawlytics_Sync::FLUSHED_OPTION, Purrfect_Match_Pawlytics_Org::OPTION, Purrfect_Match_Pawlytics_Org::ERROR, Purrfect_Match_Site_Numbers::OPTION, Purrfect_Match_Pet_Outcomes::DIED_OPTION, Purrfect_Match_Pawlytics_Sync::DELETED_OPTION, Purrfect_Match_Applications::PENDING_OPTION );
+$plugin_options = array( Purrfect_Match_Settings::OPTION, Purrfect_Match_Pawlytics_Sync::RESULT_OPTION, Purrfect_Match_Site_Numbers::ERROR, Purrfect_Match_Pawlytics_Sync::LAST_OK_OPTION, Purrfect_Match_Pawlytics_Sync::CURSOR_OPTION, Purrfect_Match_Pawlytics_Sync::RETRY_OPTION, Purrfect_Match_Pawlytics_Sync::LOCK, Purrfect_Match_Pawlytics_Sync::FLUSHED_OPTION, Purrfect_Match_Pawlytics_Org::OPTION, Purrfect_Match_Pawlytics_Org::ERROR, Purrfect_Match_Site_Numbers::OPTION, Purrfect_Match_Pet_Outcomes::DIED_OPTION, Purrfect_Match_Pawlytics_Sync::DELETED_OPTION, Purrfect_Match_Pawlytics_Sync::EARLIER_OPTION, Purrfect_Match_Applications::PENDING_OPTION );
 
 // WordPress pieces uninstall.php uses.
 if ( ! function_exists( 'wp_roles' ) ) {
@@ -2743,7 +2828,7 @@ foreach ( $plugin_options as $name ) {
 }
 pm_pl_same( 'keep', $GLOBALS['pm_wp']['options']['unrelated_option'], 'and leaves other plugins\' options alone' );
 pm_pl_true( ! array_key_exists( 'rewrite_rules', $GLOBALS['pm_wp']['options'] ), 'the Pet page addresses go too (WordPress rebuilds its rewrite rules)' );
-pm_pl_true( empty( $GLOBALS['pm_wp']['cron'][ Purrfect_Match_Pawlytics_Sync::CRON_HOOK ] ) && empty( $GLOBALS['pm_wp']['cron'][ Purrfect_Match_Site_Numbers::CRON_HOOK ] ), 'it stops the sync and Site numbers jobs' );
+pm_pl_true( empty( $GLOBALS['pm_wp']['cron'][ Purrfect_Match_Pawlytics_Sync::CRON_HOOK ] ) && empty( $GLOBALS['pm_wp']['cron'][ Purrfect_Match_Pawlytics_Sync::EARLIER_HOOK ] ) && empty( $GLOBALS['pm_wp']['cron'][ Purrfect_Match_Site_Numbers::CRON_HOOK ] ), 'it stops the sync and Site numbers jobs' );
 pm_pl_true( false !== strpos( implode( "\n", $GLOBALS['wpdb']->queries ), '_transient\_pm\_pawlytics\_%' ) && false !== strpos( implode( "\n", $GLOBALS['wpdb']->queries ), '_transient\_timeout\_pm\_pawlytics\_%' ), 'and deletes the Pawlytics transients (test results), with their timeouts' );
 
 pm_report_end( 'PAWLYTICS VERIFICATION PASSED' );

@@ -62,6 +62,7 @@ register_deactivation_hook(
 	function () {
 		wp_clear_scheduled_hook( Purrfect_Match_Application_Privacy::CRON_HOOK );
 		wp_clear_scheduled_hook( Purrfect_Match_Pawlytics_Sync::CRON_HOOK );
+		wp_clear_scheduled_hook( Purrfect_Match_Pawlytics_Sync::EARLIER_HOOK );
 		wp_clear_scheduled_hook( Purrfect_Match_Site_Numbers::CRON_HOOK );
 		// WordPress may rebuild its links while the plugin is off, without the Pet pages: rebuild them on the way back.
 		delete_option( Purrfect_Match_Pawlytics_Sync::FLUSHED_OPTION );
