@@ -10,7 +10,8 @@
  *   ?hide_breed=1  no breed or breed filter     ?paused=1     Adoption form Off
  *   ?shortlist=1   two pets picked              ?apply=1      the built-in form, step 2
  *   ?pending=1     first pet Adoption pending   ?form=foster|adoption  a form on its own
- * With Pawlytics: ?pawlytics=1, ?featured=1 (a strip), ?foster=1 (needs-foster
+ * The adoption form asks for pets first; add &shortlist=1 for its steps.
+ * With Pawlytics (whose pets come with the page, so no loading or error state): ?pawlytics=1, ?featured=1 (a strip), ?foster=1 (needs-foster
  * list; add &apply=1 for its form), ?petpage=1 (add &adopted=1 for a Success story).
  */
 
@@ -99,14 +100,14 @@ if ( $pawlytics ) {
 			),
 		);
 	};
-	$GLOBALS['pm_wp']['http']     = static function ( $url ) use ( $pets, $record, &$gone ) {
+	$GLOBALS['pm_wp']['http']     = static function ( $url ) use ( $pets, $record, $state, &$gone ) {
 		$path = (string) parse_url( $url, PHP_URL_PATH );
 		$data = array( 'data' => array(), 'has_more' => false );
 		if ( '/organization' === substr( $path, -13 ) ) {
 			$data = array( 'name' => 'Harbor Paws Rescue' );
 		} elseif ( preg_match( '#/pets/pet-(\d+)$#', $path, $m ) ) {
 			$data = array( 'data' => $record( (int) $m[1] ) );
-		} elseif ( false !== strpos( $url, 'status=adoptable' ) ) {
+		} elseif ( 'empty' !== $state && false !== strpos( $url, 'status=adoptable' ) ) {
 			$data['data'] = array_map( $record, array_values( array_diff( array_keys( $pets ), $gone ) ) );
 		}
 		return array( 'code' => 200, 'body' => json_encode( $data ), 'headers' => array() );
@@ -126,7 +127,7 @@ if ( $on( 'teaser' ) ) {
 	$atts = array( 'needs_foster' => 1, 'title' => 'Cats needing a foster', 'eyebrow' => 'Foster' );
 }
 if ( $on( 'petpage' ) ) {
-	$mochi = get_posts( array( 'post_type' => Purrfect_Match_Pets::POST_TYPE, 'posts_per_page' => 1, 'meta_query' => array( array( 'key' => '_pm_pl_id', 'value' => 'pet-0' ) ) ) );
+	$mochi = get_posts( array( 'post_type' => Purrfect_Match_Pets::POST_TYPE, 'posts_per_page' => 1, 'meta_query' => array( array( 'key' => Purrfect_Match_Pets::key( 'id' ), 'value' => 'pet-0' ) ) ) );
 	$post  = get_post( $mochi[0] );
 	if ( $adopted ) {
 		update_post_meta( $post->ID, Purrfect_Match_Success_Stories::META_TEXT, "Mochi now rules a sunny flat with two windowsills of her own.\nShe still greets every visitor at the door." );
@@ -156,7 +157,12 @@ $press = array();
 if ( 'story' === $state ) {
 	$press[] = '[data-pm-flip="open"]';
 }
-if ( $on( 'shortlist' ) || $on( 'apply' ) && ! $on( 'foster' ) ) {
+$picked = array();
+if ( '' !== $form && $on( 'shortlist' ) ) {
+	foreach ( array( 0, 1 ) as $i ) {
+		$picked[] = array( 'id' => 'pet-' . $i, 'name' => $pets[ $i ][0], 'photo' => '', 'breed' => $pets[ $i ][1], 'age' => $pets[ $i ][2], 'org' => '', 't' => time() * 1000 );
+	}
+} elseif ( $on( 'shortlist' ) || $on( 'apply' ) && ! $on( 'foster' ) ) {
 	$press = array_merge( $press, array( '.pm-card:nth-child(1) [data-pm-select]', '.pm-card:nth-child(2) [data-pm-select]' ) );
 }
 if ( $on( 'apply' ) ) {
@@ -194,7 +200,10 @@ $labels = array_filter( array( 'teaser' => 'newest teaser', 'same_site' => 'same
 			return Promise.resolve( { ok: true, status: 200, json: function () { return Promise.resolve( body ); } } );
 		};
 		// Each view starts fresh: no picks or lists kept from the last one.
-		try { window.localStorage.clear(); } catch ( e ) {}
+		try {
+			window.localStorage.clear();
+			window.localStorage.setItem( 'pmshortlist:v1<?php echo $pawlytics ? ':pawlytics' : ''; ?>', <?php echo json_encode( json_encode( array( 'v' => 1, 'pets' => $picked ) ), JSON_HEX_TAG ); ?> );
+		} catch ( e ) {}
 		window.fetch = function ( url, options ) {
 			var sent = String( options && options.body || '' );
 			if ( /\/applications\/token/.test( url ) ) {

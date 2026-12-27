@@ -1601,6 +1601,7 @@ pm_apps_true( isset( $GLOBALS['pm_wp']['shortcodes']['purrfect_match_form'] ), '
 pm_wp_save_settings( $base + array( 'applications' => '1', 'adoption_form_mode' => 'builtin', 'foster_form_mode' => 'builtin' ) );
 foreach ( array( 'foster' => 'Foster application', 'adoption' => 'Adoption application' ) as $kind_type => $kind ) {
 	$kind_html = Purrfect_Match::instance()->render_form_shortcode( array( 'type' => $kind_type ) );
+	pm_apps_same( 'adoption' === $kind_type, ! empty( pm_apps_form( array( 'type' => $kind_type ) )[1]['shortlist'] ), 'the ' . $kind . ' form knows whether it is for the Shortlist' );
 	pm_apps_true( false !== strpos( html_entity_decode( $kind_html, ENT_QUOTES, 'UTF-8' ), '"applyKind":"' . $kind . '"' ), 'a standalone form can say it is the ' . $kind );
 }
 $admin_css = file_get_contents( dirname( __DIR__ ) . '/assets/css/admin.css' );

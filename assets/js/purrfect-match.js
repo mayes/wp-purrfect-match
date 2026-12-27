@@ -1470,13 +1470,15 @@
 				statusEl.textContent = text;
 			}
 		}
-		var adoption = cfg.type === 'adoption';
-		if ( adoption && cfg.source ) {
+		// Whether this form applies for the visitor's Shortlist. A page cached
+		// before `shortlist` was sent has only the type.
+		var shortlist = !! cfg.shortlist || cfg.type === 'adoption';
+		if ( shortlist && cfg.source ) {
 			SHORTLIST_KEY = 'pmshortlist:v1:' + String( cfg.source );
 		}
 		var pendingIds = Array.isArray( cfg.pendingIds ) ? cfg.pendingIds.map( String ) : [];
 		var named = []; // Foster: the Pet this form is for (none here).
-		var pets = adoption ? {
+		var pets = shortlist ? {
 			read: readShortlist,
 			remove: function ( id ) {
 				writeShortlist( readShortlist().filter( function ( pet ) {
@@ -1508,8 +1510,8 @@
 			questions: cfg.questions,
 			applyUrl: cfg.applyUrl,
 			tokenUrl: cfg.tokenUrl,
-			petsStep: adoption,
-			petsRequired: adoption,
+			petsStep: shortlist,
+			petsRequired: shortlist,
 			isPending: function ( id ) {
 				return pendingIds.indexOf( String( id ) ) !== -1;
 			},
@@ -1526,7 +1528,7 @@
 				e.preventDefault(); // Next / Send are submit buttons, for Enter.
 			}
 		} );
-		if ( adoption ) {
+		if ( shortlist ) {
 			// Picks made in a Widget beside this form count without a reload.
 			shortlistListeners.push( function () {
 				if ( form.isOpen() ) {
@@ -1536,7 +1538,7 @@
 				}
 			} );
 		}
-		if ( adoption && ! readShortlist().length ) {
+		if ( shortlist && ! readShortlist().length ) {
 			// Nothing to apply for yet: say where to start.
 			el.hidden = false;
 			el.innerHTML = '<p class="pm-apply-empty">' + escapeHtml( message( 'applyChoosePetsFirst', 'Choose the pets you\'d like to adopt first, then come back to this form.' ) ) + '</p>';
@@ -1545,7 +1547,8 @@
 		form.open();
 	}
 
-	// Add query parameters to an address, before any #fragment.
+	// Add query parameters to an address, keeping its own and putting any
+	// #fragment back last. pairs: [ [ name, value ], … ].
 	function withParams( base, pairs ) {
 		var hashAt = base.indexOf( '#' );
 		var hash = hashAt === -1 ? '' : base.slice( hashAt );
@@ -1945,8 +1948,6 @@
 			);
 		}
 
-		// Add query parameters to a URL, keeping its existing query string
-		// and putting any #fragment back last. pairs: [ [ name, value ], … ].
 		// Hosted form prefill (Link mode): the field to fill, and a Pet as
 		// written into it, "Name (ID n)".
 		var prefillParam = apps && typeof apps.prefillParam === 'string' ? apps.prefillParam : '';
