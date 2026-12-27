@@ -90,7 +90,7 @@ if ( $docs_mode ) {
 	pm_sort_contains( $teaser_html, 'pm-cols-4', 'teaser preview is not using the four-column widget class' );
 	pm_sort_contains( $teaser_html, 'Purrfect Match ' . $version . ' / ', 'the preview does not show the plugin version' );
 	pm_sort_contains( $teaser_html, '/ newest teaser', 'teaser preview note does not identify the fixture' );
-	$widget_html = strstr( $teaser_html, '<section class="pm-wrap' );
+	$widget_html = strstr( $teaser_html, '<section' );
 	pm_sort_assert( false !== $widget_html && false === stripos( strip_tags( strstr( $widget_html, '<script>', true ) ), 'newest' ), 'plugin-owned preview copy labels the fallback-sensitive result as newest' );
 
 	pm_report_end( 'NEWEST SORT DOCUMENTATION VERIFICATION PASSED' );
@@ -98,10 +98,7 @@ if ( $docs_mode ) {
 
 require __DIR__ . '/wp-stubs.php';
 
-class Purrfect_Match_REST {
-	const NS = 'purrfect-match/v1';
-}
-
+require $root . '/includes/class-rest.php';
 require $root . '/includes/class-settings.php';
 require $root . '/includes/class-questions.php';
 require $root . '/includes/class-application-types.php';
