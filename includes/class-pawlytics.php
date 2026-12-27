@@ -25,6 +25,10 @@ class Purrfect_Match_Pawlytics {
 	/** The API's address. The key is only ever sent here. */
 	const BASE = 'https://api.pawlytics.com/rest';
 
+	/** Pets asked for at a time, and how many pages of one status are read at most (20,000 Pets). */
+	const PAGE_SIZE = 100;
+	const MAX_PAGES = 200;
+
 	/** wp-config constant that overrides the saved key. */
 	const KEY_CONSTANT = 'PURRFECT_MATCH_PAWLYTICS_KEY';
 
@@ -146,6 +150,48 @@ class Purrfect_Match_Pawlytics {
 			}
 		}
 		return $result;
+	}
+
+	/**
+	 * Read every Pet with these statuses, page by page. The only place that
+	 * knows how Pawlytics pages its lists.
+	 *
+	 * @param string[] $statuses Pawlytics statuses.
+	 * @param callable $each     Given each raw record. Keep only allow-listed fields (ADR 0008).
+	 * @return array { code: 'ok' only when every page was read, retry_after: int }
+	 */
+	public static function each_pet( array $statuses, $each ) {
+		foreach ( $statuses as $status ) {
+			$cursor = '';
+			$seen   = array();
+			do {
+				$query = array( 'status' => $status, 'limit' => self::PAGE_SIZE );
+				if ( '' !== $cursor ) {
+					$query['cursor'] = $cursor;
+				}
+				$response = self::request( '/pets', $query );
+				if ( 'ok' !== $response['code'] ) {
+					return array( 'code' => $response['code'], 'retry_after' => (int) $response['retry_after'] );
+				}
+				$data = $response['data'];
+				if ( ! isset( $data['data'] ) || ! is_array( $data['data'] ) ) {
+					return array( 'code' => 'unexpected', 'retry_after' => 0 );
+				}
+				foreach ( $data['data'] as $record ) {
+					call_user_func( $each, $record );
+				}
+				$more = ! empty( $data['has_more'] );
+				if ( $more ) {
+					$cursor = isset( $data['next_cursor'] ) && is_string( $data['next_cursor'] ) ? $data['next_cursor'] : '';
+					// No way on, going round in circles, or never ending: not a complete read.
+					if ( '' === $cursor || isset( $seen[ $cursor ] ) || count( $seen ) + 1 >= self::MAX_PAGES ) {
+						return array( 'code' => 'unexpected', 'retry_after' => 0 );
+					}
+					$seen[ $cursor ] = true;
+				}
+			} while ( $more );
+		}
+		return array( 'code' => 'ok', 'retry_after' => 0 );
 	}
 
 	/**

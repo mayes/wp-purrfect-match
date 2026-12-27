@@ -2177,6 +2177,30 @@ $GLOBALS['pm_wp']['http'] = function () {
 	return array( 'code' => 200, 'body' => json_encode( array( 'data' => array(), 'has_more' => true, 'next_cursor' => 'c1' ) ), 'headers' => array() );
 };
 pm_pl_true( 'unexpected' === Purrfect_Match_Site_Numbers::refresh() && count( $GLOBALS['pm_wp']['http_calls'] ) <= 50 && $keep_nums === get_option( Purrfect_Match_Site_Numbers::OPTION ), 'a cursor that never ends is cut off, keeping the last numbers' );
+pm_pl_same( 2, count( $GLOBALS['pm_wp']['http_calls'] ), 'as soon as the same cursor comes round again' );
+$n_page = 0;
+$GLOBALS['pm_wp']['http_calls'] = array();
+$GLOBALS['pm_wp']['http'] = function () use ( &$n_page ) {
+	return array( 'code' => 200, 'body' => json_encode( array( 'data' => array(), 'has_more' => true, 'next_cursor' => 'c' . ( ++$n_page ) ) ), 'headers' => array() );
+};
+pm_pl_same( array( 'unexpected', Purrfect_Match_Pawlytics::MAX_PAGES ), array( Purrfect_Match_Site_Numbers::refresh(), count( $GLOBALS['pm_wp']['http_calls'] ) ), 'and one that only ever moves on stops at the page limit' );
+$n_field = function () use ( $settings ) {
+	ob_start();
+	$settings->render_field( array( 'key' => 'pawlytics_key', 'type' => 'secret', 'desc' => '' ) );
+	return ob_get_clean();
+};
+pm_pl_true( false !== strpos( $n_field(), 'The site numbers couldn&#039;t be refreshed: Pawlytics answered, but not in the shape expected.' ), 'the settings page says the numbers are not being refreshed, and why' );
+
+// More than 5,000 adoptions are counted.
+$n_many = array( 'adoptable' => array( array() ), 'in-foster' => array( array() ), 'adopted' => array() );
+for ( $i = 0; $i < 60; $i++ ) {
+	$n_many['adopted'][] = array_fill( 0, 100, array( 'id' => 'x', 'status' => 'adopted', 'events' => array( array( 'type' => 'adoption', 'date' => '2026-01-02' ) ) ) );
+}
+pm_pl_serve( $n_many );
+pm_pl_same( array( 'ok', 6000 ), array( Purrfect_Match_Site_Numbers::refresh(), Purrfect_Match_Site_Numbers::figure( 'adopted', '2026', '' ) ), '6,000 adoptions are all counted' );
+pm_pl_true( false === strpos( $n_field(), 'site numbers couldn' ), 'and a good refresh clears the message' );
+update_option( Purrfect_Match_Site_Numbers::OPTION, $keep_nums );
+
 $GLOBALS['pm_wp']['options'][ Purrfect_Match_Pawlytics_Sync::RETRY_OPTION ] = time() + 100;
 pm_pl_serve( $n_recs );
 pm_pl_same( array( 'waiting', array() ), array( Purrfect_Match_Site_Numbers::refresh(), $GLOBALS['pm_wp']['http_calls'] ), 'during a rate-limit wait nothing is asked' );
@@ -2213,6 +2237,20 @@ pm_pl_same( $keep_nums, get_option( Purrfect_Match_Site_Numbers::OPTION ), 'rath
 ob_start();
 $settings->render_field( array( 'key' => 'pawlytics_key', 'type' => 'secret', 'desc' => '' ) );
 pm_pl_true( 1 === preg_match( '/Site numbers updated [^<]+ ago\./', ob_get_clean() ), 'the settings page shows when the Site numbers were last updated' );
+
+// Each sync brings the two figures it knows into step with the lists on the site.
+$n_recs['adoptable'][0][0]['needs_foster'] = true;
+pm_pl_serve( $n_recs );
+pm_pl_true( Purrfect_Match_Pawlytics_Sync::run()['ok'], 'a sync' );
+$n_after = get_option( Purrfect_Match_Site_Numbers::OPTION );
+pm_pl_same( array( count( Purrfect_Match_Pet_Pages::cards( 'any' ) ), count( Purrfect_Match_Pet_Pages::needing_foster( 'any' ) ) ), array( $n_after['available'], $n_after['needing_foster'] ), 'after a sync, available and needing a foster agree with the lists' );
+pm_pl_same( $keep_nums['needing_foster'] + 1, $n_after['needing_foster'], 'without waiting for the daily job' );
+pm_pl_same( array( $keep_nums['time'], $keep_nums['adoptions'] ), array( $n_after['time'], $n_after['adoptions'] ), 'the other figures, and their age, are left to it' );
+delete_option( Purrfect_Match_Site_Numbers::OPTION );
+Purrfect_Match_Pawlytics_Sync::run();
+pm_pl_same( false, get_option( Purrfect_Match_Site_Numbers::OPTION ), 'and a sync makes no numbers of its own' );
+update_option( Purrfect_Match_Site_Numbers::OPTION, $keep_nums );
+$n_recs['adoptable'][0][0]['needs_foster'] = false;
 
 /* ---- Ticket 10: Featured Pets strip ------------------------------------------------------- */
 
@@ -2338,9 +2376,10 @@ pm_pl_same( Purrfect_Match_Questions::for_type( 'foster' ), $nf_cfg['foster']['q
 pm_pl_true( false !== strpos( $nf_cfg['foster']['tokenUrl'], 'type=foster' ) && ! isset( $nf_cfg['foster']['token'] ), 'asking for a Foster token when it opens, never carrying one' );
 pm_pl_same( 1, substr_count( $nf_html, '<div class="pm-apply" data-pm-apply hidden></div>' ), 'and has a place for the form' );
 pm_pl_true( isset( $nf_cfg['strings']['applyFoster'], $nf_cfg['strings']['fosterEmptyTitle'], $nf_cfg['strings']['offerFoster'], $nf_cfg['strings']['applyFosterPetStep'] ), 'with the Foster copy' );
+pm_pl_same( 'Please choose at least one.', $nf_cfg['strings']['applyChooseOne'] ?? null, 'including what its "tick any that apply" questions say, so it can be translated' );
 list( $nf_html_l, $nf_cfg_l ) = $nf_render( $nf_apps + array( 'foster_form_mode' => 'link', 'foster_form_url' => 'https://forms.example.test/foster', 'foster_prefill_param' => 'prefill_Cat' ) );
 pm_pl_same( array( 'mode' => 'link', 'pausedMessage' => 'Foster applications are paused right now. Please check back soon.', 'formUrl' => 'https://forms.example.test/foster', 'prefillParam' => 'prefill_Cat' ), $nf_cfg_l['foster'], 'Link: the hosted foster form and its prefill field' );
-pm_pl_true( false === strpos( $nf_html_l, 'data-pm-apply' ), 'with no built-in form' );
+pm_pl_true( false === strpos( $nf_html_l, 'data-pm-apply' ) && ! isset( $nf_cfg_l['strings']['applyChooseOne'] ), 'with no built-in form' );
 list( , $nf_cfg_n ) = $nf_render( $nf_apps + array( 'foster_form_mode' => 'link' ) );
 pm_pl_true( ! isset( $nf_cfg_n['foster'] ), 'Link with no foster form URL: nothing to apply with' );
 list( $nf_html_o, $nf_cfg_o ) = $nf_render( $nf_apps + array( 'foster_form_mode' => 'off', 'foster_paused_message' => 'Foster homes are full & so are we.' ) );
@@ -2624,7 +2663,7 @@ foreach ( array( Purrfect_Match_Pawlytics_Sync::CRON_HOOK, Purrfect_Match_Site_N
 	wp_schedule_event( time(), 'daily', $hook );
 }
 // The plugin's own option names, as the code knows them: uninstall.php must remove each.
-$plugin_options = array( Purrfect_Match_Settings::OPTION, Purrfect_Match_Pawlytics_Sync::RESULT_OPTION, Purrfect_Match_Pawlytics_Sync::LAST_OK_OPTION, Purrfect_Match_Pawlytics_Sync::CURSOR_OPTION, Purrfect_Match_Pawlytics_Sync::RETRY_OPTION, Purrfect_Match_Pawlytics_Sync::LOCK, Purrfect_Match_Pawlytics_Sync::FLUSHED_OPTION, Purrfect_Match_Pawlytics_Org::OPTION, Purrfect_Match_Pawlytics_Org::ERROR, Purrfect_Match_Site_Numbers::OPTION, Purrfect_Match_Pet_Outcomes::DIED_OPTION, Purrfect_Match_Pawlytics_Sync::DELETED_OPTION, Purrfect_Match_Applications::PENDING_OPTION );
+$plugin_options = array( Purrfect_Match_Settings::OPTION, Purrfect_Match_Pawlytics_Sync::RESULT_OPTION, Purrfect_Match_Site_Numbers::ERROR, Purrfect_Match_Pawlytics_Sync::LAST_OK_OPTION, Purrfect_Match_Pawlytics_Sync::CURSOR_OPTION, Purrfect_Match_Pawlytics_Sync::RETRY_OPTION, Purrfect_Match_Pawlytics_Sync::LOCK, Purrfect_Match_Pawlytics_Sync::FLUSHED_OPTION, Purrfect_Match_Pawlytics_Org::OPTION, Purrfect_Match_Pawlytics_Org::ERROR, Purrfect_Match_Site_Numbers::OPTION, Purrfect_Match_Pet_Outcomes::DIED_OPTION, Purrfect_Match_Pawlytics_Sync::DELETED_OPTION, Purrfect_Match_Applications::PENDING_OPTION );
 
 // WordPress pieces uninstall.php uses.
 if ( ! function_exists( 'wp_roles' ) ) {
@@ -2651,6 +2690,12 @@ $GLOBALS['wpdb'] = new class() {
 		return 0;
 	}
 };
+foreach ( $plugin_options as $name ) {
+	// Every one of them exists, so its absence afterwards means something.
+	if ( ! array_key_exists( $name, $GLOBALS['pm_wp']['options'] ) ) {
+		$GLOBALS['pm_wp']['options'][ $name ] = 'left over';
+	}
+}
 define( 'WP_UNINSTALL_PLUGIN', 'purrfect-match/purrfect-match.php' );
 require dirname( __DIR__ ) . '/uninstall.php';
 

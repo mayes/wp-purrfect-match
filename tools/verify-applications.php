@@ -333,7 +333,7 @@ pm_apps_true( 'pm_pet' !== Purrfect_Match_Application_Admin::PET_VAR && Purrfect
 list( $html, $config ) = pm_apps_render();
 pm_apps_true( ! isset( $config['applications']['listedAt'] ), 'a Petfinder Widget loads its Pets live, so it carries no print time' );
 pm_apps_same( 'https://site.example.test/wp-json/purrfect-match/v1/applications', $config['applications']['applyUrl'], 'Built-in mode must tell the Widget where to send applications' );
-pm_apps_same( 'https://site.example.test/wp-json/purrfect-match/v1/applications/token', $config['applications']['tokenUrl'], 'Built-in mode must tell the Widget where to get a form token' );
+pm_apps_same( 'https://site.example.test/wp-json/purrfect-match/v1/applications/token?type=adoption', $config['applications']['tokenUrl'], 'Built-in mode must tell the Widget where to get a form token' );
 pm_apps_same( $steps, $config['applications']['questions'], 'the Widget must render the same question set the server validates' );
 pm_apps_true( false === strpos( json_encode( $config ), 'token":' ) && ! isset( $config['applications']['token'] ), 'the Widget config must never carry a form token (cached pages would stale it)' );
 pm_apps_same( 1, substr_count( $html, '<div class="pm-apply" data-pm-apply hidden></div>' ), 'Built-in mode must give the form a place in the Widget' );

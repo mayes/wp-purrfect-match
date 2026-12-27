@@ -25,8 +25,6 @@ class Purrfect_Match_Pawlytics_Sync {
 	const LOCK          = 'pm_pawlytics_sync_lock';
 	const ACTION        = 'pm_pawlytics_sync';
 	const STATUSES      = array( 'adoptable', 'in-foster' );
-	const PAGE_SIZE     = 100;
-	const MAX_PAGES     = 50;
 	const CURSOR_OPTION = 'purrfect_match_pawlytics_cursor';
 	const RETRY_OPTION  = 'purrfect_match_pawlytics_retry_at';
 	const CRON_HOOK     = 'purrfect_match_pawlytics_sync';
@@ -419,6 +417,7 @@ class Purrfect_Match_Pawlytics_Sync {
 		Purrfect_Match_Success_Stories::flush();
 		if ( ! empty( $result['ok'] ) ) {
 			update_option( self::LAST_OK_OPTION, $result, false );
+			Purrfect_Match_Site_Numbers::recount();
 		}
 		return $result;
 	}
@@ -623,59 +622,23 @@ class Purrfect_Match_Pawlytics_Sync {
 	}
 
 	/**
-	 * Read every page of every status.
+	 * Read every page of every status. Unless the code is 'ok' the read is incomplete and must not be written.
 	 *
 	 * @return array { code: 'ok'|failure code, retry_after: int, pets: array Mapped Pets keyed by Pawlytics id }
 	 */
 	protected static function read_all() {
 		$pets = array();
-		foreach ( self::STATUSES as $status ) {
-			$cursor = '';
-			for ( $page = 0; ; $page++ ) {
-				if ( $page >= self::MAX_PAGES ) {
-					return self::read_failed( 'unexpected', 0 );
-				}
-				$query = array( 'status' => $status, 'limit' => self::PAGE_SIZE );
-				if ( '' !== $cursor ) {
-					$query['cursor'] = $cursor;
-				}
-				$response = Purrfect_Match_Pawlytics::request( '/pets', $query );
-				if ( 'ok' !== $response['code'] ) {
-					return self::read_failed( $response['code'], $response['retry_after'] );
-				}
-				$data = $response['data'];
-				if ( ! isset( $data['data'] ) || ! is_array( $data['data'] ) ) {
-					return self::read_failed( 'unexpected', 0 );
-				}
-				foreach ( $data['data'] as $record ) {
-					$mapped = self::map_pet( $record );
-					if ( null === $mapped ) {
-						continue;
-					}
-					// A Pet Pawlytics returned but we can't show (no name) is "seen": it is left as it is, never unpublished as gone.
+		$read = Purrfect_Match_Pawlytics::each_pet(
+			self::STATUSES,
+			static function ( $record ) use ( &$pets ) {
+				$mapped = self::map_pet( $record );
+				// A Pet Pawlytics returned but we can't show (no name) is "seen": it is left as it is, never unpublished as gone.
+				if ( null !== $mapped ) {
 					$pets[ $mapped['id'] ] = $mapped;
 				}
-				if ( empty( $data['has_more'] ) ) {
-					break;
-				}
-				$cursor = isset( $data['next_cursor'] ) && is_string( $data['next_cursor'] ) ? $data['next_cursor'] : '';
-				if ( '' === $cursor ) {
-					return self::read_failed( 'unexpected', 0 );
-				}
 			}
-		}
-		return array( 'code' => 'ok', 'retry_after' => 0, 'pets' => $pets );
-	}
-
-	/**
-	 * A failed read: nothing from it may be written.
-	 *
-	 * @param string $code        Failure code.
-	 * @param int    $retry_after Seconds, when Pawlytics said.
-	 * @return array
-	 */
-	protected static function read_failed( $code, $retry_after ) {
-		return array( 'code' => $code, 'retry_after' => (int) $retry_after, 'pets' => array() );
+		);
+		return $read + array( 'pets' => $pets );
 	}
 
 	/**
@@ -1058,6 +1021,11 @@ class Purrfect_Match_Pawlytics_Sync {
 		if ( is_array( $numbers ) && ! empty( $numbers['time'] ) ) {
 			/* translators: %s: how long ago, e.g. "5 mins". */
 			echo '<p class="description">' . esc_html( sprintf( __( 'Site numbers updated %s ago.', 'purrfect-match' ), human_time_diff( (int) $numbers['time'], time() ) ) ) . '</p>';
+		}
+		$numbers_error = get_option( Purrfect_Match_Site_Numbers::ERROR );
+		if ( is_string( $numbers_error ) && '' !== $numbers_error ) {
+			/* translators: %s: why, e.g. "Couldn't reach Pawlytics…". */
+			echo '<p class="pm-pawlytics-result is-error">' . esc_html( sprintf( __( 'The site numbers couldn\'t be refreshed: %s The last ones are shown for three days, then your fallback text.', 'purrfect-match' ), Purrfect_Match_Pawlytics::message_for( $numbers_error ) ) ) . '</p>';
 		}
 		$org_error = get_option( Purrfect_Match_Pawlytics_Org::ERROR );
 		if ( is_string( $org_error ) && '' !== $org_error ) {

@@ -331,6 +331,19 @@ class Purrfect_Match_Pet_Pages {
 	}
 
 	/**
+	 * How many Pets of any kind are listed, and how many of them need a foster.
+	 *
+	 * @return array { available, needing_foster }
+	 */
+	public static function counts() {
+		$rows = self::card_rows( 'any', '', null );
+		return array(
+			'available'      => count( $rows ),
+			'needing_foster' => count( array_filter( array_column( $rows, 'foster' ) ) ),
+		);
+	}
+
+	/**
 	 * Cards for the Pets that need a foster, newest first: the needs-foster
 	 * list, from the same Pet posts as every other Card (ADR 0010).
 	 *
