@@ -192,7 +192,7 @@ function widgetDom( config ) {
 	// The phone filters button; absent from pages cached before it existed.
 	const toggle = element();
 	const toggleLabel = element();
-	toggle.hidden = true;
+	toggle.setAttribute( 'aria-expanded', 'false' );
 	toggle.querySelector = function () { return toggleLabel; };
 	const apply = element();
 	apply.hidden = true;
@@ -214,6 +214,10 @@ function widgetDom( config ) {
 	shuffle.setAttribute( 'data-pm-action', 'shuffle' );
 	const root = element();
 	root.setAttribute( 'data-pm-config', JSON.stringify( config ) );
+	if ( config.testToggle ) { // As the template prints them.
+		root.classList.add( 'pm-filters-fold' );
+		root.classList.add( 'pm-filters-folded' );
+	}
 	root.querySelector = function ( selector ) {
 		const matches = {
 			'[data-pm-grid]': grid,
@@ -670,17 +674,22 @@ async function testFoldedFilters() {
 	const respond = function () { return searchResponse( animals( 'Fold', 3 ) ); };
 	const w = await runWidget( { limit: 0, extra: { testToggle: true, strings: { filtersActive: 'In use: {count}' } }, respond: respond } );
 	const press = function ( action ) { w.root.dispatch( 'click', { target: actionTarget( action ) } ); };
-	const now = function () { return [ w.toggle.hidden, w.toggle.getAttribute( 'aria-expanded' ), w.root.classList.contains( 'pm-filters-folded' ), w.toggleLabel.textContent ]; };
-	assert.deepEqual( now(), [ false, 'false', true, 'Filters' ], 'the filters start folded, behind a button that says so' );
+	const now = function () { return [ w.toggle.getAttribute( 'aria-expanded' ), w.root.classList.contains( 'pm-filters-folded' ), w.toggleLabel.textContent ]; };
+	assert.deepEqual( now(), [ 'false', true, 'Filters' ], 'the filters start folded, behind a button that says so' );
 	press( 'filters' );
-	assert.deepEqual( now(), [ false, 'true', false, 'Filters' ], 'which opens them' );
+	assert.deepEqual( now(), [ 'true', false, 'Filters' ], 'which opens them' );
 	w.controls.size.value = w.controls.size.options[ 1 ] ? w.controls.size.options[ 1 ].value : 'Small';
 	w.controls.size.dispatch( 'change' );
 	press( 'filters' );
-	assert.deepEqual( now(), [ false, 'false', true, 'In use: 1' ], 'folded again, it says how many are in use' );
+	assert.deepEqual( now(), [ 'false', true, 'In use: 1' ], 'folded again, it says how many are in use' );
 	w.toggle.focused = false;
 	press( 'clear' );
 	assert.deepEqual( [ w.toggle.focused, w.toggleLabel.textContent ], [ true, 'Filters' ], 'Reset can\'t focus a folded filter, so focus goes to the button' );
+	press( 'filters' );
+	w.toggle.focused = false;
+	w.controls.breed.focus = function () { w.document.activeElement = w.controls.breed; };
+	press( 'clear' );
+	assert.deepEqual( [ w.toggle.focused, w.document.activeElement === w.controls.breed ], [ false, true ], 'with the filters open, it goes to the first one' );
 	const cached = await runWidget( { limit: 0, respond: respond } );
 	assert.ok( ! cached.root.classList.contains( 'pm-filters-folded' ) && ! cached.root.classList.contains( 'pm-filters-fold' ), 'a page cached without the button keeps its filters open' );
 }

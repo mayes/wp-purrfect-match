@@ -1855,7 +1855,8 @@
 		} );
 
 		// On phones the filters fold behind a button, so the Pets come first (the
-		// stylesheet decides what a phone is). Pages cached before it had a button keep them open.
+		// stylesheet decides what a phone is). The template prints them folded, so
+		// nothing jumps when this runs. Pages cached before it had a button keep them open.
 		var filterToggle = activeKeys.length ? root.querySelector( '[data-pm-action="filters"]' ) : null;
 		function foldFilters( fold ) {
 			root.classList.toggle( 'pm-filters-folded', fold );
@@ -1871,12 +1872,6 @@
 				filterToggle.focus();
 			}
 		}
-		if ( filterToggle ) {
-			filterToggle.hidden = false;
-			root.classList.add( 'pm-filters-fold' );
-			foldFilters( true );
-		}
-
 		// Pagination / incremental display state.
 		var perPage = ( typeof cfg.perPage === 'number' && cfg.perPage > 0 ) ? cfg.perPage : 0; // 0 = show all
 		var shown = perPage > 0 ? perPage : Infinity;

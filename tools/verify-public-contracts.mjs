@@ -41,6 +41,7 @@ for ( const [ , selector, body ] of css.matchAll( /([^{}]+)\{([^{}]*)\}/g ) ) {
 		must( names.every( ( name ) => [ 'transform', 'opacity', 'visibility', 'none' ].includes( name ) ), `${ selector.trim() } animates more than transform, opacity and visibility` );
 	}
 }
+must( template.includes( ' pm-filters-fold pm-filters-folded' ), 'the filters no longer arrive folded, so on phones the page jumps when the script folds them' );
 must( /@media\s*\(prefers-reduced-motion:\s*reduce\)/.test( css ), 'there is no reduced-motion style' );
 must( ! /#000(?:000)?\b/i.test( publicCode ), 'pure black is used; the palette is warm' );
 must( ! /(?:linear|radial|conic)-gradient\s*\(/.test( css ), 'the Widget uses a gradient' );

@@ -1048,9 +1048,10 @@
 .pm-wrap .pm-filter-toggle { display: none; }
 
 @container pm-widget (max-width: 35em) {
-	.pm-wrap .pm-filter-toggle:not([hidden]) { display: inline-flex; }
+	.pm-wrap .pm-filter-toggle { display: inline-flex; }
 	.pm-wrap .pm-filter-toggle[aria-expanded="true"] { border-color: var(--pm-ink); }
-	.pm-wrap.pm-filters-folded .pm-filters { display: none; }
+	/* Not while one is in use: turning a phone must not take the focus away. */
+	.pm-wrap.pm-filters-folded .pm-filters:not(:focus-within) { display: none; }
 	/* The button names the section on screen; the heading stays for screen readers. */
 	.pm-wrap.pm-filters-fold .pm-controls-head > div:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
 	.pm-wrap.pm-filters-folded .pm-meta { margin-top: calc(var(--pm-unit) * .4); padding-top: 0; border-top: 0; }

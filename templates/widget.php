@@ -50,7 +50,7 @@ if ( $pm_show_org_website ) {
 }
 ?>
 <section
-	class="pm-wrap pm-cols-<?php echo (int) $atts['columns']; ?><?php echo $pm_featured ? ' pm-featured' : ''; ?>"
+	class="pm-wrap pm-cols-<?php echo (int) $atts['columns']; ?><?php echo $pm_featured ? ' pm-featured' : ' pm-filters-fold pm-filters-folded'; ?>"
 	id="<?php echo esc_attr( $instance_id ); ?>"
 	data-pm-config="<?php echo esc_attr( wp_json_encode( $config ) ); ?>"
 	style="--pm-brand: <?php echo esc_attr( $atts['brand'] ); ?>; --pm-brand-rgb: <?php echo esc_attr( $brand_tokens['rgb'] ); ?>; --pm-on-brand: <?php echo esc_attr( $brand_tokens['contrast'] ); ?>;"
@@ -128,7 +128,7 @@ if ( $pm_show_org_website ) {
 					<p class="pm-controls-hint"><?php esc_html_e( 'Mix and match filters to find a new friend.', 'purrfect-match' ); ?></p>
 				</div>
 				<div class="pm-actions">
-					<?php /* Phones only: the script shows it and folds the filters behind it. */ ?><button type="button" class="pm-btn pm-filter-toggle" data-pm-action="filters" aria-expanded="false" aria-controls="<?php echo esc_attr( $instance_id ); ?>-filters" hidden>
+					<?php /* Phones only (the stylesheet decides): the filters start folded behind it. */ ?><button type="button" class="pm-btn pm-filter-toggle" data-pm-action="filters" aria-expanded="false" aria-controls="<?php echo esc_attr( $instance_id ); ?>-filters">
 						<svg class="pm-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M7 12h10M10 17h4"></path></svg>
 						<span data-pm-filter-label><?php esc_html_e( 'Filters', 'purrfect-match' ); ?></span>
 					</button>
