@@ -904,6 +904,7 @@ class Purrfect_Match {
 		) + $this->builtin_form( $type );
 		if ( $rules['shortlist'] ) {
 			// This form applies for the visitor's Shortlist, as in the Widget.
+			$config['shortlist']  = true;
 			$config['pendingIds'] = Purrfect_Match_Applications::pending_pet_ids();
 			if ( Purrfect_Match_Pawlytics_Sync::source_is_pawlytics() ) {
 				$config['source'] = 'pawlytics';

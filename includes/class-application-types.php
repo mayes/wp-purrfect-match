@@ -39,8 +39,9 @@ class Purrfect_Match_Application_Types {
 	 * - paused_setting: the setting that holds its paused message.
 	 * - paused:         that message's default.
 	 * - shortlist:      applies for the visitor's Shortlist, so needs at least
-	 *                   one Pet, takes as many as the site allows, and minds
-	 *                   the Adoption pending lock. Otherwise one Pet or none.
+	 *                   one Pet, takes as many as the site allows, and can't
+	 *                   name a locked Adoption pending one (which only an approved
+	 *                   adoption makes a Pet). Otherwise one Pet or none.
 	 * - too_many:       said when it names more than one Pet but may not.
 	 * - settings:       its own settings on the Applications screen, as
 	 *                   suffix => array( label, field type, description ).

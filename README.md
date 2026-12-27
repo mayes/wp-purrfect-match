@@ -262,7 +262,7 @@ readme.txt                         WordPress.org-style readme and changelog.
 Development only (not in the release ZIP):
 bin/build.sh                       Builds dist/purrfect-match.zip.
 tools/                             Verification scripts and a GraphQL playground.
-preview/                           Static design-review pages and screenshots.
+preview/                           Design-review pages and screenshots.
 examples/example-rescue.md         A complete real-world configuration.
 GATES.md                           Quality-gate audit record for 1.8.0.
 CLAUDE.md, docs/agents/, .agents/  Agent workflow and skills setup.

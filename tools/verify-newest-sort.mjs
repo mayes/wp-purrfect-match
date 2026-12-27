@@ -1694,6 +1694,14 @@ async function testStandaloneAdoptionForm() {
 	assert.match( empty.apply.innerHTML, /<p class="pm-apply-empty">Pick some pets first\.<\/p>/, 'an Adoption form with an empty Shortlist says where to start' );
 	assert.equal( empty.calls.length, 0, 'and fetches no token' );
 
+	const later = await runForm( {
+		config: { type: 'rehoming', shortlist: true, tokenUrl: TOKEN_URL },
+		questions: QUESTIONS,
+		strings: { applyChoosePetsFirst: 'Pick some pets first.' },
+		respond: function () { return response( { token: 't' } ); }
+	} );
+	assert.match( later.apply.innerHTML, /Pick some pets first/, 'any type the server says applies for the Shortlist does' );
+
 	const storage = new MemoryStorage();
 	storage.setItem( SHORTLIST_KEY + ':pawlytics', JSON.stringify( { v: 1, pets: [ { id: 'pl-1', name: 'Plum', photo: '', breed: '', age: '', org: '', t: Date.now() }, { id: 'pl-2', name: 'Pear', photo: '', breed: '', age: '', org: '', t: Date.now() } ] } ) );
 	seedShortlist( storage, [ [ 'pick-01', 'Other source' ] ] );
