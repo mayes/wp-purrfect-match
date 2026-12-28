@@ -774,17 +774,19 @@ async function testNewestOrderingLimitAndRecordShape() {
 // A Story is the same length live and from either cache: at most 600 characters.
 async function testStoryLength() {
 	const words = 'Loves naps 🐈 and quiet laps. '.repeat( 40 );
-	const list = animals( 'Story', 4 );
+	const list = animals( 'Story', 6 );
 	list[ 0 ].description = words;
 	list[ 1 ].description = '🐈'.repeat( 700 );
 	list[ 2 ].description = '🐈'.repeat( 600 );
 	list[ 3 ].description = 'Short.';
-	const result = await runWidget( { showBios: true, serverCache: true, canWrite: true, respond: function () { return searchResponse( list ); } } );
+	list[ 4 ].description = 'ミケです。 ' + '🐈'.repeat( 700 );
+	list[ 5 ].description = 'x'.repeat( 590 ) + ' abcd wxyz\nmore of it';
+	const result = await runWidget( { limit: 0, showBios: true, serverCache: true, canWrite: true, respond: function () { return searchResponse( list ); } } );
 	const bios = cachedCats( result ).map( function ( cat ) { return cat.bio; } );
 	const length = function ( text ) { return Array.from( text ).length; };
 	assert.ok( length( bios[ 0 ] ) <= 600 && length( bios[ 0 ] ) > 580, 'a long Story is cut to 600 characters' );
 	assert.ok( / (?:Loves|naps|🐈|and|quiet|laps\.)…$/.test( bios[ 0 ] ) && words.indexOf( bios[ 0 ].slice( 0, -1 ) ) === 0, 'at a whole word, and says so' );
-	assert.deepEqual( bios.slice( 1 ), [ '🐈'.repeat( 599 ) + '…', '🐈'.repeat( 600 ), 'Short.' ], 'one with no spaces is cut too; one that fits is left alone, counting characters as the server does' );
+	assert.deepEqual( bios.slice( 1 ), [ '🐈'.repeat( 599 ) + '…', '🐈'.repeat( 600 ), 'Short.', 'ミケです。 ' + '🐈'.repeat( 593 ) + '…', 'x'.repeat( 590 ) + ' abcd…' ], 'one with no spaces, or hardly any, is cut too; one that fits is left alone, counting characters as the server does' );
 	assert.ok( result.grid.innerHTML.indexOf( bios[ 0 ] ) !== -1, 'the Card shows the same text' );
 	const put = result.calls.filter( function ( call ) { return call.method === 'POST' && call.payload && call.payload.cats; } )[ 0 ];
 	assert.deepEqual( put.payload.cats.map( function ( cat ) { return cat.bio; } ), bios, 'and the Shared cache is sent the same text, which its own limit leaves alone' );

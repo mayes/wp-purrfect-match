@@ -747,7 +747,8 @@
 			return text;
 		}
 		var start = chars.slice( 0, CARD_STORY ).join( '' );
-		var whole = start.replace( /\s+\S*$/, '' );
+		// Drop the last, cut word; not a long run without spaces, as in Japanese.
+		var whole = start.replace( /\s+(?:[\uD800-\uDBFF][\uDC00-\uDFFF]|\S){0,40}$/, '' );
 		return ( whole === start ? chars.slice( 0, CARD_STORY - 1 ).join( '' ) : whole ) + '…';
 	}
 

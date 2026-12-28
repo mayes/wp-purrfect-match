@@ -1290,6 +1290,14 @@ $GLOBALS['pm_wp']['posts'][ $af_post ]['post_content'] = str_repeat( 'x', 600 );
 pm_pl_same( str_repeat( 'x', 600 ), Purrfect_Match_Pet_Pages::cards( 'any' )[0]['bio'], 'one that just fits is whole' );
 $GLOBALS['pm_wp']['posts'][ $af_post ]['post_content'] = str_repeat( 'ü', 700 );
 pm_pl_same( str_repeat( 'ü', 599 ) . '…', Purrfect_Match_Pet_Pages::cards( 'any' )[0]['bio'], 'one with no spaces is cut to the same length' );
+foreach ( array(
+	'ミケです。 ' . str_repeat( '🐈', 700 )             => 'ミケです。 ' . str_repeat( '🐈', 593 ) . '…',
+	str_repeat( 'x', 590 ) . " abcd wxyz\nmore of it" => str_repeat( 'x', 590 ) . ' abcd…',
+	str_repeat( 'x', 589 ) . " abcd wxyz\nmore of it" => str_repeat( 'x', 589 ) . ' abcd wxyz…',
+) as $af_text => $af_cut ) {
+	$GLOBALS['pm_wp']['posts'][ $af_post ]['post_content'] = $af_text;
+	pm_pl_same( $af_cut, Purrfect_Match_Pet_Pages::cards( 'any' )[0]['bio'], 'cut exactly as the script cuts one (verify-newest-sort.mjs)' );
+}
 
 // 43: on a site not using Pawlytics, an ordinary request changes nothing.
 $GLOBALS['pm_wp']['cron'] = array();
