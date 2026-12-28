@@ -1285,9 +1285,11 @@ pm_pl_same( array( array( array( $af_post ), false, true ) ), $GLOBALS['pm_wp'][
 $af_long = str_repeat( 'ünïcode words here ', 60 );
 $GLOBALS['pm_wp']['posts'][ $af_post ]['post_content'] = $af_long;
 $af_bio = Purrfect_Match_Pet_Pages::cards( 'any' )[0]['bio'];
-pm_pl_true( mb_strlen( $af_bio ) <= 601 && mb_strlen( $af_bio ) > 580 && 1 === preg_match( '/ (ünïcode|words|here)…$/u', $af_bio ), 'a long Story is cut at a whole word, and says so' );
+pm_pl_true( mb_strlen( $af_bio ) <= 600 && mb_strlen( $af_bio ) > 580 && 1 === preg_match( '/ (ünïcode|words|here)…$/u', $af_bio ), 'a long Story is cut at a whole word, and says so' );
 $GLOBALS['pm_wp']['posts'][ $af_post ]['post_content'] = str_repeat( 'x', 600 );
 pm_pl_same( str_repeat( 'x', 600 ), Purrfect_Match_Pet_Pages::cards( 'any' )[0]['bio'], 'one that just fits is whole' );
+$GLOBALS['pm_wp']['posts'][ $af_post ]['post_content'] = str_repeat( 'ü', 700 );
+pm_pl_same( str_repeat( 'ü', 599 ) . '…', Purrfect_Match_Pet_Pages::cards( 'any' )[0]['bio'], 'one with no spaces is cut to the same length' );
 
 // 43: on a site not using Pawlytics, an ordinary request changes nothing.
 $GLOBALS['pm_wp']['cron'] = array();

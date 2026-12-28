@@ -91,7 +91,11 @@ class Purrfect_Match_Pet_Pages {
 		if ( $start === $story ) {
 			return $story;
 		}
-		return preg_replace( '/\s+\S*$/u', '', $start ) . '…';
+		$whole = (string) preg_replace( '/\s+\S*$/u', '', $start );
+		if ( $whole === $start ) { // One unbroken run of text: make room for the mark.
+			$whole = Purrfect_Match_REST::clean_text( $story, Purrfect_Match_REST::CARD_STORY - 1, true );
+		}
+		return $whole . '…';
 	}
 
 	/**

@@ -7,3 +7,4 @@ The REST endpoint stores **Pet** fields as plain text (valid UTF-8, control char
 ## Consequences
 
 - Any new consumer of the stored data (PHP templates, feeds) must escape on output; the stored values are not HTML-safe.
+- A **Story** is cut to 600 characters before it is stored, on every path (live, **Visitor cache**, **Shared cache**, Pawlytics), so it reads the same wherever it came from and up to 1,000 **Pets** fit in one entry. The rest is on the Pet's own page or listing. The script cuts at a whole word; the endpoint's cap stays as a limit on what it accepts.
