@@ -4,7 +4,7 @@ Tags: petfinder, adoption, pets, animal shelter, rescue
 Requires at least: 5.6
 Tested up to: 6.8
 Requires PHP: 7.0
-Stable tag: 1.9.3
+Stable tag: 1.10.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -104,6 +104,8 @@ Extra shortcodes and attributes (Pawlytics only):
   this Pet** on the pet's screen); `limit` sets how many (default 4, at most 12).
 * `[purrfect_match_adopted]` — the Adopted gallery of Success stories (`limit`,
   `title`, `fallback`); `show="memorial"` lists only memorials staff publish.
+  It fills as pets are adopted. To start it off, press **Add recent adoptions**,
+  by Sync now: it publishes a page for each pet adopted in the last 90 days.
 * `[purrfect_match_org]` — your organization's details from Pawlytics (`show`
   picks fields: logo, name, about, mission, phone, email, website, address;
   `fallback`).
@@ -300,7 +302,8 @@ API key (in an Authorization header) and the query that request needs (a pet
 status, a page size and a paging cursor, or a change-feed cursor). It calls
 `/organization` (Test connection, and with each full sync), `/changes` (every
 15 minutes, and at the start of each full sync), `/pets` (each full sync: Sync
-now and daily; and for Site numbers, daily and after Sync now) and
+now and daily; for Site numbers, daily and after Sync now; and when you press
+Add recent adoptions) and
 `/pets/{id}` (for pets that changed or left the listing). No visitor data is
 sent. Pet photos load in visitors' browsers from the image links Pawlytics
 provides. Use of Pawlytics is subject to your agreement with Pawlytics (see
@@ -314,6 +317,20 @@ subject to Petfinder's terms and policies:
 * Privacy Policy — https://www.petfinder.com/privacy-policy/
 
 == Changelog ==
+
+= 1.10.0 =
+* Improvement: on phones, the filters fold behind a **Filters** button that says how many are in use, so the first pet shows higher up.
+* Improvement: a shorter settings page. Application settings show only while Applications is on, and the question wording boxes are folded away. Your saved settings are kept.
+* New with Pawlytics: **Add recent adoptions**, by Sync now, publishes a page for each pet adopted in the last 90 days, so the Adopted gallery doesn't start empty. Nothing is published unless you press it.
+* Improvement: with Pawlytics, lists of many pets load faster. The list shows the first 600 characters of a long story, and the pet's page has all of it.
+* Fix: with Pawlytics, **Animal type** groups such as small and furry now match your pets, and the settings say when the type you chose hides every pet.
+* Fix: with Pawlytics, figures count past 5,000 adoptions and agree with your lists after each sync. The settings say when they can't be refreshed.
+* Fix: with Pawlytics, a pet's description can no longer run WordPress shortcodes.
+* Fix: with Pawlytics, a password on a pet's page now hides its details everywhere, not only the story.
+* Fix: a canceled application form no longer reopens after another form over it is closed.
+* Fix: the needs-foster form shows its messages in your site's language.
+* Fix: WordPress 6.7 and later no longer log a notice about translations loading too early.
+* Clear your page cache after updating, so visitors get the new layout.
 
 = 1.9.3 =
 * Fix: the Back button now closes an application form opened from a pet, instead of leaving the page. The answers are still there if the visitor opens it again.
@@ -462,6 +479,9 @@ subject to Petfinder's terms and policies:
 * Initial release: shortcode, settings page, client-side Petfinder GraphQL data layer, and the filterable "Find your purr-fect match" grid.
 
 == Upgrade Notice ==
+
+= 1.10.0 =
+Pets show higher up on phones, the settings page is shorter, and Pawlytics sites get safety and speed fixes. Clear your page cache after updating.
 
 = 1.9.3 =
 Visitors no longer lose a part-filled application by pressing Back, and shared pet pages (Pawlytics) carry the pet's photo.

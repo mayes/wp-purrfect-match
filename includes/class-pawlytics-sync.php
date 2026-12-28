@@ -34,6 +34,9 @@ class Purrfect_Match_Pawlytics_Sync {
 	const FULL_EVERY    = 86400;
 	const LOCK_STALE    = 600;
 	const DELETED_OPTION = 'purrfect_match_deleted_pets'; // Pawlytics ids of Pets deleted for good here.
+	const EARLIER_HOOK   = 'purrfect_match_earlier_adoptions'; // The job; also its option: { time, state: waiting|done|a failure code, added }.
+	const EARLIER_OPTION = 'purrfect_match_earlier_adoptions';
+	const EARLIER_DAYS   = 90;
 
 	/**
 	 * Register the Sync now action and the post type.
@@ -47,6 +50,7 @@ class Purrfect_Match_Pawlytics_Sync {
 		add_action( 'init', array( $this, 'schedule' ) );
 		add_action( 'before_delete_post', array( $this, 'remember_deleted' ) );
 		add_action( self::CRON_HOOK, array( __CLASS__, 'run_scheduled' ) );
+		add_action( self::EARLIER_HOOK, array( __CLASS__, 'add_earlier_adoptions' ) );
 		add_action( 'admin_init', array( $this, 'add_policy_text' ) );
 		add_filter( 'cron_schedules', array( $this, 'add_interval' ) ); // phpcs:ignore WordPress.WP.CronInterval.ChangeDetected -- a fixed 15 minutes, only read by this plugin's own event.
 	}
@@ -398,9 +402,9 @@ class Purrfect_Match_Pawlytics_Sync {
 	 * Run $work holding the lock, so two runs (cron and Sync now) never overlap.
 	 *
 	 * @param callable $work Returns a result.
-	 * @return array
+	 * @return array What $work returned, or a 'busy' result.
 	 */
-	protected static function with_lock( $work ) {
+	protected static function locked( $work ) {
 		global $wpdb;
 		// "time:token": the token is this run's, so it only ever releases its own lock.
 		$mine = time() . ':' . uniqid( '', true );
@@ -408,9 +412,22 @@ class Purrfect_Match_Pawlytics_Sync {
 			return self::result( 'busy', __( 'A sync is already running. Try again in a minute.', 'purrfect-match' ) );
 		}
 		try {
-			$result = call_user_func( $work );
+			return call_user_func( $work );
 		} finally {
 			$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name = %s AND option_value = %s", self::LOCK, $mine ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- as in take_lock().
+		}
+	}
+
+	/**
+	 * Run a sync holding the lock, and record how it went.
+	 *
+	 * @param callable $work Returns a result.
+	 * @return array
+	 */
+	protected static function with_lock( $work ) {
+		$result = self::locked( $work );
+		if ( 'busy' === $result['code'] ) {
+			return $result;
 		}
 		update_option( self::RESULT_OPTION, $result, false );
 		Purrfect_Match_Success_Stories::flush();
@@ -892,10 +909,13 @@ class Purrfect_Match_Pawlytics_Sync {
 	/**
 	 * Create a Pet post.
 	 *
-	 * @param array $pet Mapped Pet.
+	 * @param array  $pet     Mapped Pet.
+	 * @param string $outcome Outcome it starts with ('' for a listed Pet), stored
+	 *                        with the post, as every field is, so a run cut
+	 *                        short never leaves a public page without them.
 	 * @return int Post id, 0 when it couldn't be created.
 	 */
-	protected static function create( array $pet ) {
+	protected static function create( array $pet, $outcome = '' ) {
 		$suffix  = substr( strtolower( preg_replace( '/[^A-Za-z0-9]/', '', $pet['id'] ) ), 0, 6 );
 		$post_id = wp_insert_post(
 			wp_slash(
@@ -905,14 +925,12 @@ class Purrfect_Match_Pawlytics_Sync {
 					'post_title'   => self::title_html( $pet['name'] ),
 					'post_content' => self::story_html( $pet['story'] ),
 					'post_name'    => sanitize_title( $pet['name'] ) . '-' . $suffix,
+					'meta_input'   => self::meta_for( $pet ) + ( '' === $outcome ? array() : array( Purrfect_Match_Pet_Outcomes::META_OUTCOME => $outcome ) ),
 				)
 			)
 		);
 		if ( ! $post_id || is_wp_error( $post_id ) ) {
 			return 0;
-		}
-		foreach ( self::meta_for( $pet ) as $key => $value ) {
-			update_post_meta( $post_id, $key, wp_slash( $value ) );
 		}
 		Purrfect_Match_Pets::story_is_from_source( $post_id );
 		return (int) $post_id;
@@ -964,6 +982,113 @@ class Purrfect_Match_Pawlytics_Sync {
 		return $changed;
 	}
 
+	/* ---- Pets adopted before this site used Pawlytics ---------------------- */
+
+	/**
+	 * Add a page for each Pet adopted in the last EARLIER_DAYS that this site
+	 * has none for. The sync only follows Pets it has seen listed, so these
+	 * would never reach the Adopted gallery. Runs in the background, and only
+	 * after staff ask: every page it adds is public. Pets that have a post in
+	 * any state, or that staff deleted, are left alone, so asking again after
+	 * an unfinished run carries on from there.
+	 *
+	 * @return array { time, state, added }
+	 */
+	public static function add_earlier_adoptions() {
+		$result = self::cannot_run();
+		if ( ! $result && time() < (int) get_option( self::RETRY_OPTION, 0 ) ) {
+			$result = self::result( 'rate_limited', '' );
+		}
+		if ( ! $result ) {
+			$result = self::locked( array( __CLASS__, 'earlier_adoptions' ) );
+			Purrfect_Match_Success_Stories::flush();
+		}
+		$state = array( 'time' => time(), 'state' => $result['ok'] ? 'done' : $result['code'], 'added' => $result['created'] );
+		update_option( self::EARLIER_OPTION, $state, false );
+		return $state;
+	}
+
+	/**
+	 * The body of add_earlier_adoptions(). Nothing is added unless the whole
+	 * list was read.
+	 *
+	 * @return array A result.
+	 */
+	public static function earlier_adoptions() {
+		$from = gmdate( 'Y-m-d', time() - self::EARLIER_DAYS * DAY_IN_SECONDS );
+		$to   = gmdate( 'Y-m-d', time() + DAY_IN_SECONDS ); // Today, wherever the rescue is.
+		$pets = array();
+		$read = Purrfect_Match_Pawlytics::each_pet(
+			array( 'adopted' ),
+			static function ( $record ) use ( &$pets, $from, $to ) {
+				$class = Purrfect_Match_Pet_Outcomes::classify( $record );
+				$pet   = 'adopted' === $class['outcome'] ? self::map_pet( $record ) : null;
+				// Without an adoption date there is no telling how long ago it was.
+				if ( null !== $pet && '' !== $pet['name'] && $pet['adopted_on'] >= $from && $pet['adopted_on'] <= $to ) {
+					$pets[ $pet['id'] ] = $pet;
+				}
+			}
+		);
+		if ( 'ok' !== $read['code'] ) {
+			if ( 'rate_limited' === $read['code'] ) {
+				self::back_off( $read['retry_after'] );
+			}
+			return self::result( $read['code'], '' );
+		}
+		$result       = self::result( 'ok', '' );
+		$result['ok'] = true;
+		$known        = self::existing() + array_flip( self::deleted_ids() );
+		foreach ( array_diff_key( $pets, $known ) as $pet ) {
+			if ( self::create( $pet, 'adopted' ) ) {
+				$result['created']++;
+			} else {
+				$result['ok']   = false;
+				$result['code'] = 'not_saved';
+			}
+		}
+		return $result;
+	}
+
+	/**
+	 * Print the button that adds them, and how the last time went.
+	 *
+	 * @param string $url The Sync now address, with its nonce.
+	 * @return void
+	 */
+	protected static function render_earlier_adoptions( $url ) {
+		echo '<p><a class="button" href="' . esc_url( add_query_arg( array( 'pm_earlier' => 1 ), $url ) ) . '">' . esc_html__( 'Add recent adoptions', 'purrfect-match' ) . '</a> ';
+		/* translators: %d: how many days. */
+		echo '<span class="description">' . esc_html( sprintf( __( 'Publishes a page for each Pet adopted in the last %d days that isn\'t on this site yet, for the Adopted gallery.', 'purrfect-match' ), self::EARLIER_DAYS ) ) . '</span></p>';
+
+		$last = get_option( self::EARLIER_OPTION );
+		if ( ! is_array( $last ) || ! isset( $last['time'], $last['state'], $last['added'] ) ) {
+			return;
+		}
+		$ok = true;
+		if ( 'done' === $last['state'] ) {
+			/* translators: 1: how many Pets, 2: how long ago, e.g. "5 mins". */
+			$line = sprintf( _n( '%1$d adopted Pet added %2$s ago.', '%1$d adopted Pets added %2$s ago.', (int) $last['added'], 'purrfect-match' ), (int) $last['added'], human_time_diff( (int) $last['time'], time() ) );
+		} elseif ( 'waiting' === $last['state'] && time() - (int) $last['time'] < self::LOCK_STALE ) {
+			$line = __( 'Adding recent adoptions in the background. Reload this page in a minute.', 'purrfect-match' );
+		} else {
+			$ok  = false;
+			$why = Purrfect_Match_Pawlytics::message_for( $last['state'] );
+			if ( 'busy' === $last['state'] ) {
+				$why = __( 'A sync was running.', 'purrfect-match' );
+			} elseif ( 'not_saved' === $last['state'] ) {
+				$why = __( 'WordPress couldn\'t save every page.', 'purrfect-match' );
+			} elseif ( 'waiting' === $last['state'] ) {
+				$why = __( 'The job hasn\'t run, or didn\'t finish. It needs WordPress\'s scheduled tasks (WP-Cron) to be working.', 'purrfect-match' );
+			} elseif ( 'rate_limited' === $last['state'] && time() < (int) get_option( self::RETRY_OPTION, 0 ) ) {
+				/* translators: %s: how long, e.g. "5 mins". */
+				$why = sprintf( __( 'Pawlytics asked us to wait another %s.', 'purrfect-match' ), human_time_diff( time(), (int) get_option( self::RETRY_OPTION, 0 ) ) );
+			}
+			/* translators: %s: why. */
+			$line = sprintf( __( 'Recent adoptions weren\'t all added: %s Press the button to try again.', 'purrfect-match' ), $why );
+		}
+		echo '<p class="pm-pawlytics-result ' . ( $ok ? 'is-ok' : 'is-error' ) . '" role="status">' . esc_html( $line ) . '</p>';
+	}
+
 	/* ---- Sync now ---------------------------------------------------------- */
 
 	/**
@@ -980,8 +1105,25 @@ class Purrfect_Match_Pawlytics_Sync {
 		if ( '' === $nonce || ! wp_verify_nonce( $nonce, self::ACTION ) ) {
 			return new WP_Error( 'pm_bad_nonce', __( 'This link has expired. Go back and try again.', 'purrfect-match' ), array( 'status' => 403 ) );
 		}
+		if ( ! empty( $get['pm_earlier'] ) ) {
+			$stop = self::cannot_run();
+			if ( ! $stop ) {
+				// In the background: the adopted list can be years long.
+				update_option( self::EARLIER_OPTION, array( 'time' => time(), 'state' => 'waiting', 'added' => 0 ), false );
+				wp_schedule_single_event( time(), self::EARLIER_HOOK );
+			}
+			return $stop ? $stop : self::result( 'scheduled', '' );
+		}
 		if ( ! empty( $get['pm_bring_back'] ) ) {
-			delete_option( self::DELETED_OPTION ); // The full sync below creates them again.
+			$deleted = self::deleted_ids();
+			delete_option( self::DELETED_OPTION ); // The full sync below creates the listed ones again.
+			$result = self::run();
+			// The rest stay deleted: "Add recent adoptions" must not publish them.
+			$rest = array_diff( $deleted, array_map( 'strval', array_keys( self::existing() ) ) );
+			if ( $rest ) {
+				update_option( self::DELETED_OPTION, array_values( $rest ), false );
+			}
+			return $result;
 		}
 		return self::run();
 	}
@@ -1013,6 +1155,7 @@ class Purrfect_Match_Pawlytics_Sync {
 		$url = wp_nonce_url( add_query_arg( array( 'action' => self::ACTION ), admin_url( 'admin-post.php' ) ), self::ACTION );
 		echo '<p><a class="button" href="' . esc_url( $url ) . '">' . esc_html__( 'Sync now', 'purrfect-match' ) . '</a> ';
 		echo '<span class="description">' . esc_html__( 'Reads your Pets from Pawlytics now.', 'purrfect-match' ) . '</span></p>';
+		self::render_earlier_adoptions( $url );
 
 		$deleted = count( self::deleted_ids() );
 		if ( $deleted ) {
