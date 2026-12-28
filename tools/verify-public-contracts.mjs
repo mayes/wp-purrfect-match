@@ -18,11 +18,12 @@ const publicCode = css + js + template;
 const failures = [];
 const must = ( ok, why ) => ok || failures.push( why );
 
-// Names a site's own CSS or script may use.
+// Names a site's own CSS or script may use. (pm-paw, the paw beside each name,
+// was retired on purpose: see DESIGN.md, "Decoration says something or goes".)
 for ( const hook of [ 'data-pm-config', 'data-pm-grid', 'data-pm-filter', 'data-pm-count', 'data-pm-status', 'data-pm-chips', 'data-pm-more', 'data-pm-action' ] ) {
 	must( js.includes( hook ) && template.includes( hook ), `the hook ${ hook } is gone from the template or the script` );
 }
-for ( const name of [ 'pm-media-link', 'pm-name-link', 'pm-links', 'pm-powered', 'pm-paw', 'pm-count-pill', 'pm-loading', 'pm-paws' ] ) {
+for ( const name of [ 'pm-media-link', 'pm-name-link', 'pm-links', 'pm-powered', 'pm-count-pill', 'pm-loading', 'pm-paws' ] ) {
 	must( publicCode.includes( name ), `the CSS class ${ name } is gone` );
 }
 for ( const token of [ '--pm-ink', '--pm-focus', '--pm-ring', '--pm-radius', '--pm-photo-position' ] ) {

@@ -27,7 +27,7 @@ Shipped: `purrfect-match.php`, `uninstall.php`, `includes/` (shortcode, settings
 
 ## Conventions
 
-Reviewers' judgement rules are in `CODING_STANDARDS.md`.
+Reviewers' judgement rules are in `CODING_STANDARDS.md`; read `DESIGN.md` before changing how anything looks.
 
 - Front-end JS is ES5 with no dependencies or build step (ADR 0005); the JS verifier enforces it.
 - CSS selectors live under `.pm-wrap`; host themes style bare elements, so widget states need wrapper-scoped rules. Size from `--pm-unit`, never `rem`.

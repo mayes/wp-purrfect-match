@@ -32,11 +32,7 @@
 	padding: 1.8rem;
 	border-radius: 18px;
 	background: #211e1b;
-	background:
-		radial-gradient(circle at 80% 15%, color-mix(in srgb, var(--pmx-brand) 36%, transparent), transparent 30%),
-		linear-gradient(125deg, #211e1b, #37302a);
 	color: #fff;
-	box-shadow: 0 20px 44px -34px rgba(25, 20, 16, .85);
 }
 
 .pmx-eyebrow {

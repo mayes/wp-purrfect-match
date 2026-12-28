@@ -1,6 +1,6 @@
 # Coding standards
 
-What reviewers check by judgement in this repo. The checks CI already runs are not repeated here, and neither are the conventions in `CLAUDE.md` or the decisions in `docs/adr/`.
+What reviewers check by judgement in this repo. The checks CI already runs are not repeated here, and neither are the conventions in `CLAUDE.md`, the look in `DESIGN.md` or the decisions in `docs/adr/`.
 
 ## Tests
 
