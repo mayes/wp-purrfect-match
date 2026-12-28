@@ -84,6 +84,7 @@
 	// Short-lived localStorage cache: be a good citizen of the shared Petfinder
 	// endpoint by not re-fetching identical listings on every page view.
 	var CACHE_PREFIX = 'pmcache:v2:';
+	var CARD_STORY = 600; // Characters of a Story a Card carries, as Purrfect_Match_REST::CARD_STORY.
 	var CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes.
 
 	// Module-level cache so multiple widgets / repeat loads share org lookups.
@@ -736,6 +737,21 @@
 			.trim();
 	}
 
+	// The start of a long Story, to a whole word, so a Card reads the same
+	// loaded live or from either cache. Same rule and length as the server's
+	// Purrfect_Match_Pet_Pages::card_story(); the Pet's profile has the rest.
+	function cardStory( text ) {
+		// Characters as the server counts them: a surrogate pair is one.
+		var chars = text.match( /[\uD800-\uDBFF][\uDC00-\uDFFF]|[\s\S]/g ) || [];
+		if ( chars.length <= CARD_STORY ) {
+			return text;
+		}
+		var start = chars.slice( 0, CARD_STORY ).join( '' );
+		// Drop the last, cut word; not a long run without spaces, as in Japanese.
+		var whole = start.replace( /\s+(?:[\uD800-\uDBFF][\uDC00-\uDFFF]|\S){0,40}$/, '' );
+		return ( whole === start ? chars.slice( 0, CARD_STORY - 1 ).join( '' ) : whole ) + '…';
+	}
+
 	// Map a raw GraphQL animal onto the flat shape the UI renders.
 	function normalize( a, cfg ) {
 		var phys = a.physical || {};
@@ -767,7 +783,7 @@
 			age: ( phys.age && phys.age.label ) || '',
 			city: addr.city || '',
 			state: addr.state || '',
-			bio: a.description ? tidyStory( decodeEntities( String( a.description ) ) ) : '',
+			bio: a.description ? cardStory( tidyStory( decodeEntities( String( a.description ) ) ) ) : '',
 			photo: a.primaryPhotoId ? ( photoBase + String( a.primaryPhotoId ).replace( /^\/+/, '' ) ) : '',
 			url: path ? ( base + path + '/details' ) : ( cfg.petfinderUrl || '#' )
 		};

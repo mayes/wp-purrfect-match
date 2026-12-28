@@ -19,7 +19,7 @@ One adoptable animal listed by an **Organization**, shown as one **Card**.
 _Avoid_: Cat (the plugin lists any animal type), animal (Petfinder's API term only), listing
 
 **Story**:
-The free-text description of a **Pet**, shown on the back of its **Card**. A **Card** the server sends carries at most its first 600 characters; a **Pet page** has all of it.
+The free-text description of a **Pet**, shown on the back of its **Card**. A **Card** carries at most its first 600 characters, cut at a whole word and ending in "…"; the **Pet page** or Petfinder listing has all of it.
 _Avoid_: Bio, description (the data and API field names)
 
 **Listing source**:

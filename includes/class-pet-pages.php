@@ -91,7 +91,12 @@ class Purrfect_Match_Pet_Pages {
 		if ( $start === $story ) {
 			return $story;
 		}
-		return preg_replace( '/\s+\S*$/u', '', $start ) . '…';
+		// Drop the last, cut word; not a long run without spaces, as in Japanese.
+		$whole = (string) preg_replace( '/\s+\S{0,40}$/uD', '', $start );
+		if ( $whole === $start ) { // Cut inside the run: make room for the mark.
+			$whole = Purrfect_Match_REST::clean_text( $story, Purrfect_Match_REST::CARD_STORY - 1, true );
+		}
+		return $whole . '…';
 	}
 
 	/**
